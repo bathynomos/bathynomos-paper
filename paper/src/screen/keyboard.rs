@@ -64,7 +64,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     let Some(asking) = scene.state.asking() else {
         return;
     };
-    status::button(paint, scene.now, words);
+    status::line(paint, scene.now, words);
     let side = paint.px(SIDE);
     let width = paint.canvas.bounds().width - 2 * side;
     let cancel = Pill {
@@ -72,9 +72,13 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
         label: Some(words.cancel),
         is_on: false,
     };
-    paint.pill((side, paint.px(20)), cancel, Action::CancelTyping);
+    paint.pill(
+        (side, paint.px(status::BUTTONS)),
+        cancel,
+        Action::CancelTyping,
+    );
     let line = paint.look(Size::Title, BLACK).line;
-    let mut row = Rect::new(side, paint.px(180), width, 2 * line);
+    let mut row = Rect::new(side, paint.px(270), width, 2 * line);
     row.y += paint.text(title(asking.question, words), Size::Title, BLACK, row) + paint.px(20);
     row.height = 3 * paint.look(Size::Body, FADED).line;
     let is_wrong = asking.trouble.is_some() && !asking.is_waiting();

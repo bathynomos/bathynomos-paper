@@ -11,6 +11,7 @@ mod parts;
 mod series;
 mod servers;
 mod settings;
+pub mod sleep;
 
 use bathynomos_ink::canvas::{BLACK, Canvas, Rect};
 use bathynomos_ink::text::Align;
@@ -109,7 +110,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) -> bool {
         opening(paint, scene.words);
     }
     if scene.now.is_open {
-        status::card(paint, scene.now, scene.words);
+        status::panel(paint, scene.now, scene.words);
     }
     dialog::draw(paint, scene);
     is_whole

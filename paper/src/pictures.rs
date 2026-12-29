@@ -22,6 +22,8 @@ pub enum Fit {
     Within(u32, u32),
     /// This large.
     Exact(u32, u32),
+    /// This large, in its own shape: what goes past the sides is not seen.
+    Filling(u32, u32),
     /// Some rows of it, at a size of their own.
     Rows {
         /// The first of them and how many there are, once it is no wider than this.
@@ -87,7 +89,10 @@ impl Reply for Waiter {
 impl Fit {
     fn width(self) -> u32 {
         match self {
-            Self::Within(width, _) | Self::Exact(width, _) | Self::Rows { width, .. } => width,
+            Self::Within(width, _)
+            | Self::Exact(width, _)
+            | Self::Filling(width, _)
+            | Self::Rows { width, .. } => width,
             Self::Own => 0,
         }
     }
@@ -96,18 +101,19 @@ impl Fit {
         if picture.pixels.is_empty() {
             return None;
         }
-        let (width, height) = match self {
+        let fitted = match self {
             Self::Within(width, height) => {
                 let [own_width, own_height] = [picture.width, picture.height].map(f64::from);
                 let ratio = (f64::from(width) / own_width).min(f64::from(height) / own_height);
                 let side = |own: f64, most: u32| ((own * ratio).round() as u32).clamp(1, most);
-                (side(own_width, width), side(own_height, height))
+                picture.resized(side(own_width, width), side(own_height, height))
             }
-            Self::Exact(width, height) => (width, height),
-            Self::Rows { size, .. } => size,
+            Self::Exact(width, height) => picture.resized(width, height),
+            Self::Filling(width, height) => picture.filling(width, height),
+            Self::Rows { size, .. } => picture.resized(size.0, size.1),
             Self::Own => return Some(picture),
         };
-        let mut picture = picture.resized(width, height)?;
+        let mut picture = fitted?;
         picture.dither();
         Some(picture)
     }

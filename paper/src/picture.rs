@@ -34,13 +34,26 @@ impl Grey {
 
     /// The same at another size, if either can be.
     pub fn resized(self, width: u32, height: u32) -> Option<Self> {
+        self.resized_with(width, height, ResizeOptions::new())
+    }
+
+    /// The same, in its own shape: what goes past the sides is left out.
+    pub fn filling(self, width: u32, height: u32) -> Option<Self> {
+        self.resized_with(
+            width,
+            height,
+            ResizeOptions::new().fit_into_destination(None),
+        )
+    }
+
+    fn resized_with(self, width: u32, height: u32, options: ResizeOptions) -> Option<Self> {
         if (self.width, self.height) == (width, height) {
             return Some(self);
         }
         let whole = ImageRef::new(self.width, self.height, &self.pixels, PixelType::U8).ok()?;
         let mut resized = Image::new(width, height, PixelType::U8);
         let filter = ResizeAlg::Convolution(FilterType::Lanczos3);
-        let options = ResizeOptions::new().resize_alg(filter);
+        let options = options.resize_alg(filter);
         Resizer::new().resize(&whole, &mut resized, &options).ok()?;
         Some(Self {
             width,
@@ -86,6 +99,13 @@ mod tests {
     fn what_is_clear_shows_the_paper() {
         let picture = Grey::of(2, 1, &[0, 0, 0, 0, 0, 0, 0, 255]);
         assert_eq!(picture.pixels, [WHITE, BLACK]);
+    }
+
+    #[test]
+    fn a_picture_fills_a_place_with_its_middle() {
+        let row = [[0, 0, 0, 255], [255; 4], [255; 4], [0, 0, 0, 255]].concat();
+        let picture = Grey::of(4, 2, &row.repeat(2)).filling(2, 2);
+        assert_eq!(picture.map(|it| it.pixels), Some(vec![WHITE; 4]));
     }
 
     #[test]

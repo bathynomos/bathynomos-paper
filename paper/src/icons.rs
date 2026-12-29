@@ -8,12 +8,14 @@ pub const VIEW: f32 = icons::VIEW_BOX_SIZE as f32;
 
 const BOOK_OPEN: &str = include_str!("../assets/phosphor/book-open-bold.svg");
 const MAGNIFYING_GLASS: &str = include_str!("../assets/phosphor/magnifying-glass-bold.svg");
+const MINUS: &str = include_str!("../assets/phosphor/minus-bold.svg");
 
 /// The path data of an icon; empty for a name without one.
 pub fn path(name: &str) -> &'static str {
     match name {
         "book-open" => path_data(BOOK_OPEN),
         "magnifying-glass" => path_data(MAGNIFYING_GLASS),
+        "minus" => path_data(MINUS),
         _ => icons::path(name).unwrap_or_default(),
     }
 }

@@ -37,6 +37,24 @@ impl Property {
         }
     }
 
+    /// Of the first of the tables that some properties are made of.
+    pub fn field(self, field: &str) -> Option<String> {
+        let told = Command::new("lipc-hash-prop")
+            .args(["-n", self.of, self.name])
+            .stderr(Stdio::null())
+            .output();
+        match told {
+            Ok(told) if told.status.success() => {
+                read_field(&String::from_utf8(told.stdout).ok()?, field)
+            }
+            Ok(_) => None,
+            Err(error) => {
+                warn!(%error, name = self.name, "the system cannot be asked");
+                None
+            }
+        }
+    }
+
     pub fn number(self) -> Option<i32> {
         self.text()?.parse().ok()
     }
@@ -45,6 +63,14 @@ impl Property {
         let value = value.to_string();
         run("lipc-set-prop", &["-i", self.of, self.name, &value]);
     }
+}
+
+/// Reads a text among the lines `name = "text"` of a table.
+fn read_field(table: &str, field: &str) -> Option<String> {
+    let mut fields = table.lines().filter_map(|line| line.split_once(" = "));
+    let (_, value) = fields.find(|(name, _)| name.trim() == field)?;
+    let text = value.trim_end().strip_prefix('"')?.strip_suffix('"')?;
+    (!text.is_empty()).then(|| text.to_owned())
 }
 
 /// Has the system do this, and waits until it is done.
@@ -99,4 +125,20 @@ pub fn watch(
             tell(None);
         })?;
     Ok(watch)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_text_is_read_from_a_table() {
+        let table =
+            "Hash Index: 0\n\tessid = \"My \"home\" = 5\"\n\tbssid = \"\"\n\tsignal = (4)\n\n";
+        let read = |field| read_field(table, field);
+        assert_eq!(read("essid").as_deref(), Some("My \"home\" = 5"));
+        assert_eq!(read("bssid"), None);
+        assert_eq!(read("signal"), None);
+        assert_eq!(read("psk"), None);
+    }
 }

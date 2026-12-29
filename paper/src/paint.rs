@@ -25,6 +25,9 @@ pub const EDGE: i32 = 3;
 const ICON: i32 = 52;
 const BAR: i32 = 10;
 const KNOB: i32 = 52;
+const BLOCK: i32 = 56;
+/// As many as the steps of a light have, on most e-readers.
+const BLOCKS: i32 = 24;
 
 /// The sizes of the text: that of a title, of the heading of a row, of most of it,
 /// and of what is under a picture.
@@ -237,6 +240,25 @@ impl<'a, A> Painter<'a, A> {
         self.answer(place, action);
     }
 
+    /// How far something goes, in blocks: the ink does not follow a finger, and only
+    /// those that change move. Answers over a height that a finger does not miss.
+    pub fn blocks(&mut self, rect: Rect, share: f64, action: A) {
+        let gap = self.px(8);
+        let count = BLOCKS.min(rect.width / (2 * gap).max(1)).max(1);
+        let height = self.px(BLOCK);
+        let top = rect.y + (rect.height - height) / 2;
+        let done = (f64::from(count) * share).round() as i32;
+        for at in 0..count {
+            let left = rect.x + at * (rect.width + gap) / count;
+            let right = rect.x + (at + 1) * (rect.width + gap) / count - gap;
+            let block = Rect::new(left, top, right - left, height);
+            let inside = if at < done { BLACK } else { WHITE };
+            let edge = self.px(EDGE).max(1);
+            self.canvas.framed(block, self.px(10), edge, inside);
+        }
+        self.answer(rect, action);
+    }
+
     pub fn toggle(&mut self, (x, y): (i32, i32), is_on: bool) -> Rect {
         let rect = Rect::new(x, y, self.px(112), self.px(60));
         let inside = if is_on { BLACK } else { WHITE };
@@ -284,6 +306,12 @@ impl<'a, A> Painter<'a, A> {
         let radius = self.px(32);
         self.canvas.framed(rect, radius, edge, WHITE);
     }
+}
+
+/// Where a finger is over the blocks at this place, from 0 at their left end to 1.
+pub fn share_of(place: Rect, x: i32) -> f64 {
+    let share = f64::from(x - place.x) / f64::from(place.width.max(1));
+    share.clamp(0.0, 1.0)
 }
 
 /// Where a finger is on a slider that answers over this place, on a screen of this

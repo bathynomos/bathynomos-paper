@@ -165,8 +165,9 @@ pub fn end(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, name: &Name) 
     };
     let screen = paint.canvas.bounds();
     let side = paint.px(SIDE);
-    paint.pill((side, paint.px(20)), last_page, Action::LastPage);
-    status::button(paint, scene.now, words);
+    status::line(paint, scene.now, words);
+    let top = paint.px(status::BUTTONS);
+    paint.pill((side, top), last_page, Action::LastPage);
     let width = screen.width - 2 * side;
     let mut top = paint.px(330);
     let title = paint.look(Size::Heading, BLACK).line;
@@ -211,13 +212,13 @@ pub fn end(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, name: &Name) 
 /// The way back and the status, over a page that is not the home screen. Tells
 /// where the page starts.
 pub fn head(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, title: &str) -> i32 {
-    status::button(paint, scene.now, scene.words);
+    status::line(paint, scene.now, scene.words);
     let back = Pill {
         icon: Some("caret-left"),
         label: Some(scene.words.back),
         is_on: false,
     };
-    let top = paint.px(20);
+    let top = paint.px(status::BUTTONS);
     let left = paint.px(SIDE);
     let pill = paint.pill((left, top), back, Action::Back);
     if title.is_empty() {

@@ -30,7 +30,7 @@ struct Part {
 }
 
 pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
-    status::button(paint, scene.now, scene.words);
+    status::line(paint, scene.now, scene.words);
     navigation(paint, scene);
     let state = scene.state;
     let rows = state.home.rows.all();
