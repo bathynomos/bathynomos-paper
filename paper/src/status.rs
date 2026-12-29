@@ -5,7 +5,7 @@ use bathynomos_ink::canvas::{BLACK, Rect, Shade, WHITE};
 use bathynomos_ink::text::Align;
 
 use crate::action::{Action, Gauge, Tab};
-use crate::device::{Light, Network, Status};
+use crate::device::{Joining, Light, Network, Status};
 use crate::paint::{BUTTON, EDGE, FADED, Painter, Pill, SIDE, Size};
 use crate::words::Words;
 
@@ -51,6 +51,22 @@ const fn battery(status: &Status) -> &'static str {
         Some(38..) => "battery-medium",
         Some(13..) => "battery-low",
         Some(_) => "battery-empty",
+    }
+}
+
+/// What the Wi-Fi does.
+pub fn wifi(now: &Now, words: &Words) -> String {
+    let name = &now.status.network_name;
+    match now.status.network {
+        Network::Airplane | Network::Off => words.is_off.to_owned(),
+        _ if let Some((name, joining)) = &now.status.wifi.joining => match joining {
+            Joining::UnderWay => words.connecting_to(name),
+            Joining::Refused => words.not_connected_to(name),
+        },
+        Network::Away => words.not_connected.to_owned(),
+        Network::Connected => name
+            .as_ref()
+            .map_or_else(|| words.connected.to_owned(), |it| words.connected_to(it)),
     }
 }
 
@@ -228,20 +244,16 @@ pub fn panel(paint: &mut Painter<'_, Action>, now: &Now, words: &Words) {
         }
     }
 
-    let wifi = match now.status.network {
-        Network::Airplane | Network::Off => words.is_off,
-        Network::Away => words.not_connected,
-        Network::Connected => {
-            let name = now.status.network_name.as_deref();
-            name.unwrap_or(words.connected)
-        }
+    let wifi = match (now.status.network, &now.status.network_name) {
+        (Network::Connected, Some(name)) => name.clone(),
+        _ => wifi(now, words),
     };
     let is_airplane = now.status.network == Network::Airplane;
     let tiles = [
         Tile {
             icon: "wifi-high",
             title: words.wifi,
-            detail: Some(wifi),
+            detail: Some(&wifi),
             is_on: matches!(now.status.network, Network::Away | Network::Connected),
             action: Action::Wifi,
         },
@@ -304,6 +316,7 @@ mod tests {
     use bathynomos_reader_core::novel::MANROPE;
 
     use super::*;
+    use crate::device::Wifi;
     use crate::words::Language;
 
     /// What answers from the top of the panel with this light to its bottom, once each.
@@ -314,6 +327,7 @@ mod tests {
                 is_charging: false,
                 network: Network::Away,
                 network_name: None,
+                wifi: Wifi::default(),
             },
             light,
             most_light,

@@ -3,7 +3,9 @@
 use bathynomos_reader_core::novel::text::{Setting, Step, Text, Theme, Typeface};
 use bathynomos_reader_core::shelf::Kind;
 
+use crate::clock::Part;
 use crate::library::{Card, Order, Shown};
+use crate::zones::Region;
 
 /// Of a button, or of another place on the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,6 +58,13 @@ pub enum Action {
     /// Opens a page of the settings.
     Leaf(Leaf),
     Switch(Switch),
+    Networks(Networks),
+    /// Turns this part of the time, up or down.
+    Clock(Part, bool),
+    /// By its name.
+    Zone(&'static str),
+    /// Has the device sleep after another time.
+    Patience,
     /// Shows the page that is under the cover.
     Page,
     /// Goes to an entry of the contents of a novel.
@@ -84,7 +93,36 @@ pub enum Tab {
 /// The pages of the settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Leaf {
+    Wifi,
+    Clock,
+    /// Where the reader is, by a part of the world, then by its cities.
+    Regions,
+    Cities(Region),
     Reading,
+}
+
+impl Leaf {
+    /// The one that leads to it, but for the settings.
+    pub const fn above(self) -> Option<Self> {
+        match self {
+            Self::Wifi | Self::Clock | Self::Reading => None,
+            Self::Regions => Some(Self::Clock),
+            Self::Cities(_) => Some(Self::Regions),
+        }
+    }
+}
+
+/// What can be done on the page of the Wi-Fi.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Networks {
+    Search,
+    /// One that does not tell its name.
+    Other,
+    /// One of those that were found.
+    Choose(usize),
+    /// These two are for the one that was chosen.
+    Join,
+    Forget,
 }
 
 /// What is turned on or off.
@@ -93,6 +131,7 @@ pub enum Switch {
     Cover,
     Chapters,
     Line,
+    NetworkTime,
     /// The numbers of the pages are those of the printed book.
     Printed,
 }

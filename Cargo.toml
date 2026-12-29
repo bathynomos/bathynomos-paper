@@ -13,12 +13,12 @@ publish = false
 anyhow = "1"
 bathynomos-design = { git = "https://github.com/bathynomos/bathynomos", rev = "ec29c98fbfd29f1326d5a9f459b867e7c0e6873b", default-features = false }
 bathynomos-ink = { path = "ink" }
-bathynomos-kit = { git = "https://github.com/bathynomos/bathynomos-apps", rev = "ec60a2815502f0271209aeebe9123807a4fdb3bb" }
+bathynomos-kit = { git = "https://github.com/bathynomos/bathynomos-apps", rev = "5acf2e6ae94fcfe7411ec0056dab18679ad02f75" }
 bathynomos-mtp = { path = "mtp" }
 bathynomos-paper = { path = "paper" }
-bathynomos-reader-core = { git = "https://github.com/bathynomos/bathynomos-apps", rev = "ec60a2815502f0271209aeebe9123807a4fdb3bb" }
+bathynomos-reader-core = { git = "https://github.com/bathynomos/bathynomos-apps", rev = "5acf2e6ae94fcfe7411ec0056dab18679ad02f75" }
 clap = { version = "4", features = ["derive"] }
-jiff = { version = "0.2", default-features = false, features = ["std", "tz-system"] }
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
 tracing = "0.1"
 
 [workspace.lints.rust]

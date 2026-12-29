@@ -14,7 +14,7 @@ qemu-arm-static "$extension/bathynomos-paper-kindle" --version
 python3 -m json.tool "$extension/menu.json" > "$work/menu.json"
 
 mkdir "$work/commands"
-for command in killall lipc-set-prop sleep start stop; do
+for command in killall lipc-set-prop restart sleep start stop; do
   printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\n' "$command" "$work" > "$work/commands/$command"
 done
 # All its jobs run, but the one that turns it off.
@@ -42,10 +42,12 @@ launch() {
   [ "$(tail --lines 1 "$work/calls")" = "lipc-set-prop com.lab126.appmgrd startdefault 0" ]
 }
 
-# The reader leaves.
+# The reader leaves. The Wi-Fi is told once and for all to ask nothing of Amazon.
 launch 'exit 0' 0
+[ "$(calls 'restart wifid')" -eq 1 ] && [ -e "$work/us/WIFI_NO_NET_PROBE" ]
 # The system ends it.
 launch 'kill -9 $$' 1
+[ "$(calls 'restart wifid')" -eq 0 ]
 # It is chosen again while it starts or runs.
 launch "\"$extension/start.sh\"" 0
 # The last run was cut short, and left its mark.

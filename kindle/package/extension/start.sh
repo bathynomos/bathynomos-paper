@@ -67,6 +67,12 @@ done
 shown=
 "$programs/usb.sh" take "$running" && shown=$running/usb
 
+# The Wi-Fi would ask Amazon for a page after each connection, and leave the network
+# without an answer.
+if [ ! -e "$storage/WIFI_NO_NET_PROBE" ]; then
+  touch "$storage/WIFI_NO_NET_PROBE" && restart wifid
+fi
+
 mkdir -p "$storage/books" "$extension/kept"
 "$programs/bathynomos-paper-kindle" --kept "$extension/kept" ${starts:+--starts "$starts"} \
   ${shown:+--usb "$shown" --drive "$storage"} "$storage/books" 2> "$extension/log.txt"

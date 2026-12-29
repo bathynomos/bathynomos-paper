@@ -1,21 +1,23 @@
 //! What the system of the Kindle is asked and told. Each takes a command of its own,
 //! which the reader does not wait for: they are run on another thread, one by one.
 
+use std::cmp::Reverse;
 use std::collections::VecDeque;
-use std::io;
 use std::mem::discriminant;
 use std::path::Path;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SendError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+use std::{fmt, io};
 
+use jiff::Timestamp;
 use tracing::warn;
 
 use crate::cover::Cover;
 use crate::finger::Grip;
-use crate::lipc::{self, Property, Watch};
-use bathynomos_paper::device::{Event, Light, Network, Status, Tell};
+use crate::lipc::{self, Property, Table, Value, Watch};
+use bathynomos_paper::device::{Event, Found, Joining, Light, Network, Status, Tell, Wifi};
 
 const BATTERY: Property = Property::new("com.lab126.powerd", "battLevel");
 const CHARGING: Property = Property::new("com.lab126.powerd", "isCharging");
@@ -28,6 +30,13 @@ const WIRELESS: Property = Property::new("com.lab126.cmd", "wirelessEnable");
 const WIFI: Property = Property::new("com.lab126.wifid", "enable");
 const CONNECTION: Property = Property::new("com.lab126.wifid", "cmState");
 const NETWORK: Property = Property::new("com.lab126.wifid", "currentEssid");
+const NETWORKS: Property = Property::new("com.lab126.wifid", "scanList");
+const SEARCH: Property = Property::new("com.lab126.wifid", "scan");
+const SEARCHING: Property = Property::new("com.lab126.wifid", "scanState");
+/// These take the name of a network, but for the first, which also takes its password.
+const LEARN: Property = Property::new("com.lab126.wifid", "createProfile");
+const FORGET: Property = Property::new("com.lab126.wifid", "deleteProfile");
+const JOIN: Property = Property::new("com.lab126.wifid", "cmConnect");
 /// As if the reader pressed it.
 const POWER_BUTTON: Property = Property::new("com.lab126.powerd", "powerButton");
 /// The window manager, which would put other windows above Paper.
@@ -41,19 +50,36 @@ pub const MOST_LIGHT: u8 = 24;
 const CODE: &str = "/var/local/system/userpasswdenabled";
 
 const POWER_EVENTS: &str = "goingToScreenSaver,outOfScreenSaver,charging,notCharging";
-const NETWORK_EVENTS: &str = "cmStateChange";
+const NETWORK_EVENTS: &str = "cmStateChange,cmConnected,cmConnectionFailed,scanComplete";
+/// How long a network has to let the device in: some never answer.
+const JOINING: Duration = Duration::from_secs(40);
 
 /// The system takes away what it showed while it slept, and does not tell when it
 /// has.
 const WAKING: Duration = Duration::from_millis(1500);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Without its password in the log.
+#[derive(Clone, PartialEq, Eq)]
+struct Password(String);
+
+impl fmt::Debug for Password {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Password")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Order {
     Look,
     StayAwake,
     Light(Light),
     Airplane(bool),
     Wifi(bool),
+    Search,
+    Join(String, Option<Password>),
+    Forget(String),
+    /// The Wi-Fi joined a network or was refused by one.
+    Settled,
     Sleep,
     Asleep,
     Awake,
@@ -89,6 +115,34 @@ impl Drop for System {
     }
 }
 
+/// Several points of a network may be heard, and some hide its name.
+fn networks(tables: &[Table]) -> Vec<Found> {
+    let mut networks: Vec<Found> = Vec::new();
+    for table in tables {
+        let Some(name) = table.text("essid") else {
+            continue;
+        };
+        let signal = table.number("signal").unwrap_or(0);
+        let most = table.number("signal_max").unwrap_or(1).max(1);
+        // In thirds.
+        let strength = ((3 * signal + most - 1) / most).clamp(1, 3);
+        let found = Found {
+            name: name.to_owned(),
+            strength: u8::try_from(strength).unwrap_or(1),
+            is_secured: table.is("secured"),
+            is_known: table.is("known"),
+            is_supported: table.is("supported") && !table.is("enterprise"),
+        };
+        match networks.iter_mut().find(|it| it.name == found.name) {
+            Some(same) if same.strength >= found.strength => {}
+            Some(same) => *same = found,
+            None => networks.push(found),
+        }
+    }
+    networks.sort_by_key(|it| (!it.is_known, Reverse(it.strength), it.name.to_lowercase()));
+    networks
+}
+
 fn status() -> Status {
     let network = if WIRELESS.number() == Some(0) {
         Network::Airplane
@@ -105,9 +159,23 @@ fn status() -> Status {
         is_charging: CHARGING.number() == Some(1),
         network,
         network_name: (network == Network::Connected)
-            .then(|| NETWORK.field("essid"))
+            .then(|| Some(NETWORK.tables().first()?.text("essid")?.to_owned()))
             .flatten(),
+        wifi: if matches!(network, Network::Away | Network::Connected) {
+            Wifi {
+                found: networks(&NETWORKS.tables()),
+                is_searching: SEARCHING.text().is_some_and(|it| it != "idle"),
+                joining: None,
+            }
+        } else {
+            Wifi::default()
+        },
     }
+}
+
+/// Its command also sets the clock that goes on while the device is off.
+pub fn set_time(time: Timestamp) {
+    lipc::run("/usr/sbin/setdate", &[&time.as_second().to_string()]);
 }
 
 fn light() -> Light {
@@ -128,17 +196,34 @@ fn edit(known: &Mutex<Known>, change: impl FnOnce(&mut Known)) {
 /// Leaves out what a later order makes useless: a finger on a slider asks for more
 /// than can be done, and the device may sleep again as it wakes.
 fn needed(orders: &[Order]) -> VecDeque<Order> {
-    let is_followed = |at: usize, by: Order| {
-        let same = |later: &Order| discriminant(later) == discriminant(&by);
+    let is_followed = |at: usize, by: &Order| {
+        let same = |later: &Order| discriminant(later) == discriminant(by);
         orders[at + 1..].iter().any(same)
     };
-    let orders = orders.iter().copied().enumerate();
+    let orders = orders.iter().enumerate();
     let orders = orders.filter(|&(at, order)| match order {
         Order::Look | Order::StayAwake | Order::Light(_) => !is_followed(at, order),
-        Order::Awake => !is_followed(at, Order::Asleep),
-        Order::Airplane(_) | Order::Wifi(_) | Order::Sleep | Order::Asleep | Order::Stop => true,
+        Order::Awake => !is_followed(at, &Order::Asleep),
+        Order::Airplane(_)
+        | Order::Wifi(_)
+        | Order::Search
+        | Order::Join(..)
+        | Order::Forget(_)
+        | Order::Settled
+        | Order::Sleep
+        | Order::Asleep
+        | Order::Stop => true,
     });
-    orders.map(|(_, order)| order).collect()
+    orders.map(|(_, order)| order.clone()).collect()
+}
+
+/// The network that the reader wants, until it is joined.
+struct Attempt {
+    name: String,
+    /// Its profile is of no use if it is refused.
+    is_new: bool,
+    /// None once it was refused.
+    end: Option<Instant>,
 }
 
 struct Worker {
@@ -150,6 +235,7 @@ struct Worker {
     is_lent: bool,
     /// What the light was last set to: the reader may already want another.
     light: Light,
+    attempt: Option<Attempt>,
     known: Arc<Mutex<Known>>,
     tell: Tell,
 }
@@ -166,7 +252,19 @@ impl Worker {
 
     fn next(&mut self) -> Option<Order> {
         if self.waiting.is_empty() {
-            self.waiting.push_back(self.ordered.recv().ok()?);
+            let end = self.attempt.as_ref().and_then(|it| it.end);
+            let order = match end {
+                None => self.ordered.recv().ok()?,
+                Some(end) => {
+                    let left = end.saturating_duration_since(Instant::now());
+                    match self.ordered.recv_timeout(left) {
+                        Ok(order) => order,
+                        Err(RecvTimeoutError::Timeout) => Order::Settled,
+                        Err(RecvTimeoutError::Disconnected) => return None,
+                    }
+                }
+            };
+            self.waiting.push_back(order);
         }
         self.waiting.extend(self.ordered.try_iter());
         self.waiting = needed(self.waiting.make_contiguous());
@@ -181,8 +279,9 @@ impl Worker {
             let Ok(order) = self.ordered.recv_timeout(left) else {
                 return true;
             };
+            let is_over = matches!(order, Order::Asleep | Order::Stop);
             self.waiting.push_back(order);
-            if matches!(order, Order::Asleep | Order::Stop) {
+            if is_over {
                 return false;
             }
         }
@@ -214,6 +313,22 @@ impl Worker {
             Order::Wifi(false) => {
                 WIFI.set(0);
                 self.look();
+            }
+            Order::Search => {
+                SEARCH.set_text("");
+                self.look();
+            }
+            Order::Join(name, password) => self.join(name, password),
+            Order::Forget(name) => {
+                self.attempt.take_if(|it| it.name == name);
+                FORGET.set_text(&name);
+                // It is not known any more once the networks are searched again.
+                SEARCH.set_text("");
+                self.look();
+            }
+            Order::Settled => {
+                self.look();
+                self.refuse();
             }
             Order::Sleep => POWER_BUTTON.set(1),
             Order::Asleep => {
@@ -264,8 +379,55 @@ impl Worker {
         true
     }
 
+    fn join(&mut self, name: String, password: Option<Password>) {
+        let known = networks(&NETWORKS.tables());
+        let is_new = !known.iter().any(|it| it.name == name && it.is_known);
+        if is_new || password.is_some() {
+            let text = |text: &str| Value::Text(text.to_owned());
+            let profile = Table::default().with("essid", text(&name));
+            let profile = match password {
+                Some(Password(password)) => profile
+                    .with("secured", text("yes"))
+                    .with("psk", Value::Text(password)),
+                None => profile.with("secured", text("no")),
+            };
+            // The password stays on the device.
+            LEARN.send(&profile.with("store_nw_user_pref", Value::Number(0)));
+        }
+        JOIN.set_text(&name);
+        self.attempt = Some(Attempt {
+            name,
+            is_new,
+            end: Some(Instant::now() + JOINING),
+        });
+        self.look();
+    }
+
+    /// The Wi-Fi settled, and not on the network that the reader wants.
+    fn refuse(&mut self) {
+        if let Some(attempt) = &mut self.attempt
+            && attempt.end.take().is_some()
+        {
+            if attempt.is_new {
+                FORGET.set_text(&attempt.name);
+            }
+            self.look();
+        }
+    }
+
     fn look(&mut self) {
-        let (status, light) = (status(), light());
+        let (mut status, light) = (status(), light());
+        self.attempt.take_if(|it| {
+            let is_off = matches!(status.network, Network::Airplane | Network::Off);
+            is_off || status.network_name.as_ref() == Some(&it.name)
+        });
+        status.wifi.joining = self.attempt.as_ref().map(|it| {
+            let joining = match it.end {
+                Some(_) => Joining::UnderWay,
+                None => Joining::Refused,
+            };
+            (it.name.clone(), joining)
+        });
         let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
         known.status = status;
         if known.light == self.light {
@@ -294,6 +456,7 @@ impl System {
             cover,
             is_lent: false,
             light,
+            attempt: None,
             known: Arc::clone(&known),
             tell: Arc::clone(tell),
         };
@@ -317,8 +480,13 @@ impl System {
             order.send(what).ok();
         })?;
         let order = orders.clone();
-        let network = lipc::watch("com.lab126.wifid", NETWORK_EVENTS, move |_| {
-            order.send(Order::Look).ok();
+        let network = lipc::watch("com.lab126.wifid", NETWORK_EVENTS, move |event| {
+            order
+                .send(match event {
+                    Some("cmConnected" | "cmConnectionFailed") => Order::Settled,
+                    _ => Order::Look,
+                })
+                .ok();
         })?;
         Ok(Self {
             orders,
@@ -329,7 +497,7 @@ impl System {
     }
 
     fn order(&self, order: Order) {
-        if self.orders.send(order).is_err() {
+        if let Err(SendError(order)) = self.orders.send(order) {
             warn!(?order, "the system is not told any more");
         }
     }
@@ -372,6 +540,22 @@ impl System {
         self.order(Order::Wifi(is_on));
     }
 
+    pub fn search_networks(&self) {
+        edit(&self.known, |known| known.status.wifi.is_searching = true);
+        self.order(Order::Search);
+    }
+
+    pub fn join_network(&self, name: &str, password: Option<&str>) {
+        let joining = Some((name.to_owned(), Joining::UnderWay));
+        edit(&self.known, |known| known.status.wifi.joining = joining);
+        let password = password.map(|it| Password(it.to_owned()));
+        self.order(Order::Join(name.to_owned(), password));
+    }
+
+    pub fn forget_network(&self, name: &str) {
+        self.order(Order::Forget(name.to_owned()));
+    }
+
     /// Until the system tells what came of it.
     fn set_network(&self, network: Network) {
         edit(&self.known, |known| known.status.network = network);
@@ -403,6 +587,29 @@ mod tests {
         assert_eq!(needed(&orders), [Order::Look, light(2), Order::Stop]);
         let orders = [Order::Airplane(true), Order::Airplane(false)];
         assert_eq!(needed(&orders), orders);
+    }
+
+    #[test]
+    fn a_network_is_told_once_and_those_that_are_known_first() {
+        let table = |name: &str, known: &str, signal| {
+            let text = |text: &str| Value::Text(text.to_owned());
+            Table::default()
+                .with("essid", text(name))
+                .with("known", text(known))
+                .with("supported", text("yes"))
+                .with("signal", Value::Number(signal))
+                .with("signal_max", Value::Number(5))
+        };
+        let tables = [
+            table("", "no", 5),
+            table("Harbour", "no", 1),
+            table("Lantern", "no", 4),
+            table("Harbour", "no", 5),
+            table("Home", "yes", 0),
+        ];
+        let found = networks(&tables);
+        let found: Vec<_> = found.iter().map(|it| (&*it.name, it.strength)).collect();
+        assert_eq!(found, [("Home", 1), ("Harbour", 3), ("Lantern", 3)]);
     }
 
     #[test]

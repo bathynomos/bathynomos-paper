@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
-use std::{io, mem};
+use std::{io, mem, thread};
 
 use anyhow::Context;
-use bathynomos_design::text_entry::{self, Arrangement, Input};
+use bathynomos_design::text_entry::{self, Arrangement, Input, Reply};
 use bathynomos_ink::canvas::{Canvas, Rect};
 use bathynomos_ink::text::Writer;
 use bathynomos_ink::touch::{Finger, Gesture, Phase, Places, Touch, Way};
@@ -25,12 +25,14 @@ use bathynomos_reader_core::session::Session;
 use bathynomos_reader_core::shelf::Key;
 use bathynomos_reader_core::state::{DRIVES, News, Page, Preferences, Sign, State, Subject, Top};
 use bathynomos_reader_core::worker::Kept;
-use jiff::Zoned;
-use tracing::error;
+use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp, Zoned};
+use tracing::{error, warn};
 
-use crate::action::{Action, Gauge, Leaf, Side, Switch, Tab};
+use crate::action::{Action, Gauge, Leaf, Networks, Side, Switch, Tab};
 use crate::books::Books;
-use crate::device::{Device, Event, Light, Network, Refresh};
+use crate::clock;
+use crate::device::{Device, Event, Found, Light, Network, Refresh};
 use crate::library::Browse;
 use crate::options::Chosen;
 use crate::paint::{DRAWN_FOR, Painter, share_at, share_of};
@@ -38,6 +40,7 @@ use crate::pictures::{Came, Pictures};
 use crate::screen::resume::{self, Drawn};
 use crate::screen::{self, LIBRARY, List, Scene, Strip, keyboard, sleep};
 use crate::status::{self, Now};
+use crate::typing::{Question, Typing};
 use crate::words::Words;
 
 /// How far a finger goes before it is no tap any more.
@@ -58,6 +61,10 @@ const PATIENCE_ASLEEP: Duration = Duration::from_secs(10);
 /// How long the cover of a book is seen before its page.
 const COVER_TIME: Duration = Duration::from_secs(2);
 const MINUTE: Duration = Duration::from_secs(60);
+/// The time of the device is not changed for less.
+const NEAR: SignedDuration = SignedDuration::from_secs(2);
+/// After how many minutes the system of the device has it sleep.
+const PATIENCE_OF_DEVICE: u8 = 10;
 
 /// How many pages leave something of them in the ink before it is cleaned: a picture
 /// leaves more than a text.
@@ -78,6 +85,8 @@ const LIMITS: Limits = Limits {
 
 pub enum Happening {
     Device(Event),
+    /// What the network told, if it did.
+    Time(Option<Timestamp>),
     News(News),
     Came(Came),
 }
@@ -93,6 +102,7 @@ enum Listed {
     Reading,
     Contents,
     Servers,
+    Leaf(Leaf),
     Other,
 }
 
@@ -100,7 +110,7 @@ enum Listed {
 struct Lists(Vec<(Listed, List)>);
 
 impl Listed {
-    fn of(state: &State, browse: &Browse) -> Self {
+    fn of(state: &State, browse: &Browse, leaf: Option<Leaf>) -> Self {
         match state.page() {
             Page::Home => Self::Home,
             Page::Grid => match state.grid().map(|it| &it.subject) {
@@ -122,7 +132,8 @@ impl Listed {
                 _ => Self::Reading,
             },
             Page::Servers => Self::Servers,
-            Page::Search | Page::Asking | Page::Settings => Self::Other,
+            Page::Settings => leaf.map_or(Self::Other, Self::Leaf),
+            Page::Search | Page::Asking => Self::Other,
         }
     }
 }
@@ -192,6 +203,9 @@ pub struct App<D> {
     letter: Option<char>,
     chosen: Chosen,
     leaf: Option<Leaf>,
+    typing: Option<Typing>,
+    /// The network that a question is about.
+    network: Option<Found>,
     /// The book that was read last, to know when another is opened.
     opened: Option<Key>,
     resume: Option<Resume>,
@@ -219,7 +233,15 @@ pub struct App<D> {
     /// Whether all of it is to be shown anew.
     is_lost: bool,
     rest: Rest,
+    /// When the next one starts.
     minute: Instant,
+    /// When the reader was last there.
+    touched: Instant,
+    time: Zoned,
+    zone: TimeZone,
+    /// Whether the network is to be asked for the time.
+    is_time_due: bool,
+    happen: Sender<Happening>,
 }
 
 /// What was kept in this directory by the last run.
@@ -254,12 +276,6 @@ pub fn open(kept: &Path, locale: &str) -> anyhow::Result<Opened> {
         session,
         drives,
     })
-}
-
-/// The time that the reader reads on a clock, and the date.
-fn clock(words: &Words) -> (String, String) {
-    let now = Zoned::now();
-    (now.strftime("%H:%M").to_string(), words.date(now.date()))
 }
 
 impl<D: Device> App<D> {
@@ -298,14 +314,14 @@ impl<D: Device> App<D> {
             state.keep_drives_in_menu();
             state.rest();
         });
-        let (time, date) = clock(words);
+        let zone = clock::zone(chosen.options.zone.as_deref());
         let mut app = Self {
             now: Now {
                 status: device.status(),
                 light: device.light(),
                 most_light: device.most_light(),
-                time,
-                date,
+                time: String::new(),
+                date: String::new(),
                 is_open: false,
             },
             words,
@@ -319,6 +335,8 @@ impl<D: Device> App<D> {
             letter: None,
             chosen,
             leaf: None,
+            typing: None,
+            network: None,
             opened: None,
             resume: None,
             notice: None,
@@ -338,6 +356,11 @@ impl<D: Device> App<D> {
             is_lost: true,
             rest: Rest::Awake,
             minute: Instant::now(),
+            touched: Instant::now(),
+            time: Zoned::now(),
+            zone,
+            is_time_due: true,
+            happen: happen.clone(),
             device,
         };
         app.look_at_status();
@@ -371,12 +394,11 @@ impl<D: Device> App<D> {
 
     fn wait(&self) -> Duration {
         let now = Instant::now();
-        let minute = self.minute + MINUTE;
         if self.rest == Rest::Lent {
-            return minute.saturating_duration_since(now);
+            return self.minute.saturating_duration_since(now);
         }
         let patience = self.awaited.filter(|_| !self.is_told_to_wait);
-        let typing = self.session.state.typing_deadline_ms().map(|deadline| {
+        let typing = self.typing_deadline_ms().map(|deadline| {
             let left = deadline.saturating_sub(self.session.now_ms());
             now + Duration::from_millis(left)
         });
@@ -390,7 +412,8 @@ impl<D: Device> App<D> {
             cover,
             patience.map(|since| since + self.patience()),
             typing,
-            Some(minute),
+            Some(self.minute),
+            self.bedtime(),
         ];
         let next = next.into_iter().flatten().min().unwrap_or(now);
         next.saturating_duration_since(now)
@@ -430,7 +453,8 @@ impl<D: Device> App<D> {
                 self.draw_in(Duration::ZERO);
             }
             Happening::Device(Event::Copying) if self.rest != Rest::Awake => {}
-            Happening::Device(Event::Copying) => self.device.stay_awake(),
+            Happening::Device(Event::Copying) => self.stay_awake(),
+            Happening::Time(time) => self.learn_time(time),
             Happening::Device(Event::Books) => self.books.look_again(),
             Happening::News(news) => self.learn(news),
             Happening::Came(came) => {
@@ -500,7 +524,13 @@ impl<D: Device> App<D> {
 
     /// Turns on what is off.
     fn switch(&mut self, switch: Switch) {
+        if switch == Switch::NetworkTime {
+            self.is_time_due = true;
+        }
         let kept = match switch {
+            Switch::NetworkTime => self
+                .chosen
+                .change(|it| it.is_on_network_time = !it.is_on_network_time),
             Switch::Cover => self.chosen.change(|it| it.cover = !it.cover),
             Switch::Chapters => self.chosen.change(|it| it.chapters = !it.chapters),
             Switch::Line => self.chosen.change(|it| it.line = !it.line),
@@ -509,6 +539,11 @@ impl<D: Device> App<D> {
                 return self.act(|state| state.change_text(turn));
             }
         };
+        self.has_chosen(kept);
+        self.follow_network_time();
+    }
+
+    fn has_chosen(&mut self, kept: io::Result<()>) {
         if let Err(error) = kept {
             error!(%error, "what the reader chose is not kept");
         }
@@ -519,12 +554,13 @@ impl<D: Device> App<D> {
 
     fn keep_time(&mut self) {
         let now = Instant::now();
-        if now >= self.minute + MINUTE {
-            self.minute = now;
+        if now >= self.minute {
             self.device.look();
-            (self.now.time, self.now.date) = clock(self.words);
+            self.tell_time();
+            self.follow_network_time();
             self.draw_in(Duration::ZERO);
         }
+        self.wait_for_reader(now);
         match self.resume {
             Some(Resume::Due(since)) if now >= since + PATIENCE => {
                 self.resume = Some(Resume::Late);
@@ -533,7 +569,7 @@ impl<D: Device> App<D> {
             Some(Resume::Shown(since)) if now >= since + COVER_TIME => self.show_page(),
             _ => {}
         }
-        let deadline = self.session.state.typing_deadline_ms();
+        let deadline = self.typing_deadline_ms();
         if deadline.is_some_and(|deadline| deadline <= self.session.now_ms()) {
             self.type_in(Input::Tick);
         }
@@ -546,15 +582,86 @@ impl<D: Device> App<D> {
         }
     }
 
+    fn tell_time(&mut self) {
+        let now = Timestamp::now().to_zoned(self.zone.clone());
+        self.now.time = now.strftime("%H:%M").to_string();
+        self.now.date = self.words.date(now.date());
+        let second = u64::try_from(now.second()).unwrap_or(0);
+        self.minute = Instant::now() + MINUTE.saturating_sub(Duration::from_secs(second));
+        self.time = now;
+    }
+
+    fn set_time(&mut self, time: Timestamp) {
+        self.device.set_time(time);
+        self.tell_time();
+        self.draw_in(Duration::ZERO);
+    }
+
+    /// Asks the network once each time it is there, and again until it answers.
+    fn follow_network_time(&mut self) {
+        let is_there = self.now.status.network == Network::Connected;
+        if !self.is_time_due || !is_there || !self.chosen.options.is_on_network_time {
+            return;
+        }
+        self.is_time_due = false;
+        let tell = self.happen.clone();
+        let asked = thread::Builder::new()
+            .name("time".to_owned())
+            .spawn(move || {
+                let time = clock::ask_network();
+                if let Err(error) = &time {
+                    warn!(%error, "the network does not tell the time");
+                }
+                // The application may have ended.
+                tell.send(Happening::Time(time.ok())).ok();
+            });
+        if let Err(error) = asked {
+            warn!(%error, "the network is not asked for the time");
+        }
+    }
+
+    fn learn_time(&mut self, time: Option<Timestamp>) {
+        match time {
+            None => self.is_time_due = true,
+            Some(time) if self.chosen.options.is_on_network_time => {
+                let is_right = Timestamp::now().duration_since(time).abs() < NEAR;
+                if !is_right {
+                    self.set_time(time);
+                }
+            }
+            Some(_) => {}
+        }
+    }
+
+    /// When the device is to sleep, where it is not when its system wants.
+    fn bedtime(&self) -> Option<Instant> {
+        let patience = self.chosen.options.patience;
+        (self.rest == Rest::Awake && patience != PATIENCE_OF_DEVICE)
+            .then(|| self.touched + u32::from(patience) * MINUTE)
+    }
+
+    fn wait_for_reader(&mut self, now: Instant) {
+        match self.bedtime() {
+            Some(bedtime) if now >= bedtime => {
+                // It is asked once: twice, it would wake the device.
+                self.touched = now;
+                self.device.sleep();
+            }
+            Some(_) => self.device.stay_awake(),
+            None => {}
+        }
+    }
+
     fn look_at_status(&mut self) {
         let network = self.now.status.network;
         self.now.status = self.device.status();
         let is_connected = |network| network == Network::Connected;
         if is_connected(self.now.status.network) && !is_connected(network) {
             self.pictures.retry();
+            self.is_time_due = true;
             self.act(State::reconnect);
         }
-        (self.now.time, self.now.date) = clock(self.words);
+        self.tell_time();
         if self.held.is_none() {
             self.now.light = self.device.light();
         }
@@ -574,13 +681,18 @@ impl<D: Device> App<D> {
         self.warned = reached;
     }
 
+    fn stay_awake(&mut self) {
+        self.touched = Instant::now();
+        self.device.stay_awake();
+    }
+
     // The finger.
 
     fn touch(&mut self, touch: Touch) {
         if self.rest != Rest::Awake {
             return;
         }
-        self.device.stay_awake();
+        self.stay_awake();
         self.is_touched = true;
         let action = self.places.at(touch.x, touch.y);
         if touch.phase == Phase::Down {
@@ -631,8 +743,81 @@ impl<D: Device> App<D> {
         });
     }
 
+    fn typing_deadline_ms(&self) -> Option<u64> {
+        match &self.typing {
+            Some(typing) => typing.entry.next_deadline_ms(),
+            None => self.session.state.typing_deadline_ms(),
+        }
+    }
+
     fn type_in(&mut self, input: Input) {
-        self.session.type_in(input);
+        let now = self.session.now_ms();
+        if let Some(typing) = &mut self.typing {
+            match typing.entry.handle(now, input) {
+                Reply::Nothing | Reply::SideChanged | Reply::Boundary(_) => {}
+                Reply::Arranged(arrangement) => self.change(|state| state.arrange(arrangement)),
+                Reply::Cancelled => self.typing = None,
+                Reply::Done(text) => self.typed(&text),
+            }
+        } else {
+            self.session.type_in(input);
+        }
+        self.draw_in(Duration::ZERO);
+    }
+
+    /// What was asked for the device is known.
+    fn typed(&mut self, text: &str) {
+        match self.typing.take().map(|typing| typing.question) {
+            Some(Question::Network) => self.ask(Question::Password {
+                network: text.to_owned(),
+                is_hidden: true,
+            }),
+            Some(Question::Password { network, .. }) => {
+                self.join(&network, Some(text).filter(|it| !it.is_empty()));
+            }
+            None => {}
+        }
+    }
+
+    fn ask(&mut self, question: Question) {
+        let arrangement = self.session.state.preferences().arrangement;
+        self.typing = Some(Typing::new(question, arrangement));
+    }
+
+    fn join(&mut self, network: &str, password: Option<&str>) {
+        self.device.join_network(network, password);
+        self.look_at_status();
+    }
+
+    fn answer_for_networks(&mut self, action: Networks) {
+        let network = self.network.take();
+        match action {
+            Networks::Search => self.device.search_networks(),
+            Networks::Other => self.ask(Question::Network),
+            Networks::Choose(at) => {
+                let found = self.now.status.wifi.found.get(at).cloned();
+                match found {
+                    Some(found) if found.is_known => self.network = Some(found),
+                    Some(found) if found.is_secured => self.ask(Question::Password {
+                        network: found.name,
+                        is_hidden: false,
+                    }),
+                    Some(found) => self.join(&found.name, None),
+                    None => {}
+                }
+            }
+            Networks::Join => {
+                if let Some(network) = network {
+                    self.join(&network.name, None);
+                }
+            }
+            Networks::Forget => {
+                if let Some(network) = network {
+                    self.device.forget_network(&network.name);
+                }
+            }
+        }
+        self.look_at_status();
         self.draw_in(Duration::ZERO);
     }
 
@@ -680,7 +865,8 @@ impl<D: Device> App<D> {
     fn is_covered(&self) -> bool {
         let state = &self.session.state;
         let is_over = self.now.is_open || self.browse.card.is_some() || self.resume.is_some();
-        is_over || state.dialog().is_some() || state.is_opening()
+        let is_asked = self.network.is_some() || self.typing.is_some();
+        is_over || is_asked || state.dialog().is_some() || state.is_opening()
     }
 
     /// A finger that goes to the left, or up, brings what follows. From the top of the
@@ -699,7 +885,10 @@ impl<D: Device> App<D> {
         if way == Way::Down && from < edge {
             return self.toggle_panel();
         }
-        match (Listed::of(&self.session.state, &self.browse), way) {
+        match (
+            Listed::of(&self.session.state, &self.browse, self.leaf),
+            way,
+        ) {
             (Listed::Reading, Way::Left) => self.aside(Side::Right),
             (Listed::Reading, Way::Right) => self.aside(Side::Left),
             (Listed::Reading, Way::Up | Way::Down) if self.is_bare() => self.act(|state| {
@@ -717,7 +906,7 @@ impl<D: Device> App<D> {
     fn toggle_panel(&mut self) {
         self.now.is_open = !self.now.is_open;
         self.device.look();
-        (self.now.time, self.now.date) = clock(self.words);
+        self.tell_time();
         self.draw_in(Duration::ZERO);
     }
 
@@ -733,7 +922,7 @@ impl<D: Device> App<D> {
             }
         }
         (self.browse.author, self.browse.card) = (None, None);
-        self.leaf = None;
+        (self.leaf, self.typing, self.network) = (None, None, None);
         let top = match tab {
             Tab::Home => Top::Home,
             Tab::Library => LIBRARY,
@@ -746,7 +935,7 @@ impl<D: Device> App<D> {
             }
         });
         // A page that was open already goes back to its start.
-        let listed = Listed::of(&self.session.state, &self.browse);
+        let listed = Listed::of(&self.session.state, &self.browse, self.leaf);
         *self.lists.open(listed) = List::default();
     }
 
@@ -782,7 +971,7 @@ impl<D: Device> App<D> {
     }
 
     fn go_through_list(&mut self, forward: bool) {
-        let listed = Listed::of(&self.session.state, &self.browse);
+        let listed = Listed::of(&self.session.state, &self.browse, self.leaf);
         self.lists.open(listed).go(forward);
         self.draw_in(Duration::ZERO);
     }
@@ -826,6 +1015,9 @@ impl<D: Device> App<D> {
                 let network = self.now.status.network;
                 let is_off = matches!(network, Network::Airplane | Network::Off);
                 self.device.set_wifi(is_off);
+                if is_off && self.leaf == Some(Leaf::Wifi) {
+                    self.device.search_networks();
+                }
                 self.look_at_status();
                 self.draw_in(Duration::ZERO);
             }
@@ -858,15 +1050,38 @@ impl<D: Device> App<D> {
             }
             Action::Back if self.is_at_author() => self.browse(|browse| browse.author = None),
             Action::Back if self.is_at_leaf() => {
-                self.leaf = None;
+                self.leaf = self.leaf.and_then(Leaf::above);
                 self.draw_in(Duration::ZERO);
             }
             Action::Back => self.act(State::choose_back),
             Action::Leaf(leaf) => {
                 self.leaf = Some(leaf);
+                let network = self.now.status.network;
+                if leaf == Leaf::Wifi && matches!(network, Network::Away | Network::Connected) {
+                    self.device.search_networks();
+                    self.look_at_status();
+                }
                 self.draw_in(Duration::ZERO);
             }
             Action::Switch(switch) => self.switch(switch),
+            Action::Networks(action) => self.answer_for_networks(action),
+            Action::Clock(part, is_up) => {
+                self.tell_time();
+                if let Some(time) = clock::turn(&self.time, part, is_up) {
+                    self.set_time(time);
+                }
+            }
+            Action::Zone(zone) => {
+                let kept = self.chosen.change(|it| it.zone = Some(zone.to_owned()));
+                self.zone = clock::zone(Some(zone));
+                self.leaf = Some(Leaf::Clock);
+                self.tell_time();
+                self.has_chosen(kept);
+            }
+            Action::Patience => {
+                let kept = self.chosen.change(|it| it.patience = it.next_patience());
+                self.has_chosen(kept);
+            }
             Action::Chapter(entry) => self.act(|state| {
                 open_over(state, Control::Contents);
                 state.with_novel(|novel| novel.choose(0, entry));
@@ -883,6 +1098,10 @@ impl<D: Device> App<D> {
                     novel.set_text(text);
                 });
             }),
+            Action::Dismiss if self.network.is_some() => {
+                self.network = None;
+                self.draw_in(Duration::ZERO);
+            }
             Action::Dismiss => self.act(State::dismiss),
             Action::LastPage => self.act(|state| state.with_pages(|pages| pages.come_back())),
             Action::CancelTyping => self.type_in(Input::Cancel),
@@ -897,7 +1116,7 @@ impl<D: Device> App<D> {
         if self.rest == Rest::Shown {
             return self.draw_asleep();
         }
-        let listed = Listed::of(&self.session.state, &self.browse);
+        let listed = Listed::of(&self.session.state, &self.browse, self.leaf);
         let is_bare = self.is_bare();
         let mut scene = Scene {
             state: &self.session.state,
@@ -907,8 +1126,11 @@ impl<D: Device> App<D> {
             list: self.lists.open(listed.clone()),
             strip: &mut self.strip,
             browse: &self.browse,
-            options: self.chosen.options,
+            options: &self.chosen.options,
+            time: &self.time,
             leaf: self.leaf,
+            typing: self.typing.as_ref(),
+            network: self.network.as_ref(),
             letter: &mut self.letter,
             page: &mut self.page,
             is_told_to_wait: self.is_told_to_wait,

@@ -82,7 +82,7 @@ fn by_family(author: &Author) -> (bool, Natural, Natural) {
 }
 
 /// Without the accents, which do not count in alphabetical order.
-fn plain(text: &str) -> String {
+pub fn plain(text: &str) -> String {
     text.chars().map(letter).collect()
 }
 

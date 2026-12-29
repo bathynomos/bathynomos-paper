@@ -13,6 +13,7 @@ bathynomos-ink.workspace = true
 bathynomos-mtp.workspace = true
 bathynomos-paper.workspace = true
 clap.workspace = true
+jiff.workspace = true
 tracing.workspace = true
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 

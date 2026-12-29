@@ -7,7 +7,7 @@ use bathynomos_reader_core::state::{Dialog, Notice, State, Unreadable};
 
 use super::Scene;
 use super::parts::label;
-use crate::action::Action;
+use crate::action::{Action, Networks};
 use crate::paint::{BUTTON, FADED, Painter, Size};
 use crate::words::Words;
 
@@ -110,12 +110,38 @@ fn question(state: &State, dialog: Dialog, words: &Words) -> Option<Question> {
 }
 
 pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
-    let Some((dialog, _)) = scene.state.dialog() else {
-        return;
-    };
-    let Some(question) = question(scene.state, dialog, scene.words) else {
-        return;
-    };
+    let words = scene.words;
+    if let Some(network) = scene.network {
+        let forget = (words.forget, Networks::Forget);
+        let is_joined = scene.now.status.network_name.as_ref() == Some(&network.name);
+        let answers = if is_joined {
+            vec![forget]
+        } else {
+            vec![(words.join, Networks::Join), forget]
+        };
+        let question = Question {
+            title: network.name.clone(),
+            detail: "",
+            answers: answers.iter().map(|(it, _)| (*it).to_owned()).collect(),
+        };
+        ask(paint, words, &question, true, |at| {
+            Action::Networks(answers[at].1)
+        });
+    } else if let Some((dialog, _)) = scene.state.dialog()
+        && let Some(question) = question(scene.state, dialog, words)
+    {
+        let choose = |at| Action::Choose(0, at);
+        ask(paint, words, &question, dialog.is_options(), choose);
+    }
+}
+
+fn ask(
+    paint: &mut Painter<'_, Action>,
+    words: &Words,
+    question: &Question,
+    is_options: bool,
+    choose: impl Fn(usize) -> Action,
+) {
     let screen = paint.canvas.bounds();
     // The page does not answer until the question does.
     paint.answer(screen, Action::Dismiss);
@@ -128,14 +154,14 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     );
     let titles = paint.count_lines(&question.title, Size::Heading, inside, 3) * title;
     let details = paint.count_lines(question.detail, Size::Body, inside, 6) * body;
-    let is_list = dialog.is_options() || question.answers.len() > 2;
+    let is_list = is_options || question.answers.len() > 2;
     // What closes it is the last under the finger.
     let answers = question.answers.iter().enumerate();
     let mut lines: Vec<(&str, Action)> = answers
-        .map(|(at, answer)| (&**answer, Action::Choose(0, at)))
+        .map(|(at, answer)| (&**answer, choose(at)))
         .collect();
-    if dialog.is_options() {
-        lines.push((scene.words.close, Action::Dismiss));
+    if is_options {
+        lines.push((words.close, Action::Dismiss));
     } else {
         lines.rotate_left(1);
     }
@@ -177,9 +203,6 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     let last = question.answers.len() - 1;
     for (at, answer) in question.answers.iter().enumerate() {
         let pill = label(answer, at == last);
-        left = paint
-            .pill((left, row.y), pill, Action::Choose(0, at))
-            .right()
-            + gap;
+        left = paint.pill((left, row.y), pill, choose(at)).right() + gap;
     }
 }
