@@ -17,6 +17,10 @@ mkdir "$work/commands"
 for command in killall lipc-get-prop lipc-set-prop restart sleep start stop; do
   printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\n' "$command" "$work" > "$work/commands/$command"
 done
+# The reader turned the Wi-Fi off.
+# shellcheck disable=SC2016 # It is for that command.
+printf '#!/bin/sh\necho "lipc-hash-prop $*" >> "%s/calls"\necho "	wifi = (1)"\n' "$work" \
+  > "$work/commands/lipc-hash-prop"
 # All its jobs run, but the one that turns it off.
 # shellcheck disable=SC2016 # They are for that command.
 printf '#!/bin/sh\n[ "$2" = shutdown ] || echo "$2 start/running"\n' > "$work/commands/initctl"
@@ -39,6 +43,8 @@ launch() {
     [ "$(calls "killall -STOP $frozen")" -eq "$(calls "killall -CONT .*$frozen.*")" ]
   done
   [ "$(calls "read --kept $extension/kept $work/us/books")" -eq 1 ]
+  [ "$(calls 'lipc-set-prop com.lab126.cmd wirelessEnable 0')" -eq 1 ]
+  [ "$(calls 'lipc-hash-prop com.lab126.cmd disableInterfaces')" -eq 1 ]
   [ "$(tail --lines 1 "$work/calls")" = "lipc-set-prop com.lab126.appmgrd startdefault 0" ]
 }
 

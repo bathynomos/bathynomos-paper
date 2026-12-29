@@ -43,6 +43,12 @@ give_back() {
   trap '' HUP INT TERM
   trap - EXIT
   "$programs/usb.sh" give "$running"
+  # The interface of the system cannot end a Wi-Fi that is kept off, but it can end the
+  # airplane mode.
+  if lipc-hash-prop -n com.lab126.cmd disableInterfaces | grep -q 'wifi = (1)'; then
+    lipc-set-prop com.lab126.cmd wirelessEnable 0
+    echo '{ wifi = (0) }' | lipc-hash-prop com.lab126.cmd disableInterfaces > /dev/null
+  fi
   killall -CONT awesome volumd
   while read -r service; do
     is_turning_off && break

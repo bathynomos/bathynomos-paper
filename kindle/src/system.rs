@@ -27,7 +27,8 @@ const WARMTH: Property = Property::new("com.lab126.powerd", "currentAmberLevel")
 /// Whatever it is set to, the time before the device sleeps starts again.
 const STAY_AWAKE: Property = Property::new("com.lab126.powerd", "touchScreenSaverTimeout");
 const WIRELESS: Property = Property::new("com.lab126.cmd", "wirelessEnable");
-/// The system turns the Wi-Fi on again by itself, unless it is kept from it here.
+/// The system turns the Wi-Fi on again by itself, unless it is kept from it here:
+/// `start.sh` gives it back.
 const KEPT_OFF: Property = Property::new("com.lab126.cmd", "disableInterfaces");
 const WIFI: Property = Property::new("com.lab126.wifid", "enable");
 const CONNECTION: Property = Property::new("com.lab126.wifid", "cmState");
@@ -255,13 +256,6 @@ fn status() -> Status {
     }
 }
 
-/// The system knows no Wi-Fi that is off, but in airplane mode.
-fn leave() {
-    if status().network == Network::Off {
-        Radio::Airplane.turn();
-    }
-}
-
 /// Its command also sets the clock that goes on while the device is off.
 pub fn set_time(time: Timestamp) {
     lipc::run("/usr/sbin/setdate", &[&time.as_second().to_string()]);
@@ -392,7 +386,7 @@ impl Worker {
     fn follow(mut self) {
         while let Some(order) = self.next() {
             match order {
-                Order::Stop => return leave(),
+                Order::Stop => return,
                 order => self.obey(order),
             }
         }
