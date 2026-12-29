@@ -410,7 +410,7 @@ impl<D: Device> App<D> {
         }
         self.session.learn(news);
         self.change(|_| {});
-        self.leave_author_that_is_gone();
+        self.leave_what_is_gone();
         self.draw_in(GATHER_NEWS);
     }
 
@@ -672,14 +672,17 @@ impl<D: Device> App<D> {
     }
 
     /// The books may tell another name than their directory, or be gone.
-    fn leave_author_that_is_gone(&mut self) {
+    fn leave_what_is_gone(&mut self) {
         let drives = Subject::Category(DRIVES, None);
         let grid = self.session.state.grid();
-        let is_gone = grid
-            .filter(|it| it.subject == drives && !it.waiting)
-            .is_some_and(|it| self.browse.of_author(&it.series).is_none());
-        if self.browse.author.is_some() && is_gone {
+        let Some(grid) = grid.filter(|it| it.subject == drives && !it.waiting) else {
+            return;
+        };
+        if self.browse.of_author(&grid.series).is_none() {
             self.browse.author = None;
+        }
+        if grid.series.is_empty() {
+            self.browse.card = None;
         }
     }
 

@@ -17,7 +17,7 @@ use crate::paint::{BUTTON, FADED, Painter, Pill, SIDE, Size};
 use crate::status;
 
 /// The top of what the page has: two parts, the last book or a row in each.
-const PARTS: [i32; 2] = [142, 786];
+const PARTS: [i32; 2] = [142, 752];
 /// The cover of the last book.
 const LAST: (i32, i32) = (396, 576);
 /// From the title of a row to its covers.

@@ -1,13 +1,14 @@
 //! A series, and its books.
 
-use bathynomos_ink::canvas::{BLACK, Rect, WHITE};
+use bathynomos_ink::canvas::{BLACK, Rect};
 use bathynomos_ink::text::Align;
 use bathynomos_reader_core::shelf::{Book, Cover, Details};
 use bathynomos_reader_core::state::{Copies, SeriesPage};
 
 use super::Scene;
 use super::parts::{
-    COVER, alone, arrows, back, copied, cover_of, done, foot, place_in, read, tabs, trouble,
+    COVER, alone, arrows, back, copied, cover_of, done, foot, place_in, progress, read, tabs,
+    trouble,
 };
 use crate::action::Action;
 use crate::paint::{BUTTON, FADED, Painter, Pill, SIDE, Size};
@@ -208,16 +209,7 @@ fn volume(
     if book.progress.finished {
         done(paint, cover);
     } else if let Some(share) = read(book) {
-        let inside = paint.px(14);
-        let under = Rect::new(
-            left + inside,
-            cover.bottom() - paint.px(44),
-            width - 2 * inside,
-            paint.px(28),
-        );
-        paint.canvas.round(under, under.height / 2, WHITE);
-        let bar = (under.x + paint.px(8), under.y + paint.px(9));
-        paint.bar(bar, under.width - 2 * paint.px(8), share);
+        progress(paint, cover, share);
     }
     let shade = if book.progress.finished { FADED } else { BLACK };
     let line = paint.look(Size::Caption, shade).line;

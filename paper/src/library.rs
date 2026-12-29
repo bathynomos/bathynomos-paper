@@ -66,11 +66,11 @@ fn family(name: &str) -> &str {
     let Some((given, last)) = name.rsplit_once(' ') else {
         return name;
     };
-    match given.rsplit_once(' ') {
-        Some((_, particle)) if PARTICLES.contains(&particle) => {
-            &name[name.len() - last.len() - 1 - particle.len()..]
-        }
-        _ => last,
+    let particle = given.rsplit(' ').next().unwrap_or(given);
+    if PARTICLES.contains(&particle) {
+        &name[name.len() - last.len() - 1 - particle.len()..]
+    } else {
+        last
     }
 }
 
@@ -225,6 +225,7 @@ mod tests {
         for (name, letter) in [
             ("Ada Morel", 'M'),
             ("Ada K. Le Marin", 'L'),
+            ("Le Marin", 'L'),
             ("Bo de Lin", 'L'),
             ("Hugo Marin, Jr.", 'M'),
             ("Eri Œrsted", 'O'),

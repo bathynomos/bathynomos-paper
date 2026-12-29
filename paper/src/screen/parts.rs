@@ -367,7 +367,7 @@ pub fn card(
 ) {
     let words = scene.words;
     let line = paint.look(Size::Caption, BLACK).line;
-    let mut top = place.bottom() + paint.px(12);
+    let top = place.bottom() + paint.px(12);
     let (title, detail) = match card {
         Card::More => {
             paint.cover(place, &Seen::Awaited);
@@ -385,8 +385,7 @@ pub fn card(
             let seen = cover_of(scene, &book.key, Cover::Book(book.key.id.clone()), place);
             paint.cover(place, &seen);
             if let Some(share) = read(book) {
-                paint.bar((place.x, place.bottom() + paint.px(14)), place.width, share);
-                top += paint.px(24);
+                progress(paint, place, share);
             }
             (&book.series_title, words.volume(&book.name))
         }
@@ -411,6 +410,20 @@ pub fn card(
     }
     let whole = Rect::new(place.x, place.y, place.width, room.bottom() - place.y);
     paint.answer(whole, action);
+}
+
+/// How much of a book is read, over the bottom of its cover.
+pub fn progress(paint: &mut Painter<'_, Action>, cover: Rect, share: f64) {
+    let inside = paint.px(14);
+    let under = Rect::new(
+        cover.x + inside,
+        cover.bottom() - paint.px(44),
+        cover.width - 2 * inside,
+        paint.px(28),
+    );
+    paint.canvas.round(under, under.height / 2, WHITE);
+    let bar = (under.x + paint.px(8), under.y + paint.px(9));
+    paint.bar(bar, under.width - 2 * paint.px(8), share);
 }
 
 /// The mark of what is read, over the corner of a cover.
