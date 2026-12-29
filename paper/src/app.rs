@@ -184,6 +184,7 @@ enum Resume {
 /// What was kept by the last run.
 pub struct Opened {
     chosen: Chosen,
+    library: Arc<Library>,
     session: Session,
     drives: Arc<Drives>,
 }
@@ -192,6 +193,7 @@ pub struct App<D> {
     device: D,
     words: &'static Words,
     writer: Writer,
+    library: Arc<Library>,
     session: Session,
     books: Books,
     pictures: Pictures,
@@ -267,11 +269,12 @@ pub fn open(kept: &Path, locale: &str) -> anyhow::Result<Opened> {
         arrangement: Arrangement::of_locale(locale),
         text,
     };
-    let session = Session::open(kept, library, preferences);
+    let session = Session::open(kept, Arc::clone(&library), preferences);
     let mut session = session.context("cannot read what was kept")?;
     session.state.ask_for_whole_words();
     Ok(Opened {
         chosen,
+        library,
         session,
         drives,
     })
@@ -290,6 +293,7 @@ impl<D: Device> App<D> {
         let writer = writer.context("the typeface of the interface cannot be read")?;
         let Opened {
             chosen,
+            library,
             mut session,
             drives,
         } = opened;
@@ -325,6 +329,7 @@ impl<D: Device> App<D> {
             },
             words,
             writer,
+            library,
             session,
             books,
             pictures: Pictures::new(gallery, tell),
@@ -414,6 +419,7 @@ impl<D: Device> App<D> {
             typing,
             Some(self.minute),
             self.bedtime(),
+            self.next_try(),
         ];
         let next = next.into_iter().flatten().min().unwrap_or(now);
         next.saturating_duration_since(now)
@@ -562,6 +568,9 @@ impl<D: Device> App<D> {
             self.draw_in(Duration::ZERO);
         }
         self.wait_for_reader(now);
+        if self.next_try().is_some_and(|again| now >= again) {
+            self.pictures.retry();
+        }
         match self.resume {
             Some(Resume::Due(since)) if now >= since + PATIENCE => {
                 self.resume = Some(Resume::Late);
@@ -640,6 +649,12 @@ impl<D: Device> App<D> {
         }
     }
 
+    /// When a server that did not answer is asked again for the pictures.
+    fn next_try(&self) -> Option<Instant> {
+        let is_of_use = self.rest == Rest::Awake && self.now.status.network == Network::Connected;
+        self.pictures.again().filter(|_| is_of_use)
+    }
+
     fn bedtime(&self) -> Option<Instant> {
         let is_awake = self.rest == Rest::Awake;
         self.vigil
@@ -667,6 +682,8 @@ impl<D: Device> App<D> {
         let is_connected = |network| network == Network::Connected;
         if is_connected(self.now.status.network) && !is_connected(network) {
             self.pictures.retry();
+            // The copies go on where they were.
+            self.library.meet_network(false);
             self.is_time_due = true;
             self.act(State::reconnect);
         }
@@ -1147,6 +1164,7 @@ impl<D: Device> App<D> {
             letter: &mut self.letter,
             page: &mut self.page,
             is_told_to_wait: self.is_told_to_wait,
+            is_in_book: self.listed == Listed::Reading,
         };
         let mut paint = Painter::new(self.device.size(), &mut self.writer);
         let is_whole = screen::draw(&mut paint, &mut scene);

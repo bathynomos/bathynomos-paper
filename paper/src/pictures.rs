@@ -3,11 +3,15 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use bathynomos_reader_core::gallery::{Asked, Gallery, Reply, Subject};
 use bathynomos_reader_core::shelf::ShelfId;
 
 use crate::picture::Grey;
+
+/// When a server that did not answer is asked again for what is seen.
+const AGAIN_AFTER: Duration = Duration::from_secs(10);
 
 /// A picture, and how much of it is seen.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -35,11 +39,11 @@ pub enum Fit {
     Own,
 }
 
-/// What came of a picture: nothing when it is missing.
+/// What came of a picture.
 #[derive(Debug)]
 pub struct Came {
     wanted: Wanted,
-    picture: Option<Grey>,
+    seen: Seen,
 }
 
 pub type Tell = Arc<dyn Fn(Came) + Send + Sync>;
@@ -48,6 +52,8 @@ pub type Tell = Arc<dyn Fn(Came) + Send + Sync>;
 #[derive(Debug, Clone)]
 pub enum Seen {
     Awaited,
+    /// Its server did not answer: it is asked for again after a while.
+    Away,
     Missing,
     There(Arc<Grey>),
 }
@@ -79,9 +85,24 @@ impl Reply for Waiter {
 
     fn finish(self: Box<Self>, width: u32, height: u32, pixels: &[u8]) {
         let picture = self.wanted.fit.apply(Grey::of(width, height, pixels));
+        let seen = picture.map_or(Seen::Missing, |picture| Seen::There(Arc::new(picture)));
+        self.tell(seen);
+    }
+
+    fn miss(self: Box<Self>, is_passing: bool) {
+        self.tell(if is_passing {
+            Seen::Away
+        } else {
+            Seen::Missing
+        });
+    }
+}
+
+impl Waiter {
+    fn tell(self, seen: Seen) {
         (self.tell)(Came {
             wanted: self.wanted,
-            picture,
+            seen,
         });
     }
 }
@@ -124,6 +145,8 @@ pub struct Pictures {
     gallery: Arc<Gallery>,
     tell: Tell,
     held: HashMap<Wanted, Held>,
+    /// When to ask again for those whose server did not answer.
+    again: Option<Instant>,
 }
 
 impl Pictures {
@@ -132,6 +155,7 @@ impl Pictures {
             gallery,
             tell,
             held: HashMap::new(),
+            again: None,
         }
     }
 
@@ -141,6 +165,17 @@ impl Pictures {
             held.is_used = true;
             return held.seen.clone();
         }
+        let held = Held {
+            seen: Seen::Awaited,
+            is_used: true,
+            is_given_up: self.ask(&wanted),
+        };
+        self.held.insert(wanted, held);
+        Seen::Awaited
+    }
+
+    /// Asks the gallery for it, until this is set.
+    fn ask(&self, wanted: &Wanted) -> Arc<AtomicBool> {
         let is_given_up = Arc::new(AtomicBool::new(false));
         let waiter = Waiter {
             wanted: wanted.clone(),
@@ -156,14 +191,8 @@ impl Pictures {
             },
             ink: [0; 3],
         };
-        let held = Held {
-            seen: Seen::Awaited,
-            is_used: true,
-            is_given_up,
-        };
-        self.held.insert(wanted, held);
         self.gallery.show(asked, Box::new(waiter));
-        Seen::Awaited
+        is_given_up
     }
 
     /// False when nobody waits for it any more.
@@ -171,10 +200,10 @@ impl Pictures {
         let Some(held) = self.held.get_mut(&came.wanted) else {
             return false;
         };
-        held.seen = match came.picture {
-            Some(picture) => Seen::There(Arc::new(picture)),
-            None => Seen::Missing,
-        };
+        held.seen = came.seen;
+        if matches!(held.seen, Seen::Away) {
+            self.again = Some(Instant::now() + AGAIN_AFTER);
+        }
         true
     }
 
@@ -194,9 +223,79 @@ impl Pictures {
         });
     }
 
-    /// Those that are missing are to be asked for again.
+    /// When to ask again for what a server did not give.
+    pub fn again(&self) -> Option<Instant> {
+        self.again
+    }
+
+    /// Asks again for what a server did not give. The screen stays as it is until
+    /// something comes.
     pub fn retry(&mut self) {
-        self.held
-            .retain(|_, held| !matches!(held.seen, Seen::Missing));
+        self.again = None;
+        let away = self.held.iter();
+        let away = away.filter(|(_, held)| matches!(held.seen, Seen::Away));
+        let asked: Vec<_> = away
+            .map(|(wanted, _)| (wanted.clone(), self.ask(wanted)))
+            .collect();
+        for (wanted, is_given_up) in asked {
+            if let Some(held) = self.held.get_mut(&wanted) {
+                held.is_given_up = is_given_up;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bathynomos_kit::notes::Notes;
+    use bathynomos_reader_core::copies::Store;
+    use bathynomos_reader_core::drive::Drives;
+    use bathynomos_reader_core::gallery::Limits;
+    use bathynomos_reader_core::novel::Novels;
+    use bathynomos_reader_core::server::Places;
+    use bathynomos_reader_core::shelf::Key;
+    use bathynomos_reader_core::shelves::Shelves;
+    use bathynomos_reader_core::state::DRIVES;
+
+    use super::*;
+
+    #[test]
+    fn a_server_that_did_not_answer_is_asked_again() -> Result<(), Box<dyn std::error::Error>> {
+        let kept = tempfile::tempdir()?;
+        let within = |name: &str| kept.path().join(name);
+        let drives = Drives::new(DRIVES, Notes::open(within("places"))?);
+        let store = Store::new(within("books"));
+        let shelves = Shelves::new(Arc::new(drives), store, Places::open(within("read"))?);
+        let shelves = Arc::new(shelves);
+        let novels = Arc::new(Novels::new(Arc::clone(&shelves)));
+        let gallery = Gallery::open(shelves, novels, Limits::default(), Box::new(|_, _, _| {}))?;
+        let (tells, told) = std::sync::mpsc::channel();
+        let tell = Arc::new(move |came| {
+            let _ = tells.send(came);
+        });
+        let mut pictures = Pictures::new(Arc::new(gallery), tell);
+        let book = Key {
+            shelf: DRIVES,
+            id: "none".to_owned(),
+        };
+        let wanted = Wanted {
+            subject: Subject::Page(book, 0),
+            fit: Fit::Own,
+        };
+        let within = Duration::from_secs(10);
+        assert!(matches!(pictures.get(wanted.clone()), Seen::Awaited));
+        told.recv_timeout(within)?;
+        pictures.take(Came {
+            wanted: wanted.clone(),
+            seen: Seen::Away,
+        });
+        assert!(pictures.again().is_some());
+
+        pictures.retry();
+        assert!(pictures.again().is_none());
+        assert!(matches!(pictures.get(wanted.clone()), Seen::Away));
+        pictures.take(told.recv_timeout(within)?);
+        assert!(matches!(pictures.get(wanted), Seen::Missing));
+        Ok(())
     }
 }

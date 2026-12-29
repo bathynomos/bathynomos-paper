@@ -27,6 +27,14 @@ pub const COLUMNS: usize = 4;
 pub const COVER: (i32, i32) = (258, 372);
 const GAP: i32 = 30;
 
+/// Why there is no page here.
+pub fn told(paint: &mut Painter<'_, Action>, why: &str, place: Rect) {
+    let line = paint.look(Size::Body, FADED).line;
+    let top = place.y + (place.height - line) / 2;
+    let row = Rect::new(place.x, top, place.width, line);
+    paint.line(why, Size::Body, FADED, row, Align::Middle);
+}
+
 /// A white sheet over a part of a page, with a line where it ends.
 pub fn sheet(paint: &mut Painter<'_, Action>, rect: Rect) {
     paint.canvas.fill(rect, WHITE);
