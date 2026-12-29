@@ -128,6 +128,10 @@ pub enum Queued {
     GiveUp(usize),
     /// Opens the page of its series.
     Series(usize),
+    /// These two are for one that is on the device: opens it, or all those of its
+    /// series, or takes it away.
+    Open(usize),
+    Remove(usize),
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

@@ -3,7 +3,6 @@
 
 use bathynomos_ink::canvas::{BLACK, Rect};
 use bathynomos_ink::text::Align;
-use bathynomos_kit::shelf::Line;
 use bathynomos_reader_core::copies::{Copy, Downloaded};
 use bathynomos_reader_core::shelf::{Book, Cover, Key};
 use bathynomos_reader_core::state::State;
@@ -37,6 +36,23 @@ const LARGE: (i32, i32) = (110, 158);
 /// What can be done with a book, one under the other.
 const CHOICE: i32 = 124;
 
+impl Sort {
+    /// What the page opens on.
+    pub fn first(state: &State) -> Self {
+        if state.queue().is_empty() && failed(state).next().is_none() {
+            Self::Whole
+        } else {
+            Self::Awaited
+        }
+    }
+}
+
+/// Those that the server did not give: the queue does not hold them any more.
+fn failed(state: &State) -> impl Iterator<Item = &Book> {
+    let all = state.downloads().books().iter().map(|it| &it.book);
+    all.filter(|book| state.copy(&book.key) == Some(Copy::Failed))
+}
+
 /// What the reader looks at among the downloads.
 #[derive(Debug, Default)]
 pub struct Queue {
@@ -60,10 +76,10 @@ impl Queue {
 }
 
 pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
-    if scene.state.downloads().open_series().is_some() && scene.state.above() > 0 {
-        return series(paint, scene);
-    }
     scene.queue.seen.clear();
+    if let Some(title) = scene.state.downloads().open_series() {
+        return series(paint, scene, title);
+    }
     let (state, words) = (scene.state, scene.words);
     status::line(paint, scene.now, words);
     tabs(paint, scene);
@@ -125,7 +141,9 @@ fn told(state: &State, book: &Book, words: &Words) -> String {
             format!("{}, {}", words.paused, words.pages_among(there, pages))
         }
         Some(Copy::Paused(..)) => words.paused.to_owned(),
-        Some(Copy::Part(there, pages)) if !book.is_novel => words.pages_among(there, pages),
+        Some(Copy::Part(there, pages)) if !book.is_novel && pages > 0 => {
+            words.pages_among(there, pages)
+        }
         Some(Copy::Part(..)) => words.under_way_now.to_owned(),
         _ => copied(state, book, words).unwrap_or_default(),
     }
@@ -138,12 +156,7 @@ fn awaited(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     let is_going = |it: &&Downloaded| !is_paused(state, &it.book);
     let current = queue.iter().position(is_part);
     let current = current.or_else(|| queue.iter().position(is_going));
-    // Those that failed are not in the queue any more.
-    let all = state.downloads().books().iter();
-    let failed: Vec<&Book> = all
-        .map(|it| &it.book)
-        .filter(|book| state.copy(&book.key) == Some(Copy::Failed))
-        .collect();
+    let failed: Vec<&Book> = failed(state).collect();
     if queue.is_empty() && failed.is_empty() {
         return alone(paint, words.nothing_to_download);
     }
@@ -179,8 +192,15 @@ fn awaited(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
         let up = right - paint.px(2 * BUTTON + 12);
         row(paint, scene, (top, up), book, Queued::Card(place));
         let middle = top + paint.px(24);
-        let action = Action::Queue(Queued::Up(place));
-        paint.pill((up, middle), icon("arrow-fat-up"), action);
+        // Each server has an order of its own.
+        let at = queue.iter().position(|it| it.book.key == book.key);
+        let before = at.and_then(|at| queue.get(at.checked_sub(1)?));
+        let is_movable = before.is_some_and(|it| it.book.key.shelf == book.key.shelf);
+        let pill = Pill {
+            is_off: !is_movable,
+            ..icon("arrow-fat-up")
+        };
+        paint.pill((up, middle), pill, Action::Queue(Queued::Up(place)));
         pause(
             paint,
             scene,
@@ -313,12 +333,11 @@ fn small_cover(
 /// What can be done with a book that is to come.
 fn card(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, queue: &[&Downloaded]) {
     let words = scene.words;
-    let key = scene.queue.card.take();
-    let Some(book) = queue.iter().find(|it| Some(&it.book.key) == key.as_ref()) else {
+    let card = scene.queue.card.as_ref();
+    let Some(download) = queue.iter().find(|it| Some(&it.book.key) == card) else {
         return;
     };
-    let book = &book.book;
-    scene.queue.card = key;
+    let book = &download.book;
     let at = scene.queue.show(&book.key);
     let screen = paint.canvas.bounds();
     paint.answer(screen, Action::Dismiss);
@@ -369,14 +388,9 @@ fn whole(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     let downloads = state.downloads();
     let is_whole = |it: &&Downloaded| state.copy(&it.book.key) == Some(Copy::Whole);
     let lines = downloads.shelf().lines_of(None);
-    let there = lines.iter().enumerate().filter_map(|(place, line)| {
+    let there = lines.iter().filter_map(|line| {
         let books: Vec<_> = downloads.of(line).into_iter().filter(is_whole).collect();
-        let first = books.first().copied()?;
-        let action = match line {
-            Line::Set(_) => Action::Choose(0, place),
-            Line::One(_) => Action::Queue(Queued::Series(scene.queue.show(&first.book.key))),
-        };
-        Some((first, books, action))
+        Some((books.first().copied()?, books))
     });
     let there: Vec<_> = there.collect();
     if there.is_empty() {
@@ -387,8 +401,9 @@ fn whole(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     let open = label(words.open, false);
     let button = right - paint.pill_width(open);
     let seen = there.iter().skip(scene.list.at * SERIES).take(SERIES);
-    for (at, (first, books, action)) in seen.enumerate() {
+    for (at, (first, books)) in seen.enumerate() {
         let book = &first.book;
+        let action = Action::Queue(Queued::Open(scene.queue.show(&book.key)));
         let top = paint.px(ALL_SERIES + ROW * at as i32);
         let cover = Cover::Series(book.series.id.clone());
         let left = small_cover(paint, scene, top, (&book.series, cover));
@@ -401,38 +416,25 @@ fn whole(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
         let detail = format!("{count}, {}", words.size_of(size));
         let place = (left, top + paint.px(22), button - paint.px(24) - left);
         two_lines(paint, place, &book.series_title, &detail);
-        paint.pill((button, top + paint.px(24)), open, *action);
+        paint.pill((button, top + paint.px(24)), open, action);
         let whole = Rect::new(paint.px(SIDE), top, button - paint.px(SIDE), paint.px(ROW));
-        paint.answer(whole, *action);
+        paint.answer(whole, action);
     }
     let foot = foot(paint);
     pages(paint, foot, *scene.list, words);
 }
 
 /// The books of a series that was opened.
-fn series(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
+fn series(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, title: &str) {
     let (state, words) = (scene.state, scene.words);
     let downloads = state.downloads();
-    let title = downloads.open_series().unwrap_or(words.downloads);
     let mut top = head(paint, scene, title);
     let lines = downloads.shelf().lines();
     scene.list.cut(lines.len(), SEEN);
-    let seen = lines.iter().enumerate();
-    for (place, line) in seen.skip(scene.list.at * SEEN).take(SEEN) {
-        let books = downloads.of(line);
-        let Some(book) = books.first().map(|it| &it.book) else {
-            continue;
-        };
-        if let Line::Set(_) = line {
-            let told = (&*book.series_title, &*words.books(books.len()));
-            top = entry(
-                paint,
-                top,
-                told,
-                (Answer::Button(words.open), Action::Choose(0, place)),
-            );
-            continue;
-        }
+    let books = lines.iter().flat_map(|line| downloads.of(line));
+    for download in books.skip(scene.list.at * SEEN).take(SEEN) {
+        let book = &download.book;
+        let place = scene.queue.show(&book.key);
         let answer = if state.copy(&book.key) == Some(Copy::Whole) {
             words.remove
         } else {
@@ -444,14 +446,14 @@ fn series(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
             paint,
             top,
             (&name, &detail),
-            (Answer::Button(answer), Action::Choose(1, place)),
+            (Answer::Button(answer), Action::Queue(Queued::Remove(place))),
         );
         // All the rest of the line opens the book.
         let side = paint.px(SIDE);
         let pill = paint.pill_width(label(answer, false));
         let width = paint.canvas.bounds().width - 2 * side - pill;
         let rest = Rect::new(side, top, width, bottom - top);
-        paint.answer(rest, Action::Choose(0, place));
+        paint.answer(rest, Action::Queue(Queued::Open(place)));
         top = bottom;
     }
     let foot = foot(paint);

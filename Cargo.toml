@@ -13,10 +13,10 @@ publish = false
 anyhow = "1"
 bathynomos-design = { git = "https://github.com/bathynomos/bathynomos", rev = "ec29c98fbfd29f1326d5a9f459b867e7c0e6873b", default-features = false }
 bathynomos-ink = { path = "ink" }
-bathynomos-kit = { git = "https://github.com/bathynomos/bathynomos-apps", rev = "31eae7fb9ed3cb48f4cba2e9ba5ead9bac218495" }
+bathynomos-kit = { git = "https://github.com/bathynomos/bathynomos-apps", rev = "e68ed6031f9ef7b59174fc3b35a3d30f445ba116" }
 bathynomos-mtp = { path = "mtp" }
 bathynomos-paper = { path = "paper" }
-bathynomos-reader-core = { git = "https://github.com/bathynomos/bathynomos-apps", rev = "31eae7fb9ed3cb48f4cba2e9ba5ead9bac218495" }
+bathynomos-reader-core = { git = "https://github.com/bathynomos/bathynomos-apps", rev = "e68ed6031f9ef7b59174fc3b35a3d30f445ba116" }
 clap = { version = "4", features = ["derive"] }
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
 tracing = "0.1"

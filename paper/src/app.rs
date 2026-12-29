@@ -12,6 +12,8 @@ use bathynomos_design::text_entry::{self, Arrangement, Input, Reply};
 use bathynomos_ink::canvas::{Canvas, Rect};
 use bathynomos_ink::text::Writer;
 use bathynomos_ink::touch::{Finger, Gesture, Phase, Places, Touch, Way};
+use bathynomos_kit::downloads::Progress as Going;
+use bathynomos_kit::shelf::Line;
 use bathynomos_reader_core::copies::{Copy, Store};
 use bathynomos_reader_core::drive::Drives;
 use bathynomos_reader_core::files;
@@ -502,10 +504,8 @@ impl<D: Device> App<D> {
     fn learn(&mut self, news: News) {
         let copied = self.is_copied();
         let is_only_copied = matches!(news, News::Copying(..));
-        match news {
-            News::Drives { .. } => self.pictures.forget(DRIVES),
-            News::Copying(..) => self.finishing.go_on(Instant::now()),
-            _ => {}
+        if matches!(news, News::Drives { .. }) {
+            self.pictures.forget(DRIVES);
         }
         self.session.learn(news);
         self.change(|_| {});
@@ -615,12 +615,16 @@ impl<D: Device> App<D> {
             self.draw_in(Duration::ZERO);
         }
         self.wait_for_reader(now);
-        let status = &self.now.status;
-        if self
-            .finishing
-            .is_to_go_on(now, status.battery, status.is_charging)
-        {
-            self.device.put_off_stop(PUT_OFF);
+        if self.finishing.is_due(now) {
+            let under_way = self.library.underway();
+            let is_copying = under_way.is_some_and(|it| matches!(it.progress, Going::Copying(_)));
+            let (battery, is_charging) = (self.now.status.battery, self.now.status.is_charging);
+            if self
+                .finishing
+                .goes_on(now, is_copying, battery, is_charging)
+            {
+                self.device.put_off_stop(PUT_OFF);
+            }
         }
         if self.next_try().is_some_and(|again| now >= again) {
             self.pictures.retry();
@@ -1039,6 +1043,13 @@ impl<D: Device> App<D> {
 
     /// The books may tell another name than their directory, or be gone.
     fn leave_what_is_gone(&mut self) {
+        let state = &self.session.state;
+        let is_there = |card: &Key| {
+            state.page() == Page::Downloads && state.queue().iter().any(|it| it.book.key == *card)
+        };
+        if self.queue.card.as_ref().is_some_and(|card| !is_there(card)) {
+            self.queue.card = None;
+        }
         let drives = Subject::Category(DRIVES, None);
         let grid = self.session.state.grid();
         let Some(grid) = grid.filter(|it| it.subject == drives && !it.waiting) else {
@@ -1121,12 +1132,7 @@ impl<D: Device> App<D> {
             Action::Notice => self.draw_in(Duration::ZERO),
             Action::Choose(row, column) => self.act(|state| state.choose(row, column)),
             Action::Top(top) => {
-                // What is to come, if anything is.
-                self.queue.sort = if self.session.state.queue().is_empty() {
-                    Sort::Whole
-                } else {
-                    Sort::Awaited
-                };
+                self.queue.sort = Sort::first(&self.session.state);
                 self.act(|state| state.choose_top(top));
             }
             Action::Queue(action) => self.answer_for_queue(action),
@@ -1242,6 +1248,8 @@ impl<D: Device> App<D> {
             }),
             Queued::GiveUp(at) => (seen(at), State::give_up),
             Queued::Series(at) => (seen(at), State::open_series_of_download),
+            Queued::Open(at) => (seen(at), |state, book| choose_download(state, book, 0)),
+            Queued::Remove(at) => (seen(at), |state, book| choose_download(state, book, 1)),
         };
         self.queue.card = None;
         if let Some(book) = book {
@@ -1401,6 +1409,17 @@ impl<D: Device> App<D> {
             return Refresh::Clean;
         }
         Refresh::Page
+    }
+}
+
+/// Does what the state does with the line of this book among the downloads: opens it,
+/// or takes it away.
+fn choose_download(state: &mut State, book: &Key, row: usize) {
+    let downloads = state.downloads();
+    let mut lines = downloads.shelf().lines().iter();
+    let is_of_book = |line: &Line| downloads.of(line).iter().any(|it| it.book.key == *book);
+    if let Some(place) = lines.position(is_of_book) {
+        state.choose(row, place);
     }
 }
 

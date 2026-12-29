@@ -394,9 +394,8 @@ impl Words {
             Language::English => ["MB", "GB"],
             Language::French => ["Mo", "Go"],
         };
-        let megabytes = bytes.div_ceil(1_000_000);
-        if megabytes < 1000 {
-            return format!("{megabytes}{NO_BREAK}{mega}");
+        if bytes < 1_000_000_000 {
+            return format!("{}{NO_BREAK}{mega}", bytes / 1_000_000);
         }
         let point = match self.language {
             Language::English => '.',
@@ -703,7 +702,7 @@ mod tests {
         assert_eq!(french.place(152, 1_234_078), "152 sur 1\u{a0}234\u{a0}078");
         assert_eq!(french.percent(8), "8\u{a0}%");
         assert_eq!(french.number(0), "0");
-        assert_eq!(french.size_of(310_400_000), "311\u{a0}Mo");
+        assert_eq!(french.size_of(310_400_000), "310\u{a0}Mo");
         assert_eq!(french.free(12_450_000_000), "12,4\u{a0}Go libres");
         assert_eq!(english.size_of(1_000_000_000), "1.0\u{a0}GB");
         assert_eq!(french.pages_among(1, 190), "1 page sur 190");
