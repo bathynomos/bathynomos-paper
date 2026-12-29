@@ -229,6 +229,30 @@ fn a_book_that_a_computer_brings_is_there_at_once() -> anyhow::Result<()> {
 }
 
 #[test]
+fn a_list_stays_where_it_is_as_the_panel_closes() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    fs::create_dir_all(&books)?;
+    for name in 'A'..='Z' {
+        let grey = if name == 'A' { 51 } else { 102 };
+        comic(&books.join(format!("{name}.cbz")), &[grey])?;
+    }
+    let run = Run::start(&kept, &books);
+    // The first tile of the panel, over the first book of the list.
+    let (first_card, tile) = ((180, 500), (70, 622));
+    run.wait_for(first_card, 51)?;
+    run.tap((400, 180))?;
+    run.wait_for((180, 1000), 102)?;
+    for _ in 0..2 {
+        run.swipe((70, 40), 700)?;
+        run.wait_for(tile, 0)?;
+        run.swipe((70, 820), 300)?;
+        run.wait_for(tile, 51)?;
+    }
+    run.quit()
+}
+
+#[test]
 fn the_panel_opens_over_a_page_and_leads_to_the_settings() -> anyhow::Result<()> {
     let place = tempfile::tempdir()?;
     let (kept, books) = (place.path().join("kept"), place.path().join("books"));

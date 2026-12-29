@@ -25,7 +25,8 @@ pub fn draw(
 ) -> bool {
     let screen = paint.canvas.bounds();
     let fit = Fit::Filling(screen.width as u32, screen.height as u32);
-    let seen = book(state).map_or(Seen::Missing, |book| cover(book, fit, pictures));
+    let (is_whole, seen) =
+        book(state).map_or((true, Seen::Missing), |book| cover(book, fit, pictures));
     if let Seen::There(picture) = &seen {
         paint.canvas.picture(screen, &picture.pixels);
     }
@@ -41,7 +42,7 @@ pub fn draw(
     let left = place.right() + gap;
     let place = Rect::new(left, top, pill.right() - left, height);
     paint.middle_line(words.asleep, Size::Caption, BLACK, place);
-    !matches!(seen, Seen::Awaited)
+    is_whole
 }
 
 fn book(state: &State) -> Option<&Book> {
@@ -53,15 +54,22 @@ fn book(state: &State) -> Option<&Book> {
     })
 }
 
-/// The covers are kept small: a comic has its own as its first page.
-fn cover(book: &Book, fit: Fit, pictures: &mut Pictures) -> Seen {
+/// The covers are kept small: a comic has its own as its first page. False while a
+/// better one is awaited.
+fn cover(book: &Book, fit: Fit, pictures: &mut Pictures) -> (bool, Seen) {
     let mut get = |subject| pictures.get(Wanted { subject, fit });
-    if !book.is_novel {
-        let first = get(Subject::Page(book.key.clone(), 0));
-        if !matches!(first, Seen::Missing) {
-            return first;
-        }
+    let first = if book.is_novel {
+        Seen::Missing
+    } else {
+        get(Subject::Page(book.key.clone(), 0))
+    };
+    if matches!(first, Seen::There(_)) {
+        return (true, first);
     }
     let cover = Cover::Book(book.key.id.clone());
-    get(Subject::Cover(book.key.shelf, cover))
+    let cover = get(Subject::Cover(book.key.shelf, cover));
+    let is_awaited = [&first, &cover]
+        .iter()
+        .any(|it| matches!(it, Seen::Awaited));
+    (!is_awaited, cover)
 }

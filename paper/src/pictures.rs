@@ -89,8 +89,11 @@ impl Reply for Waiter {
 impl Fit {
     fn width(self) -> u32 {
         match self {
-            Self::Within(width, _) | Self::Exact(width, _) | Self::Rows { width, .. } => width,
-            Self::Filling(..) | Self::Own => 0,
+            Self::Within(width, _)
+            | Self::Exact(width, _)
+            | Self::Filling(width, _)
+            | Self::Rows { width, .. } => width,
+            Self::Own => 0,
         }
     }
 

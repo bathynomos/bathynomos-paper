@@ -562,7 +562,7 @@ impl<D: Device> App<D> {
     /// screen, it brings the panel.
     fn swipe(&mut self, way: Way, from: i32) {
         if self.now.is_open && way == Way::Up {
-            self.toggle_panel();
+            return self.toggle_panel();
         }
         if self.is_covered() {
             return;
@@ -644,7 +644,8 @@ impl<D: Device> App<D> {
             Action::Panel => self.toggle_panel(),
             Action::Settings => self.open_settings(),
             Action::Sleep => {
-                self.now.is_open = false;
+                // Asked for twice, it would wake the device.
+                self.places = Places::default();
                 self.device.sleep();
             }
             Action::Wifi => {

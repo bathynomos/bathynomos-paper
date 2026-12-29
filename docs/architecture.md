@@ -10,7 +10,7 @@
 
 The books, the servers, the downloads and the place in each book are the work of `bathynomos-reader-core`, which the applications for phones and for BathynomOS have too. A server so finds the same place on all of them.
 
-`kindle` opens the device, gives it to `paper::app::App`, and tells it what happens (a touch, the charger, sleep) through a channel. The application draws a whole picture of the screen at each change, and only shows the area that differs from the last.
+`kindle` opens the device, gives it to `paper::app::App`, and tells it what happens (a touch, the charger, sleep) through a channel. The application draws a whole picture of the screen at each change, and only shows the area that differs from the last, unless the ink is to be cleaned.
 
 ## To add a maker
 
