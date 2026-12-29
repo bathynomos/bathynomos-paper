@@ -41,17 +41,14 @@ fn entries_seen(paint: &Painter<'_, Action>) -> usize {
     (room / paint.px(ENTRY)).max(1) as usize
 }
 
-/// The number of the page, or how much of the book is read until it is counted.
+/// The number of the page, once the book is counted.
 pub fn place(novel: &Novel, words: &Words) -> String {
     if let Some((page, last)) = novel.printed() {
         return words.among(&page, &last);
     }
     match novel.numbers() {
         Some((page, _, count)) => words.place(page, count),
-        None => {
-            let share = read(&novel.book).unwrap_or_default();
-            words.percent((share * 100.0) as u8)
-        }
+        None => words.counting_pages.to_owned(),
     }
 }
 

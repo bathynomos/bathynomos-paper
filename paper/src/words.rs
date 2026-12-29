@@ -143,6 +143,7 @@ words! {
     read: "Read", "Lire";
     finished: "Finished", "Lu";
     loading: "Loading…", "Chargement…";
+    counting_pages: "Counting pages…", "Calcul des pages…";
     brightness: "Brightness", "Luminosité";
     warmth: "Warmth", "Chaleur";
     airplane: "Airplane mode", "Mode avion";

@@ -10,7 +10,7 @@ use super::parts::{place_in, read, title_of};
 use super::sleep;
 use crate::action::Action;
 use crate::paint::{FADED, Painter, SIDE, Size};
-use crate::pictures::{Fit, Pictures, Seen};
+use crate::pictures::{Pictures, Seen};
 use crate::words::Words;
 
 /// What is under the cover.
@@ -43,10 +43,9 @@ pub fn draw(
     let screen = paint.canvas.bounds();
     let foot = paint.px(FOOT);
     let place = Rect::new(0, 0, screen.width, screen.height - foot);
-    let fit = Fit::Filling(place.width as u32, place.height as u32);
-    match sleep::cover(book, fit, pictures) {
+    match sleep::cover(book, place, pictures) {
         (false, _) if !is_late => return Drawn::Awaited,
-        (_, Seen::There(picture)) => paint.canvas.picture(place, &picture.pixels),
+        (_, Seen::There(picture)) => sleep::show(paint, place, &picture),
         _ => return Drawn::Missing,
     }
     paint

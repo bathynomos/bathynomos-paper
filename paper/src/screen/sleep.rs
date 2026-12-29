@@ -9,6 +9,7 @@ use bathynomos_reader_core::state::{Row, State};
 use super::resume;
 use crate::action::Action;
 use crate::paint::{Painter, Size};
+use crate::picture::Grey;
 use crate::pictures::{Fit, Pictures, Seen, Wanted};
 use crate::words::Words;
 
@@ -25,11 +26,10 @@ pub fn draw(
     words: &Words,
 ) -> bool {
     let screen = paint.canvas.bounds();
-    let fit = Fit::Filling(screen.width as u32, screen.height as u32);
-    let (is_whole, seen) =
-        book(state).map_or((true, Seen::Missing), |book| cover(book, fit, pictures));
+    let seen = book(state).map(|book| cover(book, screen, pictures));
+    let (is_whole, seen) = seen.unwrap_or((true, Seen::Missing));
     if let Seen::There(picture) = &seen {
-        paint.canvas.picture(screen, &picture.pixels);
+        show(paint, screen, picture);
     }
     let (side, gap) = (paint.px(28), paint.px(14));
     let icon = paint.px(ICON);
@@ -53,9 +53,19 @@ fn book(state: &State) -> Option<&Book> {
     })
 }
 
-/// The covers are kept small: a comic has its own as its first page. False while a
-/// better one is awaited.
-pub fn cover(book: &Book, fit: Fit, pictures: &mut Pictures) -> (bool, Seen) {
+/// A cover in the middle of this place, all of it.
+pub fn show(paint: &mut Painter<'_, Action>, place: Rect, cover: &Grey) {
+    let (width, height) = (cover.width as i32, cover.height as i32);
+    let left = place.x + (place.width - width) / 2;
+    let top = place.y + (place.height - height) / 2;
+    let whole = Rect::new(left, top, width, height);
+    paint.canvas.picture(whole, &cover.pixels);
+}
+
+/// The covers are kept small: a comic has its own as its first page. As large as this
+/// place allows. False while a better one is awaited.
+pub fn cover(book: &Book, place: Rect, pictures: &mut Pictures) -> (bool, Seen) {
+    let fit = Fit::Within(place.width as u32, place.height as u32);
     let mut get = |subject| pictures.get(Wanted { subject, fit });
     let first = if book.is_novel {
         Seen::Missing
