@@ -9,6 +9,7 @@ pub mod keyboard;
 mod library;
 mod novel;
 mod parts;
+pub mod resume;
 mod series;
 mod servers;
 mod settings;
@@ -18,8 +19,9 @@ use bathynomos_ink::canvas::{BLACK, Canvas, Rect};
 use bathynomos_ink::text::Align;
 use bathynomos_reader_core::state::{DRIVES, Page, State, Subject, Top};
 
-use crate::action::Action;
+use crate::action::{Action, Leaf};
 use crate::library::Browse;
+use crate::options::Options;
 use crate::paint::{BUTTON, Painter, Size};
 use crate::pictures::Pictures;
 use crate::status::{self, Now};
@@ -41,6 +43,9 @@ pub struct Scene<'a> {
     pub list: &'a mut List,
     pub strip: &'a mut Strip,
     pub browse: &'a Browse,
+    pub options: Options,
+    /// The page that is open under the settings.
+    pub leaf: Option<Leaf>,
     /// The one that the library is to go to.
     pub letter: &'a mut Option<char>,
     /// The last page that was whole, without what is over it.

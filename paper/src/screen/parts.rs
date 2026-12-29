@@ -11,7 +11,7 @@ use bathynomos_reader_core::state::{Notice, State, Subject as Of, Top};
 
 use super::{List, Scene};
 use crate::action::{Action, Side, Tab};
-use crate::paint::{BUTTON, EDGE, FADED, Painter, Pill, SIDE, Size};
+use crate::paint::{BUTTON, EDGE, FADED, Painter, Pill, SIDE, SWITCH, Size};
 use crate::pictures::{Fit, Seen, Wanted};
 use crate::status;
 use crate::words::Words;
@@ -136,6 +136,7 @@ pub const fn label(label: &str, is_on: bool) -> Pill<'_> {
         icon: None,
         label: Some(label),
         is_on,
+        is_off: false,
     }
 }
 
@@ -202,6 +203,7 @@ pub fn reading_head(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
         icon: Some("x"),
         label: Some(scene.words.close),
         is_on: false,
+        is_off: false,
     };
     let place = (paint.px(SIDE), paint.px(20));
     paint.pill(place, close, Action::Back);
@@ -224,6 +226,7 @@ pub fn end(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, name: &Name) 
         icon: Some("caret-left"),
         label: Some(words.back),
         is_on: false,
+        is_off: false,
     };
     let screen = paint.canvas.bounds();
     let side = paint.px(SIDE);
@@ -263,6 +266,7 @@ pub fn end(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, name: &Name) 
             icon: Some("book-open"),
             label: Some(words.read_on),
             is_on: true,
+            is_off: false,
         };
         buttons.push((read_on, Action::Choose(0, 0)));
     }
@@ -279,6 +283,11 @@ pub fn head(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, title: &str) -> 
     if scene.state.above() > 0 {
         top = back(paint, scene.words.back) + paint.px(36);
     }
+    titled(paint, top, title)
+}
+
+/// The title of a page. Tells where it ends.
+pub fn titled(paint: &mut Painter<'_, Action>, top: i32, title: &str) -> i32 {
     let left = paint.px(SIDE);
     let width = paint.canvas.bounds().width - 2 * left;
     let place = Rect::new(left, top, width, paint.px(76));
@@ -292,6 +301,7 @@ pub fn back(paint: &mut Painter<'_, Action>, label: &str) -> i32 {
         icon: Some("caret-left"),
         label: Some(label),
         is_on: false,
+        is_off: false,
     };
     let place = (paint.px(SIDE), paint.px(status::BUTTONS));
     paint.pill(place, pill, Action::Back).bottom()
@@ -473,19 +483,29 @@ pub fn trouble(notice: Notice, server: Option<&str>, words: &Words) -> Trouble {
     }
 }
 
+/// What is at the end of an entry.
+#[derive(Clone, Copy)]
+pub enum Answer<'a> {
+    Button(&'a str),
+    Switch(bool),
+}
+
 /// Something that can be chosen between two rules, with what is told of it.
 /// Returns where it ends.
 pub fn entry(
     paint: &mut Painter<'_, Action>,
     top: i32,
     (title, detail): (&str, &str),
-    (answer, action): (&str, Action),
+    (answer, action): (Answer<'_>, Action),
 ) -> i32 {
     let side = paint.px(SIDE);
     let width = paint.canvas.bounds().width - 2 * side;
     paint.rule(Rect::new(side, top, width, 0));
-    let pill = label(answer, false);
-    let right = side + width - paint.pill_width(pill);
+    let taken = match answer {
+        Answer::Button(text) => paint.pill_width(label(text, false)),
+        Answer::Switch(_) => paint.px(SWITCH.0),
+    };
+    let right = side + width - taken;
     let line = paint.look(Size::Body, BLACK).line;
     let text = right - paint.px(36) - side;
     let place = Rect::new(side, top + paint.px(32), text, line);
@@ -494,8 +514,18 @@ pub fn entry(
     let place = Rect::new(side, place.bottom() + paint.px(4), text, 3 * caption);
     let used = paint.text(detail, Size::Caption, FADED, place);
     let bottom = place.y + used + paint.px(32);
-    let middle = (top + bottom - paint.px(BUTTON)) / 2;
-    paint.pill((right, middle), pill, action);
+    let middle = |height| (top + bottom - height) / 2;
+    match answer {
+        Answer::Button(text) => {
+            let place = (right, middle(paint.px(BUTTON)));
+            paint.pill(place, label(text, false), action);
+        }
+        Answer::Switch(is_on) => {
+            let place = (right, middle(paint.px(SWITCH.1)));
+            paint.toggle(place, is_on);
+            paint.answer(Rect::new(side, top, width, bottom - top), action);
+        }
+    }
     paint.rule(Rect::new(side, bottom, width, 0));
     bottom
 }

@@ -26,13 +26,16 @@ use bathynomos_reader_core::shelf::Key;
 use bathynomos_reader_core::state::{DRIVES, News, Page, Preferences, Sign, State, Subject, Top};
 use bathynomos_reader_core::worker::Kept;
 use jiff::Zoned;
+use tracing::error;
 
-use crate::action::{Action, Gauge, Side, Tab};
+use crate::action::{Action, Gauge, Leaf, Side, Switch, Tab};
 use crate::books::Books;
 use crate::device::{Device, Event, Light, Network, Refresh};
 use crate::library::Browse;
+use crate::options::Chosen;
 use crate::paint::{DRAWN_FOR, Painter, share_at, share_of};
 use crate::pictures::{Came, Pictures};
+use crate::screen::resume::{self, Drawn};
 use crate::screen::{self, LIBRARY, List, Scene, Strip, keyboard, sleep};
 use crate::status::{self, Now};
 use crate::words::Words;
@@ -52,6 +55,8 @@ const PATIENCE: Duration = Duration::from_secs(1);
 /// The same for the picture that is shown asleep, which nobody waits for: the ink moves
 /// once, long before the device stops.
 const PATIENCE_ASLEEP: Duration = Duration::from_secs(10);
+/// How long the cover of a book is seen before its page.
+const COVER_TIME: Duration = Duration::from_secs(2);
 const MINUTE: Duration = Duration::from_secs(60);
 
 /// How many pages leave something of them in the ink before it is cleaned: a picture
@@ -155,8 +160,20 @@ enum Rest {
     Lent,
 }
 
+/// The cover of the book that is opened, before its page is seen.
+#[derive(Debug, Clone, Copy)]
+enum Resume {
+    Awaited,
+    /// Its page has been ready since then.
+    Due(Instant),
+    /// It was awaited for too long: only what is there already is shown.
+    Late,
+    Shown(Instant),
+}
+
 /// What was kept by the last run.
 pub struct Opened {
+    chosen: Chosen,
     session: Session,
     drives: Arc<Drives>,
 }
@@ -173,6 +190,11 @@ pub struct App<D> {
     strip: Strip,
     browse: Browse,
     letter: Option<char>,
+    chosen: Chosen,
+    leaf: Option<Leaf>,
+    /// The book that was read last, to know when another is opened.
+    opened: Option<Key>,
+    resume: Option<Resume>,
     /// What the reader is told of the battery, and the last level that was told.
     notice: Option<u8>,
     warned: Option<u8>,
@@ -205,6 +227,8 @@ pub fn open(kept: &Path, locale: &str) -> anyhow::Result<Opened> {
     let store = Store::new(kept.join("downloads"));
     let covers = files::covers(kept.join("covers"));
     let of_drives = files::covers_of_drives(kept.join("covers-of-drives"));
+    let chosen = Chosen::open(kept.join("options.json"));
+    let chosen = chosen.context("cannot read what the reader chose")?;
     let kept = Kept::new(kept.to_owned());
     let places = kept
         .places()
@@ -225,7 +249,11 @@ pub fn open(kept: &Path, locale: &str) -> anyhow::Result<Opened> {
     let session = Session::open(kept, library, preferences);
     let mut session = session.context("cannot read what was kept")?;
     session.state.ask_for_whole_words();
-    Ok(Opened { session, drives })
+    Ok(Opened {
+        chosen,
+        session,
+        drives,
+    })
 }
 
 /// The time that the reader reads on a clock, and the date.
@@ -246,6 +274,7 @@ impl<D: Device> App<D> {
         let writer = Writer::new([MANROPE.into()]);
         let writer = writer.context("the typeface of the interface cannot be read")?;
         let Opened {
+            chosen,
             mut session,
             drives,
         } = opened;
@@ -288,6 +317,10 @@ impl<D: Device> App<D> {
             strip: Strip::default(),
             browse: Browse::default(),
             letter: None,
+            chosen,
+            leaf: None,
+            opened: None,
+            resume: None,
             notice: None,
             warned: None,
             finger: Finger::new(FAR * i32::from(size.0) / DRAWN_FOR),
@@ -347,8 +380,14 @@ impl<D: Device> App<D> {
             let left = deadline.saturating_sub(self.session.now_ms());
             now + Duration::from_millis(left)
         });
+        let cover = match self.resume {
+            Some(Resume::Due(since)) => Some(since + PATIENCE),
+            Some(Resume::Shown(since)) => Some(since + COVER_TIME),
+            Some(Resume::Awaited | Resume::Late) | None => None,
+        };
         let next = [
             self.next,
+            cover,
             patience.map(|since| since + self.patience()),
             typing,
             Some(minute),
@@ -439,6 +478,41 @@ impl<D: Device> App<D> {
                 Sign::Nudge(_) | Sign::Start => {}
             }
         }
+        self.look_at_book();
+    }
+
+    /// A book that is under way is opened on its cover.
+    fn look_at_book(&mut self) {
+        let book = resume::book(&self.session.state);
+        let key = book.map(|book| &book.key);
+        if key == self.opened.as_ref() {
+            return;
+        }
+        let is_resumed = book.is_some_and(|book| book.progress.is_started());
+        self.resume = (is_resumed && self.chosen.options.cover).then_some(Resume::Awaited);
+        self.opened = key.cloned();
+    }
+
+    fn show_page(&mut self) {
+        self.resume = None;
+        self.draw_in(Duration::ZERO);
+    }
+
+    /// Turns on what is off.
+    fn switch(&mut self, switch: Switch) {
+        let kept = match switch {
+            Switch::Cover => self.chosen.change(|it| it.cover = !it.cover),
+            Switch::Chapters => self.chosen.change(|it| it.chapters = !it.chapters),
+            Switch::Line => self.chosen.change(|it| it.line = !it.line),
+            Switch::Printed => {
+                let turn = |text: &mut Text| text.is_printed = !text.is_printed;
+                return self.act(|state| state.change_text(turn));
+            }
+        };
+        if let Err(error) = kept {
+            error!(%error, "what the reader chose is not kept");
+        }
+        self.draw_in(Duration::ZERO);
     }
 
     // Time.
@@ -450,6 +524,14 @@ impl<D: Device> App<D> {
             self.device.look();
             (self.now.time, self.now.date) = clock(self.words);
             self.draw_in(Duration::ZERO);
+        }
+        match self.resume {
+            Some(Resume::Due(since)) if now >= since + PATIENCE => {
+                self.resume = Some(Resume::Late);
+                self.draw_in(Duration::ZERO);
+            }
+            Some(Resume::Shown(since)) if now >= since + COVER_TIME => self.show_page(),
+            _ => {}
         }
         let deadline = self.session.state.typing_deadline_ms();
         if deadline.is_some_and(|deadline| deadline <= self.session.now_ms()) {
@@ -597,7 +679,7 @@ impl<D: Device> App<D> {
 
     fn is_covered(&self) -> bool {
         let state = &self.session.state;
-        let is_over = self.now.is_open || self.browse.card.is_some();
+        let is_over = self.now.is_open || self.browse.card.is_some() || self.resume.is_some();
         is_over || state.dialog().is_some() || state.is_opening()
     }
 
@@ -606,6 +688,9 @@ impl<D: Device> App<D> {
     fn swipe(&mut self, way: Way, from: i32) {
         if self.now.is_open && way == Way::Up {
             return self.toggle_panel();
+        }
+        if self.resume.is_some() {
+            return self.show_page();
         }
         if self.is_covered() {
             return;
@@ -648,6 +733,7 @@ impl<D: Device> App<D> {
             }
         }
         (self.browse.author, self.browse.card) = (None, None);
+        self.leaf = None;
         let top = match tab {
             Tab::Home => Top::Home,
             Tab::Library => LIBRARY,
@@ -691,6 +777,10 @@ impl<D: Device> App<D> {
         self.browse.author.is_some() && self.session.state.page() == Page::Grid
     }
 
+    fn is_at_leaf(&self) -> bool {
+        self.leaf.is_some() && self.session.state.page() == Page::Settings
+    }
+
     fn go_through_list(&mut self, forward: bool) {
         let listed = Listed::of(&self.session.state, &self.browse);
         self.lists.open(listed).go(forward);
@@ -720,6 +810,9 @@ impl<D: Device> App<D> {
         self.notice = None;
         match action {
             Action::Nothing | Action::Keyboard | Action::Light(_) | Action::Seek => {}
+            Action::Page => self.show_page(),
+            // The cover is awaited, and the page answers already.
+            Action::Aside(_) | Action::Controls if self.resume.is_some() => self.show_page(),
             Action::Lighter(gauge) => self.step_light(gauge, true),
             Action::Dimmer(gauge) => self.step_light(gauge, false),
             Action::Panel => self.toggle_panel(),
@@ -764,7 +857,20 @@ impl<D: Device> App<D> {
                 self.browse(|_| {});
             }
             Action::Back if self.is_at_author() => self.browse(|browse| browse.author = None),
+            Action::Back if self.is_at_leaf() => {
+                self.leaf = None;
+                self.draw_in(Duration::ZERO);
+            }
             Action::Back => self.act(State::choose_back),
+            Action::Leaf(leaf) => {
+                self.leaf = Some(leaf);
+                self.draw_in(Duration::ZERO);
+            }
+            Action::Switch(switch) => self.switch(switch),
+            Action::Chapter(entry) => self.act(|state| {
+                open_over(state, Control::Contents);
+                state.with_novel(|novel| novel.choose(0, entry));
+            }),
             Action::Quit => self.act(State::choose_quit),
             Action::Aside(side) => self.aside(side),
             Action::Controls => self.act(|state| state.with_pages(|pages| pages.toggle_controls())),
@@ -801,6 +907,8 @@ impl<D: Device> App<D> {
             list: self.lists.open(listed.clone()),
             strip: &mut self.strip,
             browse: &self.browse,
+            options: self.chosen.options,
+            leaf: self.leaf,
             letter: &mut self.letter,
             page: &mut self.page,
             is_told_to_wait: self.is_told_to_wait,
@@ -818,6 +926,12 @@ impl<D: Device> App<D> {
             status::low_battery(&mut paint, level, self.words);
         }
         let (canvas, places) = paint.finish();
+        // The page is made ready under its cover.
+        if let Some(resume) = self.resume
+            && self.draw_cover(resume, is_whole)?
+        {
+            return Ok(());
+        }
         self.places = places;
         let was_read = self.listed == Listed::Reading;
         if is_whole {
@@ -843,6 +957,41 @@ impl<D: Device> App<D> {
             }
         }
         Ok(())
+    }
+
+    /// False when the page is to be shown as it is.
+    fn draw_cover(&mut self, resume: Resume, is_ready: bool) -> io::Result<bool> {
+        if matches!(resume, Resume::Shown(_)) && !self.is_lost {
+            return Ok(true);
+        }
+        let is_late = matches!(resume, Resume::Late | Resume::Shown(_));
+        let mut paint = Painter::new(self.device.size(), &mut self.writer);
+        let state = &self.session.state;
+        let words = self.words;
+        match resume::draw(&mut paint, state, &mut self.pictures, words, is_late) {
+            Drawn::Whole => {}
+            Drawn::Awaited => {
+                if is_ready && matches!(resume, Resume::Awaited) {
+                    self.resume = Some(Resume::Due(Instant::now()));
+                }
+                return Ok(is_ready);
+            }
+            Drawn::Missing => {
+                self.resume = None;
+                return Ok(false);
+            }
+        }
+        let (canvas, places) = paint.finish();
+        self.places = places;
+        self.device.show(&canvas, canvas.bounds(), Refresh::Clean)?;
+        if !matches!(resume, Resume::Shown(_)) {
+            self.resume = Some(Resume::Shown(Instant::now()));
+        }
+        // It stays while the page is awaited, which then comes on clean ink.
+        self.page.clone_from(&canvas);
+        (self.seen, self.is_lost) = (canvas, false);
+        self.pages = PAGES_BEFORE_CLEAN.max(TEXTS_BEFORE_CLEAN);
+        Ok(true)
     }
 
     /// The last page stays until the picture is there, or is awaited for too long.

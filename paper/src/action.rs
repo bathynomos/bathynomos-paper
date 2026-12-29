@@ -53,6 +53,13 @@ pub enum Action {
     /// How the text looks.
     Text,
     Set(TextAction),
+    /// Opens a page of the settings.
+    Leaf(Leaf),
+    Switch(Switch),
+    /// Shows the page that is under the cover.
+    Page,
+    /// Goes to an entry of the contents of a novel.
+    Chapter(usize),
     /// Closes the dialog without an answer.
     Dismiss,
     /// Goes back to the last page from the end of the book.
@@ -72,6 +79,22 @@ pub enum Tab {
     Library,
     Search,
     Settings,
+}
+
+/// The pages of the settings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Leaf {
+    Reading,
+}
+
+/// What is turned on or off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Switch {
+    Cover,
+    Chapters,
+    Line,
+    /// The numbers of the pages are those of the printed book.
+    Printed,
 }
 
 /// What the reader changes of the light.

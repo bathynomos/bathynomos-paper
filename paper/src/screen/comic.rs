@@ -295,6 +295,7 @@ mod tests {
             progress: Progress::default(),
             mark: None,
             left_here: None,
+            series_read: None,
         };
         let size = |height: &u32| {
             Some(Size {

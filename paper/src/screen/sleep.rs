@@ -6,6 +6,7 @@ use bathynomos_reader_core::gallery::Subject;
 use bathynomos_reader_core::shelf::{Book, Cover};
 use bathynomos_reader_core::state::{Row, State};
 
+use super::resume;
 use crate::action::Action;
 use crate::paint::{Painter, Size};
 use crate::pictures::{Fit, Pictures, Seen, Wanted};
@@ -46,9 +47,7 @@ pub fn draw(
 }
 
 fn book(state: &State) -> Option<&Book> {
-    let novel = state.novel().map(|novel| &novel.book);
-    let read = novel.or(state.reading().map(|reading| &reading.book));
-    read.or_else(|| match state.home.rows.all().first() {
+    resume::book(state).or_else(|| match state.home.rows.all().first() {
         Some(Row::Started(books)) => books.first(),
         _ => None,
     })
@@ -56,7 +55,7 @@ fn book(state: &State) -> Option<&Book> {
 
 /// The covers are kept small: a comic has its own as its first page. False while a
 /// better one is awaited.
-fn cover(book: &Book, fit: Fit, pictures: &mut Pictures) -> (bool, Seen) {
+pub fn cover(book: &Book, fit: Fit, pictures: &mut Pictures) -> (bool, Seen) {
     let mut get = |subject| pictures.get(Wanted { subject, fit });
     let first = if book.is_novel {
         Seen::Missing

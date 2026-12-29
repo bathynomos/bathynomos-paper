@@ -262,6 +262,46 @@ fn the_library_leads_from_an_author_to_a_series_and_its_volumes() -> anyhow::Res
 }
 
 #[test]
+fn a_book_that_is_resumed_shows_its_cover_first_if_it_is_wanted() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    fs::create_dir_all(&books)?;
+    comic(&books.join("Harbour T01.cbz"), &[51, 102, 153, 204])?;
+    let run = Run::start(&kept, &books);
+    // The switch is the first of a page of the settings.
+    run.wait_for((115, 1518), 0)?;
+    run.tap((1060, 1540))?;
+    run.wait_for((1010, 1518), 0)?;
+    run.tap((1110, 560))?;
+    let switch = (1124, 438);
+    run.wait_for(switch, 255)?;
+    run.tap(switch)?;
+    run.wait_for(switch, 0)?;
+    run.tap((150, 1540))?;
+    let first_card = (180, 500);
+    run.wait_for(first_card, 51)?;
+    run.tap(first_card)?;
+    let read = (380, 570);
+    run.wait_for(read, 0)?;
+    // Nothing of it is read yet.
+    run.tap(read)?;
+    run.wait_for(MIDDLE, 51)?;
+    let right = (1100, 1000);
+    run.tap(right)?;
+    run.wait_for(MIDDLE, 102)?;
+    run.quit()?;
+
+    let run = Run::start(&kept, &books);
+    let resume = (560, 670);
+    run.wait_for(resume, 0)?;
+    run.tap(resume)?;
+    assert_eq!(run.wait_for(MIDDLE, 51)?, Refresh::Clean);
+    // The page comes by itself.
+    assert_eq!(run.wait_for(MIDDLE, 102)?, Refresh::Clean);
+    run.quit()
+}
+
+#[test]
 fn a_list_stays_where_it_is_as_the_panel_closes() -> anyhow::Result<()> {
     let place = tempfile::tempdir()?;
     let (kept, books) = (place.path().join("kept"), place.path().join("books"));

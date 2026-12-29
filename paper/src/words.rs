@@ -123,6 +123,8 @@ words! {
     cancel: "Cancel", "Annuler";
     previous: "Previous", "Précédent";
     next: "Next", "Suivant";
+    previous_volume: "Previous volume", "Volume précédent";
+    next_volume: "Next volume", "Volume suivant";
     read: "Read", "Lire";
     finished: "Finished", "Lu";
     loading: "Loading…", "Chargement…";
@@ -224,6 +226,23 @@ words! {
     reconnect: "Sign in again", "Se reconnecter";
     not_answering: "Not answering", "Ne répond pas";
     in_trouble: "In trouble", "En difficulté";
+    reading: "Reading", "Lecture";
+    reading_detail: "The cover, the chapters and the numbers of the pages.",
+        "La couverture, les chapitres et les numéros de page.";
+    cover_first: "Cover when a book is resumed", "Couverture en reprenant un livre";
+    cover_first_detail: "Shown full screen before the page, with your current chapter.",
+        "En grand avant la page, avec le chapitre où vous êtes.";
+    chapter_line: "Line of chapters", "Ligne des chapitres";
+    chapter_line_detail: "In the menu of a novel, one mark per chapter.",
+        "Dans le menu d’un roman, une marque par chapitre.";
+    book_line: "Line under the page", "Trait sous la page";
+    book_line_detail: "It gets longer as you read, and a mark shows where the chapter ends.",
+        "Il s’allonge avec le livre, et une marque montre la fin du chapitre.";
+    printed: "Pages of the printed book", "Pages du livre imprimé";
+    printed_detail: "The numbers of the paper edition, or an estimate.",
+        "Les numéros de l’édition papier, ou une estimation.";
+    previous_chapter: "Previous chapter", "Chapitre précédent";
+    next_chapter: "Next chapter", "Chapitre suivant";
     server_detail: "Komga, Kavita, Jellyfin or OPDS, on a computer of your home or elsewhere. Several can be linked.",
         "Komga, Kavita, Jellyfin ou OPDS, sur un ordinateur chez vous ou ailleurs. Vous pouvez en relier plusieurs.";
     link: "Link", "Relier";
@@ -333,7 +352,10 @@ impl Words {
 
     /// Where one is, from 1, and how many there are.
     pub fn place(&self, at: usize, of: usize) -> String {
-        let (at, of) = (self.number(at), self.number(of));
+        self.among(&self.number(at), &self.number(of))
+    }
+
+    pub fn among(&self, at: &str, of: &str) -> String {
         match self.language {
             Language::English => format!("{at} of {of}"),
             Language::French => format!("{at} sur {of}"),

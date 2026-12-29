@@ -5,7 +5,7 @@ use bathynomos_kit::shelf::Line;
 use bathynomos_reader_core::copies::Copy;
 
 use super::Scene;
-use super::parts::{copied, entry, foot, head, label, pages, tabs};
+use super::parts::{Answer, copied, entry, foot, head, label, pages, tabs};
 use crate::action::Action;
 use crate::paint::{Painter, SIDE};
 
@@ -27,7 +27,12 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
         };
         if let Line::Set(_) = line {
             let told = (&*book.series_title, &*words.books(books.len()));
-            top = entry(paint, top, told, (words.open, Action::Choose(0, place)));
+            top = entry(
+                paint,
+                top,
+                told,
+                (Answer::Button(words.open), Action::Choose(0, place)),
+            );
             continue;
         }
         let answer = if state.copy(&book.key) == Some(Copy::Whole) {
@@ -41,7 +46,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
             paint,
             top,
             (&name, &detail),
-            (answer, Action::Choose(1, place)),
+            (Answer::Button(answer), Action::Choose(1, place)),
         );
         // All the rest of the line opens the book.
         let side = paint.px(SIDE);
