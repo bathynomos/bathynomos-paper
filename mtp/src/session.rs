@@ -22,7 +22,7 @@ const ALL: u32 = u32::MAX;
 /// Of what tells about a file, which is a few hundred bytes. Files have no limit.
 const MOST_TOLD: usize = 64 * 1024;
 /// A file has this name, out of sight, until all of it is there.
-const COMING: &str = ".bathynomos-paper-coming";
+pub const COMING: &str = ".bathynomos-paper-coming";
 const TELL_EVERY: Duration = Duration::from_secs(1);
 
 /// The file that the computer sends next.
@@ -375,7 +375,7 @@ impl<'a, L: Link, T: Fn(News)> Session<'a, L, T> {
         let folder = self.folder(folder)?;
         let told = told.as_deref().ok_or(Answer::IncompleteTransfer)?;
         let (format, size, name) = read_info(told).ok_or(Answer::InvalidParameter)?;
-        if !self.objects.accepts(folder, &name) {
+        if !self.objects.accepts(folder, &name) || self.objects.is_alias(folder, &name)? {
             return Err(Answer::AccessDenied);
         }
         let number = self.objects.number(folder, &name);
@@ -605,6 +605,9 @@ impl Coming {
         file.sync_all()?;
         drop(file);
         fs::rename(&self.path, path)?;
+        if let Some(folder) = path.parent() {
+            File::open(folder)?.sync_all()?;
+        }
         Ok(())
     }
 }
@@ -612,10 +615,15 @@ impl Coming {
 impl Drop for Coming {
     fn drop(&mut self) {
         // It has another name once it was kept.
-        if let Err(error) = fs::remove_file(&self.path)
-            && error.kind() != io::ErrorKind::NotFound
-        {
-            warn!(%error, "what came of a file stays on the drive");
-        }
+        clean(&self.path);
+    }
+}
+
+/// Removes what came of a file, if there is any.
+pub fn clean(path: &Path) {
+    if let Err(error) = fs::remove_file(path)
+        && error.kind() != io::ErrorKind::NotFound
+    {
+        warn!(%error, "what came of a file stays on the drive");
     }
 }

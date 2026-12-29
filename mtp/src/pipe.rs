@@ -68,13 +68,18 @@ impl<'a, L: Link> Pipe<'a, L> {
         take(&self.buffer[HEADER..first]);
         let mut left = (header.length as usize).saturating_sub(first);
         while left > 0 {
-            let room = left.next_multiple_of(packet).min(CHUNK);
+            let room = left.min(CHUNK).next_multiple_of(packet);
             let count = self.link.read(&mut self.buffer[..room])?;
             take(&self.buffer[..count.min(left)]);
             left = left.saturating_sub(count);
             if count < room && left > 0 {
                 return Ok(false);
             }
+        }
+        if (header.length as usize).is_multiple_of(packet) {
+            // Nothing else told that a full packet was the last, and the computer does not
+            // read the answer until this one was taken.
+            self.link.read(&mut self.buffer[..packet])?;
         }
         Ok(true)
     }
@@ -97,7 +102,7 @@ impl<'a, L: Link> Pipe<'a, L> {
         ));
         let (mut left, mut start, mut is_whole) = (length, HEADER, true);
         loop {
-            let end = usize::try_from(left).map_or(CHUNK, |left| CHUNK.min(start + left));
+            let end = start + left.min((CHUNK - start) as u64) as usize;
             let mut at = start;
             while is_whole && at < end {
                 match from.read(&mut self.buffer[at..end]) {

@@ -62,6 +62,8 @@ pub fn serve<L: Link>(
     identity: &Identity,
     tell: impl Fn(News),
 ) -> io::Error {
+    // The program may have ended during a copy.
+    session::clean(&share.root.join(session::COMING));
     loop {
         let error = session::Session::new(link, share, identity, &tell).run();
         if error.kind() != io::ErrorKind::ConnectionReset {

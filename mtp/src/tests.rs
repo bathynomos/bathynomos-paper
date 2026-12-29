@@ -48,6 +48,9 @@ impl Link for Cable {
     }
 
     fn write(&mut self, bytes: &[u8]) -> io::Result<()> {
+        // The computer does not read before the device took all that it sent.
+        let left = self.sent.front().and_then(|sent| sent.as_ref().ok());
+        assert!(!left.is_some_and(Vec::is_empty));
         self.received.push(bytes.to_vec());
         Ok(())
     }
@@ -390,6 +393,41 @@ fn nothing_is_told_before_a_session_is_open() -> Done {
     assert!(told[0].is(Answer::Ok));
     assert!(told[1].is(Answer::SessionNotOpen));
     assert!(told[2].is(Answer::SessionNotOpen));
+    assert!(names(&drive)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn another_case_is_another_name_only_where_the_drive_says_so() -> Done {
+    let drive = TempDir::new()?;
+    fs::write(drive.path().join("École.epub"), "mine")?;
+    let rename = |name: &str| {
+        let mut told = Writer::default();
+        told.text(name);
+        let mut computer = Computer::new();
+        computer.ask(Operation::GetObjectHandles, &[STORAGE, 0, TOP]);
+        let parameters = [1, Property::FileName as u32];
+        computer
+            .ask(Operation::SetObjectPropValue, &parameters)
+            .give(&told.0);
+        computer.talk(&drive).0
+    };
+    assert!(rename("école.epub")[2].is(Answer::Ok));
+    assert_eq!(names(&drive)?, ["école.epub"]);
+    fs::write(drive.path().join("École.epub"), "other")?;
+    for name in ["École.epub", "école.epub"] {
+        // One of the two is itself, whichever comes first.
+        rename(name);
+        assert_eq!(names(&drive)?.len(), 2);
+    }
+    Ok(())
+}
+
+#[test]
+fn what_a_program_that_ended_was_copying_is_removed() -> Done {
+    let drive = TempDir::new()?;
+    fs::write(drive.path().join(".bathynomos-paper-coming"), "half")?;
+    Computer::new().talk(&drive);
     assert!(names(&drive)?.is_empty());
     Ok(())
 }

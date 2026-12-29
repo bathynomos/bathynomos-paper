@@ -49,8 +49,11 @@ fn show(usb: &Path, share: &Share, tell: &Tell) -> io::Result<()> {
     let mut endpoints = Endpoints::open(&usb.join("endpoints"), &controller.path())?;
     let name = controller.file_name();
     fs::write(gadget.join("UDC"), name.as_encoded_bytes())?;
-    Err(serve(&mut endpoints, share, &identity, |news| match news {
+    let error = serve(&mut endpoints, share, &identity, |news| match news {
         News::Copying { .. } => tell(Event::Copying),
         News::Settled => tell(Event::Books),
-    }))
+    });
+    // A computer is not to wait for answers that will not come.
+    fs::write(gadget.join("UDC"), "\n")?;
+    Err(error)
 }

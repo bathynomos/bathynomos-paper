@@ -55,7 +55,6 @@ codes! {
         StorageFull = 0x200C,
         AccessDenied = 0x200F,
         NoValidObjectInfo = 0x2015,
-        FormatNotSupported = 0x2014,
         InvalidParent = 0x201A,
         InvalidParameter = 0x201D,
         SessionAlreadyOpen = 0x201E,

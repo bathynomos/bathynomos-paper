@@ -55,6 +55,8 @@ give_back() {
 trap give_back EXIT
 trap 'exit 1' HUP INT TERM
 
+# A computer would take the books away while they are read: Paper shows them to it itself.
+killall -STOP volumd
 # The menu that started this has closed.
 sleep 1
 # The window manager would put other windows above Paper.
@@ -62,8 +64,6 @@ killall -STOP awesome
 for service in $services; do
   stop "$service" && echo "$service" >> "$stopped"
 done
-# A computer would take the books away while they are read: Paper shows them to it itself.
-killall -STOP volumd
 shown=
 "$programs/usb.sh" take "$running" && shown=$running/usb
 

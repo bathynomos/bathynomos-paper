@@ -11,7 +11,7 @@ use std::time::Duration;
 use nix::sys::pthread::{Pthread, pthread_kill, pthread_self};
 use nix::sys::signal::Signal;
 use rustix::io::{Errno, read, write};
-use tracing::error;
+use tracing::{debug, error};
 
 use crate::Link;
 use crate::codes::Answer;
@@ -178,15 +178,19 @@ impl Link for Endpoints {
 fn follow(control: &File, shared: &Shared) -> Errno {
     loop {
         let mut events = [0; EVENT * 4];
-        let answered = read(control, &mut events).and_then(|count| {
-            let events = events[..count].as_chunks::<EVENT>().0;
-            let mut requests = events.iter().filter(|event| event[8] == SETUP);
-            requests.try_for_each(|request| answer(control, shared, request))
-        });
-        match answered {
-            // Another request came first, or this one was refused.
-            Ok(()) | Err(Errno::INTR | Errno::IDRM | Errno::L2HLT) => {}
+        let count = match read(control, &mut events) {
+            Ok(count) => count,
+            // The request that was told of is not there any more.
+            Err(Errno::INTR | Errno::IDRM) => continue,
             Err(error) => return error,
+        };
+        for event in events[..count].as_chunks::<EVENT>().0 {
+            if event[8] == SETUP
+                && let Err(error) = answer(control, shared, event)
+            {
+                // It was refused, or the computer is gone: others will ask.
+                debug!(%error, "a request has no answer");
+            }
         }
     }
 }

@@ -2,6 +2,7 @@
 //! what is removed are not used again.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::fs::{self, Metadata};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -23,6 +24,11 @@ pub struct Objects {
     places: HashMap<u32, Place>,
     numbers: HashMap<Place, u32>,
     last: u32,
+}
+
+fn listed(folder: &Path) -> io::Result<Vec<OsString>> {
+    let entries = fs::read_dir(folder)?;
+    entries.map(|entry| Ok(entry?.file_name())).collect()
 }
 
 impl Objects {
@@ -50,6 +56,16 @@ impl Objects {
             && !name.ends_with(['.', ' '])
             && !name.contains(|it: char| it.is_control() || "\\/:*?\"<>|".contains(it))
             && !(parent == ROOT && self.hidden.iter().any(is_hidden))
+    }
+
+    /// Whether this name finds something that has another one, as the short names of a drive
+    /// do: it may be hidden.
+    pub fn is_alias(&self, parent: u32, name: &str) -> io::Result<bool> {
+        let Some(folder) = self.path(parent) else {
+            return Err(io::ErrorKind::NotFound.into());
+        };
+        let is_it = |it: &OsString| it.to_string_lossy().to_lowercase() == name.to_lowercase();
+        Ok(fs::exists(folder.join(name))? && !listed(&folder)?.iter().any(is_it))
     }
 
     /// The number of what has this name in this folder, whether it is there yet or not.
@@ -133,12 +149,11 @@ impl Objects {
             return Err(io::ErrorKind::NotFound.into());
         };
         let to = folder.join(name);
-        let is_same = |to: &Path| -> io::Result<bool> {
-            // A drive that ignores the case finds the file itself under its new name.
-            Ok(fs::canonicalize(to)? == fs::canonicalize(&from)?
-                || from.as_os_str().eq_ignore_ascii_case(to))
-        };
-        if fs::exists(&to)? && !is_same(&to)? {
+        // A drive that ignores the case finds the file itself under its new name.
+        let is_itself = self.places.get(&number).is_some_and(|place| {
+            place.parent == parent && place.name.to_lowercase() == name.to_lowercase()
+        });
+        if fs::exists(&to)? && !(is_itself && !listed(&folder)?.iter().any(|it| it == name)) {
             return Ok(false);
         }
         fs::rename(&from, &to)?;

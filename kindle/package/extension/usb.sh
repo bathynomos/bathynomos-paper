@@ -41,21 +41,25 @@ make() {
 take() {
   # Only the interface of the maker knows whether the code of the reader was typed.
   [ -e /var/local/system/userpasswdenabled ] && return 1
+  # The drive is not here if a computer has it.
+  grep -q " /mnt/us " /proc/mounts || return
+  module=/sys/module/g_mass_storage
   # A run that was cut short has not given it back.
   if [ -e "$drive" ]; then
     unmake
   else
-    module=/sys/module/g_mass_storage
     # The other models have what the maker made for them, which is left alone.
     [ -d "$module" ] || return
     for setting in "$module"/parameters/*; do
       value=$(cat "$setting")
       case $value in
         '' | '(null)') ;;
-        *) echo "${setting##*/}=$value" ;;
+        *) echo "${setting##*/}=$value" || return ;;
       esac
     done > "$drive.new"
-    mv "$drive.new" "$drive"
+    mv "$drive.new" "$drive" || return
+  fi
+  if [ -d "$module" ]; then
     rmmod g_mass_storage || return
   fi
   make
@@ -64,9 +68,11 @@ take() {
 give() {
   [ -e "$drive" ] || return 0
   unmake
-  # shellcheck disable=SC2046 # Its words are the settings.
-  modprobe g_mass_storage $(cat "$drive")
-  rm "$drive"
+  set --
+  while IFS= read -r setting; do
+    set -- "$@" "$setting"
+  done < "$drive"
+  modprobe g_mass_storage "$@" && rm "$drive"
 }
 
 case $1 in
