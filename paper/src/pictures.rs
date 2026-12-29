@@ -270,7 +270,7 @@ mod tests {
         let store = Store::new(within("books"));
         let shelves = Shelves::new(Arc::new(drives), store, Places::open(within("read"))?);
         let shelves = Arc::new(shelves);
-        let novels = Arc::new(Novels::new(Arc::clone(&shelves)));
+        let novels = Arc::new(Novels::new(Arc::clone(&shelves), within("counts")));
         let gallery = Gallery::open(shelves, novels, Limits::default(), Box::new(|_, _, _| {}))?;
         let (tells, told) = std::sync::mpsc::channel();
         let tell = Arc::new(move |came| {

@@ -317,7 +317,8 @@ impl<'a, A> Painter<'a, A> {
         } else {
             self.canvas.framed(place, radius, edge, WHITE);
             if matches!(seen, Seen::Away | Seen::Missing) {
-                self.icon("book-open", self.px(96), LINE, place);
+                let side = self.px(96).min(place.width / 2);
+                self.icon("book-open", side, LINE, place);
             }
         }
     }
