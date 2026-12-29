@@ -281,7 +281,7 @@ pub fn open(kept: &Path, locale: &str) -> anyhow::Result<Opened> {
     let library = Library::open(&kept, store, covers, Arc::clone(&drives));
     let library = library.context("cannot read what was kept")?;
     let mut text = Text::default();
-    text.theme = Theme::Light;
+    (text.theme, text.is_printed) = (Theme::Light, true);
     let preferences = Preferences {
         // The screen is as narrow as a page.
         pairs: false,
