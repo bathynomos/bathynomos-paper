@@ -3,6 +3,8 @@
 use std::fs::{self, File};
 use std::io::{self, Cursor, Write};
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -20,7 +22,10 @@ const SCREEN: (u16, u16) = (1236, 1648);
 const MIDDLE: (i32, i32) = (618, 1000);
 const PATIENCE: Duration = Duration::from_secs(20);
 
-struct Screen(Sender<(Canvas, Refresh)>);
+struct Screen {
+    show: Sender<(Canvas, Refresh)>,
+    has_answered: Arc<AtomicBool>,
+}
 
 impl Device for Screen {
     fn size(&self) -> (u16, u16) {
@@ -29,7 +34,7 @@ impl Device for Screen {
 
     fn show(&mut self, canvas: &Canvas, _: Rect, refresh: Refresh) -> io::Result<()> {
         // The test may have seen enough.
-        self.0.send((canvas.clone(), refresh)).ok();
+        self.show.send((canvas.clone(), refresh)).ok();
         Ok(())
     }
 
@@ -58,12 +63,17 @@ impl Device for Screen {
 
     fn set_airplane(&mut self, _: bool) {}
 
+    fn has_answered(&mut self) {
+        self.has_answered.store(true, Ordering::Relaxed);
+    }
+
     fn stay_awake(&mut self) {}
 }
 
 struct Run {
     happen: Sender<Happening>,
     screens: Receiver<(Canvas, Refresh)>,
+    has_answered: Arc<AtomicBool>,
     app: JoinHandle<anyhow::Result<()>>,
 }
 
@@ -73,15 +83,21 @@ impl Run {
         let (show, screens) = mpsc::channel();
         let (kept, books) = (kept.to_owned(), vec![books.to_owned()]);
         let tell = happen.clone();
+        let has_answered = Arc::new(AtomicBool::new(false));
+        let screen = Screen {
+            show,
+            has_answered: Arc::clone(&has_answered),
+        };
         let app = thread::spawn(move || {
             let session = app::open(&kept, "en")?;
             let words = Language::English.words();
-            App::start(Screen(show), words, session, books, &tell)?.run(&happenings)?;
+            App::start(screen, words, session, books, &tell)?.run(&happenings)?;
             Ok(())
         });
         Self {
             happen,
             screens,
+            has_answered,
             app,
         }
     }
@@ -138,6 +154,7 @@ fn a_comic_is_read_and_opens_again_where_it_was_left() -> anyhow::Result<()> {
     let run = Run::start(&kept, &books);
     let first_card = (180, 500);
     run.wait_for(first_card, 51)?;
+    assert!(!run.has_answered.load(Ordering::Relaxed));
     run.tap(first_card)?;
     // The black button that reads, once the series is there.
     let read = (415, 536);
@@ -149,6 +166,7 @@ fn a_comic_is_read_and_opens_again_where_it_was_left() -> anyhow::Result<()> {
     assert_eq!(run.wait_for(MIDDLE, 102)?, Refresh::Page);
     run.tap(right)?;
     run.wait_for(MIDDLE, 153)?;
+    assert!(run.has_answered.load(Ordering::Relaxed));
     run.tap(left)?;
     run.wait_for(MIDDLE, 102)?;
 

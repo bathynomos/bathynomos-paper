@@ -242,6 +242,7 @@ dependencies = [
  "cc",
  "clap",
  "evdev",
+ "tempfile",
  "tracing",
  "tracing-subscriber",
 ]

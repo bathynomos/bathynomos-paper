@@ -1,0 +1,219 @@
+#!/usr/bin/env bash
+# Checks under a real Upstart that Paper opens as the Kindle starts, and that the usual
+# interface stays there whatever becomes of Paper. The power is cut between two starts.
+# Usage: check-startup.sh
+set -euo pipefail
+
+here=$(realpath "$(dirname "$0")")
+image=bathynomos-paper-startup
+kindle=
+trap '[ -z "$kindle" ] || docker rm --force --volumes "$kindle" > /dev/null' EXIT
+
+run() { docker exec "$kindle" "$@"; }
+does() { run sh -c "echo '$1' > /mnt/us/does"; }
+calls() { run grep --count --extended-regexp "$1" /mnt/us/calls || true; }
+script() { run "/mnt/us/extensions/bathynomos-paper/startup/$1.sh" > /dev/null; }
+
+fail() {
+  echo "failed: $1"
+  run cat /mnt/us/calls
+  exit 1
+}
+
+# `until_true <what is expected> <command>`
+until_true() {
+  local what=$1
+  shift
+  for _ in $(seq 100); do
+    "$@" && return
+    sleep 0.1
+  done
+  fail "$what"
+}
+
+is_open() { run pgrep --full 'sleep 1000$' > /dev/null; }
+is_over() { run initctl status bathynomos-paper | grep --quiet stop/waiting; }
+is_there() { run initctl status "$1" | grep --quiet start/running; }
+has_read() { [ "$(calls '^read')" -eq "$1" ]; }
+has_no_doubt() { ! run sh -c 'ls /var/local/bathynomos-paper-starts/*' > /dev/null 2>&1; }
+
+nothing_is_frozen() {
+  for name in awesome volumd; do
+    [ "$(calls "killall -STOP $name")" -eq "$(calls "killall -CONT $name")" ] \
+      || fail "$name is still frozen"
+  done
+}
+
+# The usual interface has all that it had.
+is_given_back() {
+  until_true "Paper is over" is_over
+  is_there framework || fail "the interface is gone"
+  is_there stored || fail "a service is not back"
+  nothing_is_frozen
+  [ "$(calls 'pillow disable$')" -eq "$(calls 'pillow enable$')" ] || fail "its bar is not back"
+}
+
+turn_on() {
+  docker start "$kindle" > /dev/null
+  until_true "the interface starts" is_there framework
+}
+# What was not written to the disk yet is kept, unlike on a Kindle.
+cut_power() {
+  docker kill "$kindle" > /dev/null
+  turn_on
+}
+turn_off() {
+  run initctl stop framework > /dev/null
+  run initctl emit --no-wait stopping JOB=filesystems
+  until_true "Paper is over" is_over
+}
+
+# `stays_closed <what it is if not>`
+stays_closed() {
+  sleep 1
+  until_true "the start file is done" is_over
+  has_read 0 || fail "$1"
+  is_given_back
+}
+
+# A Kindle that has Paper on its drive, turned on.
+new() {
+  [ -z "$kindle" ] || docker rm --force --volumes "$kindle" > /dev/null
+  kindle=$(docker run --detach --volume /mnt/us --tmpfs /var/tmp "$image")
+  until_true "the interface starts" is_there framework
+  run mkdir -p /mnt/us/extensions/bathynomos-paper
+  docker cp --quiet "$here/extension/." "$kindle:/mnt/us/extensions/bathynomos-paper"
+  for program in bathynomos-paper-kindle bathynomos-reader-pdf; do
+    run cp /usr/local/bin/program "/mnt/us/extensions/bathynomos-paper/$program"
+  done
+  run sh -c 'echo 80 > /mnt/us/battery'
+}
+
+docker build --quiet --tag "$image" "$here/test" > /dev/null
+
+echo "It opens at each start, once it was asked to."
+new
+does "is used"
+script install
+[ "$(run grep mntroot /mnt/us/calls | xargs)" = "mntroot rw mntroot ro" ] \
+  || fail "the system stays open"
+for _ in 1 2 3; do
+  cut_power
+  until_true "Paper opens" is_open
+done
+has_no_doubt || fail "a good start is doubted"
+
+echo "A new package replaces the programs, and leaves the system of the Kindle alone."
+run truncate --size 0 /mnt/us/calls
+script install
+[ "$(calls mntroot)" -eq 0 ] || fail "the system was written again"
+
+echo "The reader leaves: the usual interface is back, until the next start."
+does "is left"
+cut_power
+until_true "Paper is run" has_read 1
+is_given_back
+run initctl restart framework > /dev/null
+sleep 1
+# What was called before is no longer there.
+has_read 0 || fail "Paper opens again"
+
+echo "The reader opens it before it opens by itself: that is no failure."
+does "shows nothing"
+script install
+docker kill "$kindle" > /dev/null
+docker start "$kindle" > /dev/null
+run mkdir /var/tmp/bathynomos-paper
+until_true "the start file has started" run test -e /var/tmp/bathynomos-paper-started
+until_true "the start file is done" is_over
+has_no_doubt || fail "a failure was counted"
+
+echo "It fails after it was used: it opens again."
+does "fails once used"
+cut_power
+until_true "Paper is run again" has_read 3
+
+echo "It fails at two starts: the third is left to the usual interface."
+does "fails at once"
+script install
+for _ in 1 2; do
+  cut_power
+  until_true "Paper is run" has_read 1
+  is_given_back
+done
+cut_power
+stays_closed "Paper opens after two failures"
+
+echo "It shows nothing and the power is cut: the third start is left too."
+does "shows nothing"
+script install
+for _ in 1 2; do
+  cut_power
+  until_true "Paper opens" is_open
+done
+cut_power
+stays_closed "Paper opens after two failures"
+
+echo "It was never touched and the Kindle is turned off: the sixth start is left."
+script install
+for _ in 1 2 3 4 5; do
+  cut_power
+  until_true "Paper opens" is_open
+  turn_off
+  nothing_is_frozen
+done
+cut_power
+stays_closed "Paper opens after five starts without an answer"
+
+echo "Its start is ended by hand: the usual interface is back."
+script install
+cut_power
+until_true "Paper opens" is_open
+run initctl stop bathynomos-paper > /dev/null
+is_given_back
+
+echo "A file on the drive, or a code to type, leaves the start to the usual interface."
+script install
+run mkdir -p /var/local/system
+for file in /mnt/us/paper-off.txt /var/local/system/userpasswdenabled; do
+  run touch "$file"
+  cut_power
+  stays_closed "Paper opens in spite of $file"
+  run rm "$file"
+done
+
+echo "Nothing is written with an empty battery."
+new
+run sh -c 'echo 20 > /mnt/us/battery'
+! script install || fail "it was installed"
+! run test -e /var/local/bathynomos-paper || fail "the programs were copied"
+[ "$(calls mntroot)" -eq 0 ] || fail "the system was opened"
+run sh -c 'echo 80 > /mnt/us/battery'
+
+echo "A system that cannot be closed again is told."
+run sh -c 'echo ro > /mnt/us/refused'
+! script install || fail "the installation says that all is well"
+! script remove || fail "the removal says that all is well"
+run rm /mnt/us/refused
+
+echo "An end cut short closes the system all the same."
+for task in install remove; do
+  run sh -c 'rm -f /etc/upstart/bathynomos-paper.conf; : > /mnt/us/calls'
+  [ "$task" = install ] || script install
+  run touch /mnt/us/interrupts
+  script "$task" || true
+  run rm /mnt/us/interrupts
+  [ "$(run grep mntroot /mnt/us/calls | tail -n 1)" = "mntroot ro" ] || fail "it stays open"
+done
+
+echo "Nothing is left once it is removed."
+system() { run find /etc /var/local | sort; }
+script remove
+before=$(system)
+script install
+script remove
+[ "$(system)" = "$before" ] || fail "something is left"
+does "is used"
+cut_power
+sleep 1
+has_read 0 || fail "Paper opens"

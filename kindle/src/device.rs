@@ -1,11 +1,15 @@
 //! A Kindle, through FBInk for its screen, evdev for the finger, and lipc, the
 //! service of its own system, for all the rest.
 
+use std::fs::{self, File};
 use std::io;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bathynomos_ink::canvas::{Canvas, Rect};
+
+use tracing::warn;
 
 use crate::finger;
 use crate::screen::Screen;
@@ -19,19 +23,31 @@ pub struct Kindle {
     screen: Screen,
     system: System,
     has_stayed_awake: Option<Instant>,
+    /// A directory with a file for each start that may have been no good.
+    starts: Option<PathBuf>,
 }
 
 impl Kindle {
     /// Takes the screen and the finger until it ends, and tells what happens.
-    pub fn open(tell: &Tell) -> io::Result<Self> {
+    /// Empties `starts` once the reader was answered.
+    pub fn open(tell: &Tell, starts: Option<PathBuf>) -> io::Result<Self> {
         let screen = Screen::open()?;
         let grip = finger::follow(screen.size(), Arc::clone(tell))?;
         Ok(Self {
             screen,
             system: System::start(grip, tell)?,
             has_stayed_awake: None,
+            starts,
         })
     }
+}
+
+/// Removes the files of a directory, for good even if the power goes.
+fn empty(directory: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(directory)? {
+        fs::remove_file(entry?.path())?;
+    }
+    File::open(directory)?.sync_all()
 }
 
 impl Device for Kindle {
@@ -67,11 +83,35 @@ impl Device for Kindle {
         self.system.set_airplane(is_on);
     }
 
+    fn has_answered(&mut self) {
+        if let Some(starts) = self.starts.take()
+            && let Err(error) = empty(&starts)
+        {
+            warn!(%error, "this start counts as a failure");
+        }
+    }
+
     fn stay_awake(&mut self) {
         let is_recent = |last: Instant| last.elapsed() < STAY_AWAKE_EVERY;
         if !self.has_stayed_awake.is_some_and(is_recent) {
             self.has_stayed_awake = Some(Instant::now());
             self.system.stay_awake();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_directory_is_emptied_and_stays() -> io::Result<()> {
+        let starts = tempfile::tempdir()?;
+        for name in ["failed.0", "turned-off.0"] {
+            File::create(starts.path().join(name))?;
+        }
+        empty(starts.path())?;
+        assert_eq!(fs::read_dir(starts.path())?.count(), 0);
+        Ok(())
     }
 }

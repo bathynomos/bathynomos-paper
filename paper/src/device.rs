@@ -69,6 +69,8 @@ pub trait Device {
     fn set_light(&mut self, light: Light);
     /// [`Event::Status`] tells that it is done.
     fn set_airplane(&mut self, is_on: bool);
+    /// The reader touched the screen, which was then drawn again without a fault.
+    fn has_answered(&mut self);
     /// The reader is there: the device is not to sleep yet.
     fn stay_awake(&mut self);
 }

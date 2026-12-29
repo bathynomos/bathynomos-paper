@@ -31,6 +31,10 @@ mod run {
         /// Where the places of the reader, the account and the downloads are kept.
         #[arg(long)]
         kept: PathBuf,
+        /// Empties this directory once Paper has answered the reader: it tells the starts
+        /// that may have been no good.
+        #[arg(long)]
+        starts: Option<PathBuf>,
         /// Shows the books of these directories.
         #[arg(value_name = "DIRECTORY", required = true)]
         directories: Vec<PathBuf>,
@@ -46,7 +50,7 @@ mod run {
         let hear: Tell = Arc::new(move |event| {
             events.send(Happening::Device(event)).ok();
         });
-        let device = Kindle::open(&hear).context("cannot take the screen")?;
+        let device = Kindle::open(&hear, cli.starts).context("cannot take the screen")?;
         let words = Language::of_locale(&locale).words();
         App::start(device, words, session, cli.directories, &tell)?
             .run(&happenings)

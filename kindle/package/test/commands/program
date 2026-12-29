@@ -1,0 +1,11 @@
+#!/bin/sh
+# Takes the place of the program: does what the test asks for.
+echo "read $*" >> /mnt/us/calls
+answer() { rm -f /var/local/bathynomos-paper-starts/*; }
+case $(cat /mnt/us/does) in
+  "is used") answer; exec /bin/sleep 1000 ;;
+  "is left") answer; exit 0 ;;
+  "fails once used") answer; /bin/sleep 0.5; exit 1 ;;
+  "fails at once") exit 1 ;;
+  "shows nothing") exec /bin/sleep 1000 ;;
+esac

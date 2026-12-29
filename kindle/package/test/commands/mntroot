@@ -1,0 +1,4 @@
+#!/bin/sh
+# Refuses what the test says.
+echo "mntroot $*" >> /mnt/us/calls
+[ "$1" != "$(cat /mnt/us/refused 2> /dev/null)" ]
