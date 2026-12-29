@@ -12,7 +12,7 @@ use super::parts::{
     Answer, alone, copied, cover_of, entry, foot, head, label, pages, tabs, title_of,
 };
 use crate::action::{Action, Queued, Sort, Tab};
-use crate::paint::{BUTTON, FADED, Painter, Pill, SIDE, Size};
+use crate::paint::{BUTTON, FADED, Painter, Pill, SIDE, Size, icon_only};
 use crate::status;
 use crate::words::Words;
 
@@ -123,13 +123,6 @@ fn icon_and<'a>(icon: &'a str, label: &'a str) -> Pill<'a> {
     }
 }
 
-fn icon(name: &str) -> Pill<'_> {
-    Pill {
-        icon: Some(name),
-        ..Pill::default()
-    }
-}
-
 fn is_paused(state: &State, book: &Book) -> bool {
     matches!(state.copy(&book.key), Some(Copy::Paused(..)))
 }
@@ -198,7 +191,7 @@ fn awaited(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
         let is_movable = before.is_some_and(|it| it.book.key.shelf == book.key.shelf);
         let pill = Pill {
             is_off: !is_movable,
-            ..icon("arrow-fat-up")
+            ..icon_only("arrow-fat-up")
         };
         paint.pill((up, middle), pill, Action::Queue(Queued::Up(place)));
         pause(
@@ -232,7 +225,7 @@ fn pause(
     let is_paused = is_paused(scene.state, book);
     let sign = if is_paused { "play" } else { "pause" };
     let action = Action::Queue(Queued::Pause(at, !is_paused));
-    paint.pill(place, icon(sign), action);
+    paint.pill(place, icon_only(sign), action);
 }
 
 fn under_way(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, book: &Book) {

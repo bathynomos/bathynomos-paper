@@ -21,9 +21,9 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     let top = head(paint, scene, words.settings);
     let names = scene.state.server_names();
     let (detail, answer) = if names.is_empty() {
-        (words.server_detail.to_owned(), words.link)
+        (words.server_detail.to_owned(), Answer::Button(words.link))
     } else {
-        (names.join(", "), words.open)
+        (names.join(", "), Answer::Open)
     };
     let settings = scene.state.settings();
     let row = settings
@@ -31,23 +31,20 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
         .position(|it| *it == Setting::Servers)
         .unwrap_or_default();
     let choose = Action::Choose(row, 0);
-    let bottom = entry(
-        paint,
-        top,
-        (words.servers, &detail),
-        (Answer::Button(answer), choose),
-    );
+    let bottom = entry(paint, top, (words.servers, &detail), (answer, choose));
     let told = (words.wifi, &*status::connection(scene.now, words));
-    let open = (Answer::Button(words.open), Action::Leaf(Leaf::Wifi));
+    let open = (Answer::Open, Action::Leaf(Leaf::Wifi));
     let bottom = entry(paint, bottom, told, open);
     let now = format!("{}, {}", scene.now.date, scene.now.time);
-    let open = (Answer::Button(words.open), Action::Leaf(Leaf::Clock));
+    let open = (Answer::Open, Action::Leaf(Leaf::Clock));
     let bottom = entry(paint, bottom, (words.date_and_time, &now), open);
     let told = (words.patience, &*words.sleep_after(scene.options.patience));
-    let change = (Answer::Button(words.change), Action::Patience);
+    let beside = scene.options.patience_beside();
+    let steps = Answer::Steps(Action::Patience(false), beside.map(|it| it.is_some()));
+    let change = (steps, Action::Patience(true));
     let bottom = entry(paint, bottom, told, change);
     let told = (words.reading, words.reading_detail);
-    let open = (Answer::Button(words.open), Action::Leaf(Leaf::Reading));
+    let open = (Answer::Open, Action::Leaf(Leaf::Reading));
     let bottom = entry(paint, bottom, told, open);
     let quit = Pill {
         icon: Some("power"),

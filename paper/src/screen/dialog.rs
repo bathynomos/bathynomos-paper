@@ -10,6 +10,7 @@ use super::parts::label;
 use crate::action::{Action, Networks};
 use crate::paint::{BUTTON, FADED, Painter, Size};
 use crate::words::Words;
+use crate::zones;
 
 struct Question {
     title: String,
@@ -127,6 +128,19 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
         ask(paint, words, &question, true, |at| {
             Action::Networks(answers[at].1)
         });
+    } else if scene.is_zone_asked {
+        let language = words.language();
+        let likely = language.likely_zone();
+        let likely = likely.map(|zone| (zones::name(zone, language), Action::Zone(zone)));
+        let mut answers = vec![(words.not_now, Action::NoZone)];
+        answers.extend(likely);
+        answers.push((words.choose_zone, Action::Zones));
+        let question = Question {
+            title: words.zone_question.to_owned(),
+            detail: words.zone_detail,
+            answers: answers.iter().map(|(it, _)| (*it).to_owned()).collect(),
+        };
+        ask(paint, words, &question, false, |at| answers[at].1);
     } else if let Some((dialog, _)) = scene.state.dialog()
         && let Some(question) = question(scene.state, dialog, words)
     {

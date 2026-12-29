@@ -29,12 +29,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
         };
         let detail = format!("{standing}\n{person}");
         let choose = Action::Choose(at, 0);
-        top = entry(
-            paint,
-            top,
-            (name, &detail),
-            (Answer::Button(words.open), choose),
-        );
+        top = entry(paint, top, (name, &detail), (Answer::Open, choose));
     }
     let link = label(words.link_a_server, false);
     let place = (paint.px(SIDE), top + paint.px(48));

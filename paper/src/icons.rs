@@ -7,15 +7,27 @@ use bathynomos_design::icons;
 pub const VIEW: f32 = icons::VIEW_BOX_SIZE as f32;
 
 const BOOK_OPEN: &str = include_str!("../assets/phosphor/book-open-bold.svg");
+const CARET_UP: &str = include_str!("../assets/phosphor/caret-up-bold.svg");
+const LIST_BULLETS: &str = include_str!("../assets/phosphor/list-bullets-bold.svg");
 const MAGNIFYING_GLASS: &str = include_str!("../assets/phosphor/magnifying-glass-bold.svg");
 const MINUS: &str = include_str!("../assets/phosphor/minus-bold.svg");
+const SKIP_BACK: &str = include_str!("../assets/phosphor/skip-back-fill.svg");
+const SKIP_FORWARD: &str = include_str!("../assets/phosphor/skip-forward-fill.svg");
+const TEXT_AA: &str = include_str!("../assets/phosphor/text-aa-bold.svg");
+const THERMOMETER: &str = include_str!("../assets/phosphor/thermometer-simple-fill.svg");
 
 /// The path data of an icon; empty for a name without one.
 pub fn path(name: &str) -> &'static str {
     match name {
         "book-open" => path_data(BOOK_OPEN),
+        "caret-up" => path_data(CARET_UP),
+        "list-bullets" => path_data(LIST_BULLETS),
         "magnifying-glass" => path_data(MAGNIFYING_GLASS),
         "minus" => path_data(MINUS),
+        "skip-back" => path_data(SKIP_BACK),
+        "skip-forward" => path_data(SKIP_FORWARD),
+        "text-aa" => path_data(TEXT_AA),
+        "thermometer" => path_data(THERMOMETER),
         _ => icons::path(name).unwrap_or_default(),
     }
 }
@@ -38,6 +50,7 @@ mod tests {
             "gear-six",
             "magnifying-glass",
             "power",
+            "thermometer",
         ] {
             assert!(path(name).starts_with('M'), "{name}");
         }

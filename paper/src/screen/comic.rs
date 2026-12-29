@@ -1,17 +1,14 @@
 //! The pages of a comic, and what a touch in its middle shows over them.
 
-use bathynomos_ink::canvas::{BLACK, Rect};
-use bathynomos_ink::text::Align;
+use bathynomos_ink::canvas::Rect;
 use bathynomos_reader_core::gallery::Subject;
 use bathynomos_reader_core::reading::{Control, Display, Reading};
 use bathynomos_reader_core::spread::USUAL;
 
 use super::Scene;
-use super::parts::{
-    end, height_of_pills, label, reading_head, row_of_pills, sheet, title_of, told, turns,
-};
+use super::parts::{end, label, reading_foot, reading_head, title_of, told, turns};
 use crate::action::{Action, Side};
-use crate::paint::{FADED, Painter, SIDE, Size};
+use crate::paint::Painter;
 use crate::pictures::{Fit, Seen, Wanted};
 
 /// How much of the screen is new after a leap.
@@ -219,10 +216,10 @@ fn controls(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, reading: &Readin
         .buttons()
         .into_iter()
         .enumerate()
-        .map(|(column, control)| {
+        .filter_map(|(column, control)| {
             let text = match control {
-                Control::Previous => words.previous,
-                Control::Next => words.next,
+                // The end of a volume leads to the next, and its series to all.
+                Control::Previous | Control::Next => return None,
                 Control::Shift => words.shift,
                 Control::RightToLeft if reading.is_right_to_left() => words.right_to_left,
                 Control::RightToLeft => words.left_to_right,
@@ -232,25 +229,12 @@ fn controls(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, reading: &Readin
                     Display::Strip => words.strip,
                 },
             };
-            (label(text, false), Action::Choose(0, column))
+            Some((label(text, false), Action::Choose(0, column)))
         })
         .collect();
-    let (side, padding) = (paint.px(SIDE), paint.px(36));
-    let line = paint.look(Size::Body, BLACK).line;
-    let height =
-        padding + 2 * line + paint.px(10 + 34 + 46 + 48) + height_of_pills(paint, &buttons);
-    let rect = Rect::new(0, screen.height - height, screen.width, height);
-    sheet(paint, rect);
-    let width = screen.width - 2 * side;
-    let mut top = rect.y + padding;
     let title = title_of(&reading.book, words);
-    let place = Rect::new(side, top, width, line);
-    paint.line(&title, Size::Body, BLACK, place, Align::Middle);
-    top += line;
-    let place = Rect::new(side, top, width, line);
-    let text = words.place(reading.page() + 1, reading.page_count());
-    paint.line(&text, Size::Body, FADED, place, Align::Middle);
-    top += line + paint.px(34);
+    let place = words.place(reading.page() + 1, reading.page_count());
+    let row = reading_foot(paint, (&title, &place), None, &buttons);
     let last = reading.spread_count().saturating_sub(1).max(1);
     let share = reading.spread() as f64 / last as f64;
     let from = if reading.goes_left() {
@@ -258,9 +242,7 @@ fn controls(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, reading: &Readin
     } else {
         Side::Left
     };
-    paint.slider((side, top), width, (share, from), Action::Seek);
-    top += paint.px(10 + 46);
-    row_of_pills(paint, top, &buttons);
+    paint.slider((row.x, row.y), row.width, (share, from), Action::Seek);
 }
 
 #[cfg(test)]

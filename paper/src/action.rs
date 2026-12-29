@@ -64,8 +64,12 @@ pub enum Action {
     Clock(Part, bool),
     /// By its name.
     Zone(&'static str),
-    /// Has the device sleep after another time.
-    Patience,
+    /// That of the device is kept.
+    NoZone,
+    /// Goes to where a zone is chosen.
+    Zones,
+    /// Has the device sleep after a longer time, or a shorter one.
+    Patience(bool),
     /// Shows the page that is under the cover.
     Page,
     /// Goes to an entry of the contents of a novel.
@@ -87,7 +91,6 @@ pub enum Action {
 pub enum Tab {
     Home,
     Library,
-    Search,
     Settings,
 }
 

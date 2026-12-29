@@ -15,6 +15,7 @@ use bathynomos_ink::canvas::{Canvas, Rect, Shade};
 use bathynomos_ink::touch::{Phase, Touch};
 use bathynomos_kit::servers::Account as _;
 use bathynomos_paper::app::{self, App, Happening};
+use bathynomos_paper::clock::Told;
 use bathynomos_paper::device::{Device, Event, Found, Light, Network, Refresh, Status, Wifi};
 use bathynomos_paper::words::Language;
 use bathynomos_reader_core::copies::{Copies, Copy, Store};
@@ -265,12 +266,12 @@ fn a_book_that_a_computer_brings_is_there_at_once() -> anyhow::Result<()> {
     let run = Run::start(&kept, &books);
     run.wait_for(MIDDLE, 255)?;
     // The library is there before any book.
-    run.tap((470, 1540))?;
-    run.wait_for((430, 1518), 0)?;
+    run.tap((618, 1540))?;
+    run.wait_for((563, 1518), 0)?;
     comic(&books.join("Harbour T01.cbz"), &[51, 102])?;
     run.happen.send(Happening::Device(Event::Copying))?;
     run.happen.send(Happening::Device(Event::Books))?;
-    run.wait_for((1144, 347), 51)?;
+    run.wait_for((1144, 380), 51)?;
     run.quit()
 }
 
@@ -288,11 +289,11 @@ fn the_library_leads_from_an_author_to_a_series_and_its_volumes() -> anyhow::Res
         comic(&file, &[grey])?;
     }
     let run = Run::start(&kept, &books);
-    run.wait_for((115, 1518), 0)?;
-    run.tap((470, 1540))?;
+    run.wait_for((167, 1518), 0)?;
+    run.tap((618, 1540))?;
     // The cover of the second series, at the end of the line of their author.
-    run.wait_for((1144, 347), 153)?;
-    run.tap((300, 347))?;
+    run.wait_for((1144, 380), 153)?;
+    run.tap((300, 380))?;
     let harbour = (180, 580);
     run.wait_for(harbour, 51)?;
     run.tap(harbour)?;
@@ -311,9 +312,9 @@ fn a_book_that_is_resumed_shows_its_cover_first_if_it_is_wanted() -> anyhow::Res
     comic(&books.join("Harbour T01.cbz"), &[51, 102, 153, 204])?;
     let run = Run::start(&kept, &books);
     // The switch is the first of a page of the settings.
-    run.wait_for((115, 1518), 0)?;
-    run.tap((1060, 1540))?;
-    run.wait_for((1010, 1518), 0)?;
+    run.wait_for((167, 1518), 0)?;
+    run.tap((1014, 1540))?;
+    run.wait_for((959, 1518), 0)?;
     run.tap((1110, 1010))?;
     let switch = (1124, 438);
     run.wait_for(switch, 255)?;
@@ -354,15 +355,15 @@ fn a_list_stays_where_it_is_as_the_panel_closes() -> anyhow::Result<()> {
         comic(&books.join(file), &[grey])?;
     }
     let run = Run::start(&kept, &books);
-    // The cover of the first author of the library, and the first tile of the panel.
-    let (first, tile) = ((1144, 347), (70, 622));
+    // The cover of the first author of the library, and a button of the panel.
+    let (first, button) = ((1144, 380), (775, 170));
     // The home screen is there, under its tab.
-    run.wait_for((115, 1518), 0)?;
-    run.tap((470, 1540))?;
+    run.wait_for((167, 1518), 0)?;
+    run.tap((618, 1540))?;
     run.wait_for(first, 51)?;
     for _ in 0..2 {
         run.swipe((70, 40), 700)?;
-        run.wait_for(tile, 0)?;
+        run.wait_for(button, 0)?;
         run.swipe((70, 820), 300)?;
         run.wait_for(first, 51)?;
     }
@@ -384,23 +385,56 @@ fn the_panel_opens_over_a_page_and_leads_to_the_settings() -> anyhow::Result<()>
     run.tap(read)?;
     run.wait_for(MIDDLE, 51)?;
 
-    // In the black of the first tile, on the side that turns the page.
-    let wifi = (70, 622);
+    // In the black of the first button.
+    let wifi = (775, 170);
     run.swipe((70, 40), 700)?;
     run.wait_for(wifi, 0)?;
     run.swipe((70, 820), 300)?;
     run.wait_for(wifi, 51)?;
 
+    // The same come with a finger that goes down from the middle, or a touch there or
+    // at the top, and the light is one of them.
+    for way in 0..3 {
+        match way {
+            0 => run.swipe(MIDDLE, 1400)?,
+            1 => run.tap((1200, 60))?,
+            _ => run.tap(MIDDLE)?,
+        }
+        run.wait_for(wifi, 0)?;
+        if way < 2 {
+            run.tap(MIDDLE)?;
+            run.wait_for(wifi, 51)?;
+        }
+    }
+    let (more, first_block) = ((1068, 290), (260, 290));
+    run.tap(more)?;
+    run.wait_for(first_block, 0)?;
+    run.tap(MIDDLE)?;
+    run.wait_for(wifi, 51)?;
+
     run.swipe((70, 40), 700)?;
     run.wait_for(wifi, 0)?;
-    let settings = (900, 780);
+    let settings = (1134, 170);
     run.tap(settings)?;
     // Neither the panel nor the page.
     run.wait_for(MIDDLE, 255)?;
     let home = (150, 1540);
     run.tap(home)?;
     // The cover of the book that was read, on the home screen.
-    run.wait_for((220, 500), 51)?;
+    let last = (220, 500);
+    run.wait_for(last, 51)?;
+
+    // The controls of a book lead home from wherever it was opened.
+    run.tap((618, 1540))?;
+    run.wait_for((1144, 380), 51)?;
+    run.tap((300, 380))?;
+    run.wait_for(read, 0)?;
+    run.tap(read)?;
+    run.wait_for((618, 1300), 51)?;
+    run.tap(MIDDLE)?;
+    run.wait_for(wifi, 0)?;
+    run.tap((190, 170))?;
+    run.wait_for((167, 1518), 0)?;
     run.quit()
 }
 
@@ -410,9 +444,9 @@ fn a_network_is_joined_with_what_is_typed() -> anyhow::Result<()> {
     let (kept, books) = (place.path().join("kept"), place.path().join("books"));
     fs::create_dir_all(&books)?;
     let run = Run::start(&kept, &books);
-    run.wait_for((115, 1518), 0)?;
-    run.tap((1060, 1540))?;
-    run.wait_for((1010, 1518), 0)?;
+    run.wait_for((167, 1518), 0)?;
+    run.tap((1014, 1540))?;
+    run.wait_for((959, 1518), 0)?;
     run.tap((1086, 518))?;
     // The switch of the Wi-Fi, then the two networks.
     run.wait_for((1092, 438), 0)?;
@@ -436,6 +470,41 @@ fn a_network_is_joined_with_what_is_typed() -> anyhow::Result<()> {
         run.joined.recv_timeout(PATIENCE)?,
         ("Harbour".to_owned(), typed)
     );
+    run.quit()
+}
+
+#[test]
+fn the_time_zone_is_asked_once() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    fs::create_dir_all(&books)?;
+    let told = || Happening::Time(Some(Told::new(Timestamp::now())));
+    // In the black of the answer that leads to the cities.
+    let (choose, not_now) = ((418, 932), (260, 932));
+    let run = Run::start(&kept, &books);
+    let home = (167, 1518);
+    run.wait_for(home, 0)?;
+    // Not under the panel, but once it is closed.
+    let button = (775, 170);
+    run.swipe((70, 40), 700)?;
+    run.wait_for(button, 0)?;
+    run.happen.send(told())?;
+    run.swipe((70, 820), 300)?;
+    run.wait_for(choose, 0)?;
+    run.tap(not_now)?;
+    run.wait_for(choose, 255)?;
+
+    // Neither when the network tells the time again, nor at another start: the panel
+    // does not come over a question.
+    run.happen.send(told())?;
+    run.swipe((70, 40), 700)?;
+    run.wait_for(button, 0)?;
+    run.quit()?;
+    let run = Run::start(&kept, &books);
+    run.wait_for(home, 0)?;
+    run.happen.send(told())?;
+    run.swipe((70, 40), 700)?;
+    run.wait_for(button, 0)?;
     run.quit()
 }
 
@@ -507,11 +576,11 @@ fn the_downloads_are_paused_moved_and_taken_away() -> anyhow::Result<()> {
     fs::create_dir_all(&books)?;
     let keys = downloads_to_come(&kept)?;
     let run = Run::start(&kept, &books);
-    run.wait_for((115, 1518), 0)?;
-    run.tap((470, 1540))?;
+    run.wait_for((167, 1518), 0)?;
+    run.tap((618, 1540))?;
     // The button of the downloads, then the choice of those that are to come.
-    run.wait_for((418, 1518), 0)?;
-    run.tap((1030, 168))?;
+    run.wait_for((563, 1518), 0)?;
+    run.tap((1134, 168))?;
     run.wait_for((75, 400), 0)?;
 
     // The last of the three, whose button is then that of a pause, goes up.

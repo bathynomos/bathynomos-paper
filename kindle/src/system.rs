@@ -3,7 +3,7 @@
 
 use std::cmp::Reverse;
 use std::collections::VecDeque;
-use std::mem::discriminant;
+use std::mem::{self, discriminant};
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SendError, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -27,6 +27,9 @@ const WARMTH: Property = Property::new("com.lab126.powerd", "currentAmberLevel")
 /// Whatever it is set to, the time before the device sleeps starts again.
 const STAY_AWAKE: Property = Property::new("com.lab126.powerd", "touchScreenSaverTimeout");
 const WIRELESS: Property = Property::new("com.lab126.cmd", "wirelessEnable");
+/// The system turns the Wi-Fi on again by itself, unless it is kept from it here:
+/// `start.sh` gives it back.
+const KEPT_OFF: Property = Property::new("com.lab126.cmd", "disableInterfaces");
 const WIFI: Property = Property::new("com.lab126.wifid", "enable");
 const CONNECTION: Property = Property::new("com.lab126.wifid", "cmState");
 const NETWORK: Property = Property::new("com.lab126.wifid", "currentEssid");
@@ -56,6 +59,10 @@ const POWER_EVENTS: &str =
 const NETWORK_EVENTS: &str = "cmStateChange,cmConnected,cmConnectionFailed,scanComplete";
 /// How long a network has to let the device in: some never answer.
 const JOINING: Duration = Duration::from_secs(40);
+/// How long the radio has to turn, and from one time it is told to the next: it may not
+/// listen while it starts.
+const TURNING: Duration = Duration::from_secs(30);
+const TOLD_AGAIN: Duration = Duration::from_secs(3);
 /// An event of the Wi-Fi may be about the network that it leaves.
 const SETTLING: Duration = Duration::from_secs(5);
 
@@ -80,8 +87,7 @@ enum Order {
     /// Asleep, for so many more seconds.
     GoOn(i32),
     Light(Light),
-    Airplane(bool),
-    Wifi(bool),
+    Switch(Radio),
     Search,
     Join(String, Option<Password>),
     Forget(String),
@@ -98,10 +104,76 @@ enum Order {
     Stop,
 }
 
+/// What the reader turns the radio to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Radio {
+    Airplane,
+    Off,
+    On,
+}
+
+impl Radio {
+    fn turn(self) {
+        match self {
+            Self::Airplane => {
+                WIRELESS.set(0);
+                keep_off(false);
+            }
+            Self::Off => {
+                keep_off(true);
+                WIRELESS.set(1);
+            }
+            Self::On => {
+                keep_off(false);
+                WIRELESS.set(1);
+            }
+        }
+    }
+
+    const fn is_at(self, network: Network) -> bool {
+        match self {
+            Self::Airplane => matches!(network, Network::Airplane),
+            Self::Off => matches!(network, Network::Off),
+            Self::On => matches!(network, Network::Away | Network::Connected),
+        }
+    }
+
+    /// What is told until the system is there.
+    const fn shown(self) -> Network {
+        match self {
+            Self::Airplane => Network::Airplane,
+            Self::Off => Network::Off,
+            Self::On => Network::Away,
+        }
+    }
+}
+
+fn keep_off(is_off: bool) {
+    let wifi = Value::Number(is_off.into());
+    KEPT_OFF.send(&Table::default().with("wifi", wifi));
+}
+
+/// The radio takes a moment to turn, and tells where it was until then.
+#[derive(Debug, Clone, Copy)]
+struct Turning {
+    to: Radio,
+    /// When it is given up. None until the system is told.
+    end: Option<Instant>,
+}
+
+impl Turning {
+    /// Whether what the system tells is to be told, and not what the reader wants.
+    fn is_over(self, network: Network, now: Instant) -> bool {
+        self.end
+            .is_some_and(|end| self.to.is_at(network) || now >= end)
+    }
+}
+
 #[derive(Debug, Clone)]
 struct Known {
     status: Status,
     light: Light,
+    turning: Option<Turning>,
 }
 
 /// The one that is asked and told.
@@ -200,8 +272,8 @@ fn light() -> Light {
     }
 }
 
-fn edit(known: &Mutex<Known>, change: impl FnOnce(&mut Known)) {
-    change(&mut known.lock().unwrap_or_else(PoisonError::into_inner));
+fn edit<T>(known: &Mutex<Known>, change: impl FnOnce(&mut Known) -> T) -> T {
+    change(&mut known.lock().unwrap_or_else(PoisonError::into_inner))
 }
 
 /// Leaves out what a later order makes useless: a finger on a slider asks for more
@@ -213,13 +285,11 @@ fn needed(orders: &[Order]) -> VecDeque<Order> {
     };
     let orders = orders.iter().enumerate();
     let orders = orders.filter(|&(at, order)| match order {
-        Order::Look | Order::StayAwake | Order::GoOn(_) | Order::Light(_) => {
+        Order::Look | Order::StayAwake | Order::GoOn(_) | Order::Light(_) | Order::Switch(_) => {
             !is_followed(at, order)
         }
         Order::Awake => !is_followed(at, &Order::Asleep),
-        Order::Airplane(_)
-        | Order::Wifi(_)
-        | Order::Search
+        Order::Search
         | Order::Join(..)
         | Order::Forget(_)
         | Order::Settled { .. }
@@ -304,6 +374,10 @@ struct Worker {
     /// What the light was last set to: the reader may already want another.
     light: Light,
     attempt: Option<Attempt>,
+    /// When the radio, which did not turn yet, is told again.
+    again: Option<Instant>,
+    /// The networks are to be searched once it has.
+    is_search_due: bool,
     known: Arc<Mutex<Known>>,
     tell: Tell,
 }
@@ -320,7 +394,8 @@ impl Worker {
 
     fn next(&mut self) -> Option<Order> {
         if self.waiting.is_empty() {
-            let end = self.attempt.as_ref().and_then(Attempt::due);
+            let due = self.attempt.as_ref().and_then(Attempt::due);
+            let end = due.into_iter().chain(self.again).min();
             let order = match end {
                 None => self.ordered.recv().ok()?,
                 Some(end) => {
@@ -371,22 +446,18 @@ impl Worker {
                 }
                 self.light = light;
             }
-            Order::Airplane(true) => {
-                WIFI.set(0);
-                WIRELESS.set(0);
-                self.look();
-            }
-            Order::Airplane(false) | Order::Wifi(true) => {
-                WIRELESS.set(1);
-                WIFI.set(1);
-                self.look();
-            }
-            Order::Wifi(false) => {
-                WIFI.set(0);
+            Order::Switch(radio) => {
+                self.turn(radio);
+                edit(&self.known, |known| {
+                    // The reader may want another since.
+                    if let Some(turning) = known.turning.as_mut().filter(|it| it.to == radio) {
+                        turning.end = Some(Instant::now() + TURNING);
+                    }
+                });
                 self.look();
             }
             Order::Search => {
-                SEARCH.set_text("");
+                self.is_search_due = true;
                 self.look();
             }
             Order::Join(name, password) => self.join(name, password),
@@ -478,6 +549,12 @@ impl Worker {
     }
 
     fn judge(&mut self) {
+        if self.again.is_some_and(|again| Instant::now() >= again) {
+            let turning = edit(&self.known, |known| known.turning);
+            if let Some(turning) = turning {
+                self.turn(turning.to);
+            }
+        }
         let place = self.look();
         if let Some(attempt) = &mut self.attempt
             && attempt.judge(place, Instant::now())
@@ -490,9 +567,30 @@ impl Worker {
         }
     }
 
+    fn turn(&mut self, radio: Radio) {
+        radio.turn();
+        self.again = Some(Instant::now() + TOLD_AGAIN);
+    }
+
     /// Tells where the Wi-Fi is, if not on the network that is wanted.
     fn look(&mut self) -> Place {
         let (mut status, light) = (status(), light());
+        let is_between = CONNECTION.text().is_some_and(|it| it == "PENDING");
+        // The reader may turn the radio at any time: what they want is not lost between
+        // here and the end.
+        let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        let now = Instant::now();
+        known.turning.take_if(|it| it.is_over(status.network, now));
+        let mut is_search = false;
+        if let Some(turning) = known.turning {
+            status.network = turning.to.shown();
+            status.network_name = None;
+            status.wifi = Wifi::default();
+        } else {
+            self.again = None;
+            is_search = mem::take(&mut self.is_search_due) && Radio::On.is_at(status.network);
+            status.wifi.is_searching |= is_search;
+        }
         self.attempt.take_if(|it| {
             let is_off = matches!(status.network, Network::Airplane | Network::Off);
             is_off || status.network_name.as_ref() == Some(&it.name)
@@ -507,18 +605,20 @@ impl Worker {
         });
         let place = if status.network_name.is_some() {
             Place::Elsewhere
-        } else if CONNECTION.text().is_some_and(|it| it == "PENDING") {
+        } else if is_between {
             Place::Between
         } else {
             Place::Nowhere
         };
-        let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
         known.status = status;
         if known.light == self.light {
             known.light = light;
         }
         drop(known);
         self.light = light;
+        if is_search {
+            SEARCH.set_text("");
+        }
         (self.tell)(Event::Status);
         place
     }
@@ -530,6 +630,7 @@ impl System {
         let first = Known {
             status: status(),
             light: light(),
+            turning: None,
         };
         let light = first.light;
         let known = Arc::new(Mutex::new(first));
@@ -543,6 +644,8 @@ impl System {
             is_asleep: false,
             light,
             attempt: None,
+            again: None,
+            is_search_due: false,
             known: Arc::clone(&known),
             tell: Arc::clone(tell),
         };
@@ -620,17 +723,19 @@ impl System {
     }
 
     pub fn set_airplane(&self, is_on: bool) {
-        self.set_network(if is_on {
-            Network::Airplane
-        } else {
-            Network::Away
-        });
-        self.order(Order::Airplane(is_on));
+        self.turn(if is_on { Radio::Airplane } else { Radio::On });
     }
 
     pub fn set_wifi(&self, is_on: bool) {
-        self.set_network(if is_on { Network::Away } else { Network::Off });
-        self.order(Order::Wifi(is_on));
+        self.turn(if is_on { Radio::On } else { Radio::Off });
+    }
+
+    fn turn(&self, to: Radio) {
+        edit(&self.known, |known| {
+            known.status.network = to.shown();
+            known.turning = Some(Turning { to, end: None });
+        });
+        self.order(Order::Switch(to));
     }
 
     pub fn search_networks(&self) {
@@ -647,11 +752,6 @@ impl System {
 
     pub fn forget_network(&self, name: &str) {
         self.order(Order::Forget(name.to_owned()));
-    }
-
-    /// Until the system tells what came of it.
-    fn set_network(&self, network: Network) {
-        edit(&self.known, |known| known.status.network = network);
     }
 
     pub fn sleep(&self) {
@@ -683,8 +783,24 @@ mod tests {
     fn only_the_last_light_is_set() {
         let orders = [light(1), Order::Look, light(2), Order::Stop];
         assert_eq!(needed(&orders), [Order::Look, light(2), Order::Stop]);
-        let orders = [Order::Airplane(true), Order::Airplane(false)];
-        assert_eq!(needed(&orders), orders);
+        let orders = [Radio::Airplane, Radio::On].map(Order::Switch);
+        assert_eq!(needed(&orders), [Order::Switch(Radio::On)]);
+    }
+
+    #[test]
+    fn what_the_radio_was_is_not_told_while_it_turns() {
+        let start = Instant::now();
+        let mut turning = Turning {
+            to: Radio::On,
+            end: None,
+        };
+        // Not told yet, it may be on for the last time.
+        assert!(!turning.is_over(Network::Away, start));
+        turning.end = Some(start + TURNING);
+        assert!(!turning.is_over(Network::Airplane, start));
+        assert!(!turning.is_over(Network::Off, start));
+        assert!(turning.is_over(Network::Connected, start));
+        assert!(turning.is_over(Network::Off, start + TURNING));
     }
 
     #[test]

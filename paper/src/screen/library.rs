@@ -12,22 +12,23 @@ use super::parts::{
 use super::{List, Scene};
 use crate::action::Action;
 use crate::library::{self, Author, Browse, Card, Order, Shown};
-use crate::paint::{BUTTON, FADED, Painter, Pill, SIDE, Size};
+use crate::paint::{BUTTON, FADED, Painter, Pill, SIDE, Size, icon_only};
 use crate::status;
 use crate::words::Words;
 
-/// The top of what is counted, and that of the authors under it.
-const COUNT: i32 = 232;
-const AUTHORS: i32 = 290;
+/// The top of what is counted, beside the button that sorts it, and that of the authors
+/// under it.
+const COUNT: i32 = status::BUTTONS + BUTTON + 14;
+const AUTHORS: i32 = COUNT + BUTTON + 8;
 /// The height of the line of an author, and how many there are.
-const LINE: i32 = 116;
+const LINE: i32 = 112;
 const LINES: usize = 9;
 /// The small covers of their series, from one to the next.
 const SMALL: (i32, i32) = (72, 100);
 const STEP: i32 = 84;
 const MOST_SMALL: usize = 5;
 /// The top of the covers, under what is counted or under an author, and their rows.
-const COVERS: i32 = 306;
+const COVERS: i32 = 360;
 const OF_AUTHOR: i32 = 416;
 const ROWS: usize = 2;
 /// Under a cover: its title, and how much is read.
@@ -112,10 +113,16 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, grid: &Grid)
             words.titles(shown.len())
         }
     };
-    let line = paint.look(Size::Caption, FADED).line;
     let width = paint.canvas.bounds().width - 2 * paint.px(SIDE);
-    let place = Rect::new(paint.px(SIDE), paint.px(COUNT), width, line);
-    paint.line(&count, Size::Caption, FADED, place, Align::Left);
+    let place = Rect::new(paint.px(SIDE), paint.px(COUNT), width, paint.px(BUTTON));
+    paint.middle_line(&count, Size::Caption, FADED, place);
+    let sort = Pill {
+        icon: Some("arrows-down-up"),
+        label: Some(order_name(scene.browse.order, words)),
+        ..Pill::default()
+    };
+    let left = place.right() - paint.pill_width(sort);
+    paint.pill((left, place.y), sort, Action::Card(Card::Order));
     turns(paint, scene, &initials);
     match scene.browse.card {
         Some(Card::Letters) => letters(paint, words, &initials),
@@ -139,17 +146,25 @@ fn choices(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
         let rect = paint.pill((left, top), pill, Action::Kind(kind));
         left = rect.right() + paint.px(12);
     }
-    let icon = |name| Pill {
-        icon: Some(name),
-        ..Pill::default()
-    };
-    let mut right = paint.canvas.bounds().right() - paint.px(SIDE + BUTTON);
-    let sort = icon("arrows-down-up");
-    paint.pill((right, top), sort, Action::Card(Card::Order));
-    if let Some(downloads) = scene.state.place_of(&Top::Downloads) {
-        right -= paint.px(12 + BUTTON);
-        let pill = icon("download-simple");
-        paint.pill((right, top), pill, Action::Top(downloads));
+    // Each stays where it is, whether the others are there or not.
+    let right = paint.canvas.bounds().right() - paint.px(SIDE);
+    for (at, icon, page) in [
+        (1, "download-simple", Top::Downloads),
+        (2, "magnifying-glass", Top::Search),
+    ] {
+        if let Some(page) = scene.state.place_of(&page) {
+            let left = right - at * paint.px(BUTTON + 12) + paint.px(12);
+            paint.pill((left, top), icon_only(icon), Action::Top(page));
+        }
+    }
+}
+
+const fn order_name(order: Order, words: &Words) -> &'static str {
+    match order {
+        Order::Authors => words.by_author,
+        Order::Titles => words.by_title,
+        Order::Added => words.by_arrival,
+        Order::Read => words.by_reading,
     }
 }
 
@@ -199,13 +214,13 @@ fn list(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, all: &[Series], 
             let series = &all[series];
             let left = right - paint.px(SMALL.0);
             let size = (paint.px(SMALL.0), paint.px(SMALL.1));
-            let place = Rect::new(left, top + paint.px(7), size.0, size.1);
+            let place = Rect::new(left, top + paint.px(6), size.0, size.1);
             let cover = Cover::Series(series.key.id.clone());
             let seen = cover_of(scene, &series.key, cover, place);
             paint.cover(place, &seen);
             right = left - paint.px(STEP - SMALL.0);
         }
-        let row = Rect::new(side, top + paint.px(8), right - paint.px(20) - side, body);
+        let row = Rect::new(side, top + paint.px(6), right - paint.px(20) - side, body);
         paint.line(name(author, words), Size::Body, BLACK, row, Align::Left);
         let under = Rect::new(side, row.bottom(), row.width, caption);
         let told = told(words, all, author);
@@ -348,7 +363,10 @@ fn turns(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, initials: &[char]) 
     if let Some((first, last)) = range {
         let range = words.from_to(&first.to_string(), &last.to_string());
         let text = format!("{range}  ·  {place}");
-        let pill = label(&text, false);
+        let pill = Pill {
+            icon: Some("caret-up"),
+            ..label(&text, false)
+        };
         let left = (screen - paint.pill_width(pill)) / 2;
         paint.pill((left, top), pill, Action::Card(Card::Letters));
     } else {
@@ -379,13 +397,14 @@ fn letters(paint: &mut Painter<'_, Action>, words: &Words, initials: &[char]) {
     let row = Rect::new(card.x + inside, card.y + paint.px(36), width, heading);
     paint.line(words.go_to_letter, Size::Heading, BLACK, row, Align::Left);
     let step = width / LETTERS_BESIDE as i32;
+    let side = paint.px(108).min(step - paint.px(12));
     for (at, letter) in LETTERS.chars().enumerate() {
         let (column, line) = ((at % LETTERS_BESIDE) as i32, (at / LETTERS_BESIDE) as i32);
         let place = Rect::new(
-            row.x + column * step + paint.px(6),
+            row.x + column * step + (step - side) / 2,
             card.y + paint.px(122 + 124 * line),
-            step - paint.px(12),
-            paint.px(108),
+            side,
+            side,
         );
         let is_there = initials.contains(&letter);
         if is_there {
@@ -422,14 +441,11 @@ fn order(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
         (words.finished, Shown::Finished),
     ]
     .map(|(name, it)| (name, browse.shown == it, Action::Shown(it)));
-    let orders = [
-        (words.by_author, Order::Authors),
-        (words.by_title, Order::Titles),
-        (words.by_arrival, Order::Added),
-        (words.by_reading, Order::Read),
-    ]
-    .map(|(name, it)| (name, browse.order == it, Action::Order(it)));
-    let place = (paint.px(COUNT + 4), paint.px(480));
+    let orders = [Order::Authors, Order::Titles, Order::Added, Order::Read].map(|it| {
+        let name = order_name(it, words);
+        (name, browse.order == it, Action::Order(it))
+    });
+    let place = (paint.px(COUNT + BUTTON + 12), paint.px(480));
     let card = sheet(paint, Card::Order, place);
     let mut top = card.y + paint.px(40);
     for (title, choices) in [(words.show, shown), (words.sort_by, orders)] {

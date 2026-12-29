@@ -65,6 +65,14 @@ impl Language {
         }
     }
 
+    /// The time zone of most of those who read it, if there is one.
+    pub const fn likely_zone(self) -> Option<&'static str> {
+        match self {
+            Self::English => None,
+            Self::French => Some("Europe/Paris"),
+        }
+    }
+
     pub const fn words(self) -> &'static Words {
         match self {
             Self::English => &ENGLISH,
@@ -114,7 +122,6 @@ words! {
     on_device: "On this device", "Sur cet appareil";
     search: "Search for a series", "Rechercher une série";
     library: "Library", "Bibliothèque";
-    find: "Search", "Rechercher";
     recently_added: "Recently added", "Ajoutés récemment";
     everything: "All", "Tout";
     mangas: "Manga", "Mangas";
@@ -136,19 +143,11 @@ words! {
     close: "Close", "Fermer";
     back: "Back", "Retour";
     cancel: "Cancel", "Annuler";
-    previous: "Previous", "Précédent";
-    next: "Next", "Suivant";
-    previous_volume: "Previous volume", "Volume précédent";
-    next_volume: "Next volume", "Volume suivant";
     read: "Read", "Lire";
     finished: "Finished", "Lu";
     loading: "Loading…", "Chargement…";
     counting_pages: "Counting pages…", "Calcul des pages…";
-    brightness: "Brightness", "Luminosité";
-    warmth: "Warmth", "Chaleur";
-    airplane: "Airplane mode", "Mode avion";
     wifi: "Wi-Fi", "Wi-Fi";
-    is_on: "On", "Activé";
     is_off: "Off", "Désactivé";
     connected: "Connected", "Connecté";
     not_connected: "Not connected", "Pas connecté";
@@ -164,20 +163,23 @@ words! {
     network_time_detail: "Over Wi-Fi, once connected.", "Par le Wi-Fi, une fois connecté.";
     time_zone: "Time zone", "Fuseau horaire";
     zone_of_device: "That of the device", "Celui de l’appareil";
+    zone_question: "Which time zone are you in?", "Quel est votre fuseau horaire\u{a0}?";
+    zone_detail: "The time is set by the network, which does not tell where you are.",
+        "L’heure est réglée par le réseau, qui ne dit pas où vous êtes.";
+    choose_zone: "Choose a city", "Choisir une ville";
+    not_now: "Not now", "Pas maintenant";
     time: "Time", "Heure";
     day_and_month: "Day and month", "Jour et mois";
     year: "Year", "Année";
-    change: "Change", "Changer";
     other_network: "Other network", "Autre réseau";
     join: "Connect", "Se connecter";
     forget: "Forget", "Oublier";
     ask_network: "What is the network called?", "Comment s’appelle le réseau\u{a0}?";
     password_or_none: "Leave it empty if the network has none.",
         "Laissez vide si le réseau n’en a pas.";
-    sleep: "Sleep", "Mettre en veille";
     asleep: "Asleep", "En veille";
     contents: "Contents", "Sommaire";
-    text: "Text", "Texte";
+    text: "Font and size", "Police et taille";
     typeface: "Typeface", "Police";
     size: "Size", "Taille";
     margins: "Margins", "Marges";
@@ -192,8 +194,6 @@ words! {
     light: "Light", "Clair";
     dark: "Dark", "Sombre";
     page_number: "Page number", "Numéro de page";
-    shown: "Shown", "Affiché";
-    hidden: "Hidden", "Masqué";
     one_page: "One page", "Une page";
     two_pages: "Two pages", "Deux pages";
     strip: "Strip", "Défilement";
@@ -279,8 +279,6 @@ words! {
     printed: "Pages of the printed book", "Pages du livre imprimé";
     printed_detail: "The numbers of the paper edition, or an estimate.",
         "Les numéros de l’édition papier, ou une estimation.";
-    previous_chapter: "Previous chapter", "Chapitre précédent";
-    next_chapter: "Next chapter", "Chapitre suivant";
     server_detail: "Komga, Kavita, Jellyfin or OPDS, on a computer of your home or elsewhere. Several can be linked.",
         "Komga, Kavita, Jellyfin ou OPDS, sur un ordinateur chez vous ou ailleurs. Vous pouvez en relier plusieurs.";
     link: "Link", "Relier";

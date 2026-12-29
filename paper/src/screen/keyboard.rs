@@ -140,8 +140,13 @@ fn ask(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, asked: &Asked<'_>, en
 
 /// What is typed, with the caret.
 fn field(paint: &mut Painter<'_, Action>, entry: &TextEntry, place: Rect) {
-    paint.card(place);
-    let inside = place.inset(paint.px(24));
+    paint.frame(place, false);
+    let inside = Rect::new(
+        place.x + paint.px(44),
+        place.y + paint.px(24),
+        place.width - paint.px(88),
+        place.height - paint.px(48),
+    );
     let text: Vec<char> = entry.text().chars().collect();
     let (before, after) = text.split_at(entry.caret().min(text.len()));
     // The end of a long text is seen, up to the caret.
@@ -185,10 +190,8 @@ fn key(
         Key::Reveal => entry.revealed(),
         _ => false,
     };
-    let edge = paint.px(2).max(1);
-    let inside = if is_on { BLACK } else { WHITE };
     let shade = if is_on { WHITE } else { BLACK };
-    paint.canvas.framed(place, paint.px(18), edge, inside);
+    paint.frame(place, is_on);
     let icon = match placed.key {
         Key::Backspace => "backspace",
         Key::Shift if entry.shift() == Shift::Lock => "arrow-fat-line-up",
@@ -238,13 +241,8 @@ fn variants(paint: &mut Painter<'_, Action>, entry: &TextEntry, keys: Rect) {
     for (at, form) in (0u8..).zip(&variants.forms) {
         let place = cell(keys, variants.row, variants.column + at, 1).inset(paint.px(2));
         let is_on = usize::from(at) == variants.chosen;
-        let (inside, shade) = if is_on {
-            (BLACK, WHITE)
-        } else {
-            (WHITE, BLACK)
-        };
-        let edge = paint.px(3).max(1);
-        paint.canvas.framed(place, paint.px(18), edge, inside);
+        let shade = if is_on { WHITE } else { BLACK };
+        paint.frame(place, is_on);
         middle(paint, &form.to_string(), Size::Body, shade, place);
     }
 }

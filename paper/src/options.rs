@@ -19,6 +19,8 @@ pub struct Options {
     pub is_on_network_time: bool,
     /// By its name, or that of the device.
     pub zone: Option<String>,
+    /// The reader answered as they were asked for it.
+    pub is_zone_asked: bool,
     /// How long the device waits for the reader before it sleeps, in minutes.
     pub patience: u8,
 }
@@ -27,10 +29,13 @@ pub struct Options {
 const PATIENCES: [u8; 5] = [5, 10, 15, 30, 60];
 
 impl Options {
-    /// The next one, and the first after the last.
-    pub fn next_patience(&self) -> u8 {
-        let longer = PATIENCES.into_iter().find(|it| *it > self.patience);
-        longer.unwrap_or(PATIENCES[0])
+    /// The shorter one and the longer one, unless it is at an end.
+    pub fn patience_beside(&self) -> [Option<u8>; 2] {
+        let mut sorted = PATIENCES.into_iter();
+        [
+            sorted.clone().rfind(|it| *it < self.patience),
+            sorted.find(|it| *it > self.patience),
+        ]
     }
 }
 
@@ -42,6 +47,7 @@ impl Default for Options {
             line: false,
             is_on_network_time: true,
             zone: None,
+            is_zone_asked: false,
             patience: 10,
         }
     }

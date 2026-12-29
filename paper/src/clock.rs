@@ -85,6 +85,14 @@ pub struct Told {
 }
 
 impl Told {
+    /// What is the time now.
+    pub fn new(time: Timestamp) -> Self {
+        Self {
+            time,
+            since: Instant::now(),
+        }
+    }
+
     /// How far the clock of the device is behind.
     pub fn behind(&self) -> SignedDuration {
         let there = self.time.saturating_add(self.since.elapsed());
@@ -109,10 +117,7 @@ pub fn ask_network() -> io::Result<Told> {
     let length = socket.recv(&mut answer)?;
     let sent = read(&answer[..length], mark).ok_or(io::ErrorKind::InvalidData)?;
     let time = sent.checked_add(since.elapsed() / 2);
-    Ok(Told {
-        time: time.map_err(io::Error::other)?,
-        since: Instant::now(),
-    })
+    Ok(Told::new(time.map_err(io::Error::other)?))
 }
 
 /// When this answer to that mark was sent, by the clock of the server.
