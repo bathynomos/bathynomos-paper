@@ -2,6 +2,7 @@
 //! a volume.
 
 use std::cmp::{Ordering, Reverse};
+use std::collections::BTreeMap;
 
 use bathynomos_reader_core::naming;
 use bathynomos_reader_core::shelf::{Kind, Series};
@@ -55,20 +56,29 @@ pub struct Author {
     pub series: Vec<usize>,
 }
 
-/// The name that people look for: that of the family, which is the last.
+/// What a name of a family may start with, when it has a capital.
+const PARTICLES: [&str; 7] = ["De", "Des", "Du", "La", "Le", "Van", "Von"];
+
+/// The name that people look for: that of the family, which is the last, before what
+/// a comma sets apart.
 fn family(name: &str) -> &str {
-    name.rsplit(' ').next().unwrap_or(name)
+    let name = name.split(',').next().unwrap_or(name);
+    let Some((given, last)) = name.rsplit_once(' ') else {
+        return name;
+    };
+    match given.rsplit_once(' ') {
+        Some((_, particle)) if PARTICLES.contains(&particle) => {
+            &name[name.len() - last.len() - 1 - particle.len()..]
+        }
+        _ => last,
+    }
 }
 
-fn by_family(a: &str, b: &str) -> Ordering {
-    let key = |name: &str| {
-        (
-            name.is_empty(),
-            Natural(plain(family(name))),
-            Natural(plain(name)),
-        )
-    };
-    key(a).cmp(&key(b))
+/// Those that nobody signed come last.
+fn by_family(author: &Author) -> (bool, Natural, Natural) {
+    let name = &*author.name;
+    let family = Natural(plain(family(name)));
+    (name.is_empty(), family, Natural(plain(name)))
 }
 
 /// Without the accents, which do not count in alphabetical order.
@@ -78,12 +88,12 @@ fn plain(text: &str) -> String {
 
 fn letter(c: char) -> char {
     match c.to_lowercase().next().unwrap_or(c) {
-        'à' | 'á' | 'â' | 'ä' | 'ã' | 'å' => 'a',
+        'à' | 'á' | 'â' | 'ä' | 'ã' | 'å' | 'æ' => 'a',
         'ç' => 'c',
         'è' | 'é' | 'ê' | 'ë' => 'e',
         'ì' | 'í' | 'î' | 'ï' => 'i',
         'ñ' => 'n',
-        'ò' | 'ó' | 'ô' | 'ö' | 'õ' | 'ø' => 'o',
+        'ò' | 'ó' | 'ô' | 'ö' | 'õ' | 'ø' | 'œ' => 'o',
         'ù' | 'ú' | 'û' | 'ü' => 'u',
         'ý' | 'ÿ' => 'y',
         c => c,
@@ -156,32 +166,38 @@ impl Browse {
     /// Those who made these series, each with their own: one that several signed is
     /// at each.
     pub fn authors(&self, all: &[Series]) -> Vec<Author> {
-        let mut authors: Vec<Author> = Vec::new();
+        let mut authors: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
         for at in self.shown(all) {
             let names = &all[at].authors;
-            let nobody = [String::new()];
-            for name in if names.is_empty() {
-                &nobody
-            } else {
-                &names[..]
-            } {
-                match authors.iter_mut().find(|it| it.name == *name) {
-                    Some(author) => author.series.push(at),
-                    None => authors.push(Author {
-                        name: name.clone(),
-                        series: vec![at],
-                    }),
-                }
+            for name in names {
+                authors.entry(name).or_default().push(at);
+            }
+            if names.is_empty() {
+                authors.entry("").or_default().push(at);
             }
         }
-        authors.sort_by(|a, b| by_family(&a.name, &b.name));
+        let authors = authors.into_iter().map(|(name, series)| Author {
+            name: name.to_owned(),
+            series,
+        });
+        let mut authors: Vec<Author> = authors.collect();
+        authors.sort_by_cached_key(by_family);
         authors
     }
 
     /// The series of the author that is open.
     pub fn of_author(&self, all: &[Series]) -> Option<Author> {
         let name = self.author.as_ref()?;
-        self.authors(all).into_iter().find(|it| it.name == *name)
+        let is_theirs = |series: &Series| match &series.authors[..] {
+            [] => name.is_empty(),
+            authors => authors.contains(name),
+        };
+        let mut series = self.shown(all);
+        series.retain(|&at| is_theirs(&all[at]));
+        (!series.is_empty()).then(|| Author {
+            name: name.clone(),
+            series,
+        })
     }
 }
 
@@ -201,6 +217,21 @@ mod tests {
             unread: Some(unread),
             books: Some(books),
             ..Series::named(key, title)
+        }
+    }
+
+    #[test]
+    fn a_family_is_looked_for_as_people_do() {
+        for (name, letter) in [
+            ("Ada Morel", 'M'),
+            ("Ada K. Le Marin", 'L'),
+            ("Bo de Lin", 'L'),
+            ("Hugo Marin, Jr.", 'M'),
+            ("Eri Œrsted", 'O'),
+            ("Orchard", 'O'),
+            ("", '#'),
+        ] {
+            assert_eq!(initial_of_author(name), letter, "{name}");
         }
     }
 

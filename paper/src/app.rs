@@ -266,6 +266,7 @@ impl<D: Device> App<D> {
         session.act(|state| {
             state.resize((f64::from(size.0), f64::from(size.1)), 1.0);
             state.frame_novels(screen::FRAME);
+            state.keep_drives_in_menu();
             state.rest();
         });
         let (time, date) = clock(words);
@@ -409,6 +410,7 @@ impl<D: Device> App<D> {
         }
         self.session.learn(news);
         self.change(|_| {});
+        self.leave_author_that_is_gone();
         self.draw_in(GATHER_NEWS);
     }
 
@@ -595,7 +597,8 @@ impl<D: Device> App<D> {
 
     fn is_covered(&self) -> bool {
         let state = &self.session.state;
-        self.now.is_open || state.dialog().is_some() || state.is_opening()
+        let is_over = self.now.is_open || self.browse.card.is_some();
+        is_over || state.dialog().is_some() || state.is_opening()
     }
 
     /// A finger that goes to the left, or up, brings what follows. From the top of the
@@ -668,6 +671,18 @@ impl<D: Device> App<D> {
         self.draw_in(Duration::ZERO);
     }
 
+    /// The books may tell another name than their directory, or be gone.
+    fn leave_author_that_is_gone(&mut self) {
+        let drives = Subject::Category(DRIVES, None);
+        let grid = self.session.state.grid();
+        let is_gone = grid
+            .filter(|it| it.subject == drives && !it.waiting)
+            .is_some_and(|it| self.browse.of_author(&it.series).is_none());
+        if self.browse.author.is_some() && is_gone {
+            self.browse.author = None;
+        }
+    }
+
     /// Whether the series of an author are seen, and nothing over them.
     fn is_at_author(&self) -> bool {
         self.browse.author.is_some() && self.session.state.page() == Page::Grid
@@ -705,7 +720,6 @@ impl<D: Device> App<D> {
             Action::Lighter(gauge) => self.step_light(gauge, true),
             Action::Dimmer(gauge) => self.step_light(gauge, false),
             Action::Panel => self.toggle_panel(),
-            Action::Settings => self.go_to(Tab::Settings),
             Action::Tab(tab) => self.go_to(tab),
             Action::Sleep => {
                 // Asked for twice, it would wake the device.

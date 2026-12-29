@@ -342,6 +342,7 @@ pub fn copied(state: &State, book: &Book, words: &Words) -> Option<String> {
 
 /// A cover and what is under it.
 pub enum Card<'a> {
+    Book(&'a Book),
     /// With what is told of it.
     Series(&'a Series, String),
     /// Opens all the others.
@@ -366,7 +367,7 @@ pub fn card(
 ) {
     let words = scene.words;
     let line = paint.look(Size::Caption, BLACK).line;
-    let top = place.bottom() + paint.px(12);
+    let mut top = place.bottom() + paint.px(12);
     let (title, detail) = match card {
         Card::More => {
             paint.cover(place, &Seen::Awaited);
@@ -379,6 +380,15 @@ pub fn card(
             paint.line(words.see_all, Size::Caption, BLACK, label, Align::Middle);
             paint.answer(place, action);
             return;
+        }
+        Card::Book(book) => {
+            let seen = cover_of(scene, &book.key, Cover::Book(book.key.id.clone()), place);
+            paint.cover(place, &seen);
+            if let Some(share) = read(book) {
+                paint.bar((place.x, place.bottom() + paint.px(14)), place.width, share);
+                top += paint.px(24);
+            }
+            (&book.series_title, words.volume(&book.name))
         }
         Card::Series(series, detail) => {
             let cover = Cover::Series(series.key.id.clone());

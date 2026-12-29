@@ -95,10 +95,12 @@ fn about(
     let mut bottom = place.bottom();
     let mut button = |paint: &mut Painter<'_, Action>, pill: Pill<'_>, column| {
         bottom -= paint.px(BUTTON);
-        paint.pill((left, bottom), pill, Action::Choose(0, column));
+        let place = paint.pill((left, bottom), pill, Action::Choose(0, column));
         bottom -= paint.px(16);
+        place
     };
-    if let Some(next) = details.next().and_then(|next| details.books.get(next)) {
+    let next = details.next();
+    if let Some((at, next)) = next.and_then(|at| Some((at, details.books.get(at)?))) {
         let name = words.volume(&next.name);
         let resume = if next.progress.is_started() {
             words.resume
@@ -116,8 +118,16 @@ fn about(
             label: Some(label),
             is_on: true,
         };
-        let fits = paint.pill_width(pill(&text)) <= width;
-        button(paint, pill(if fits { &text } else { resume }), 0);
+        let room = width - paint.px(BUTTON + 16);
+        let fits = paint.pill_width(pill(&text)) <= room;
+        let pill = pill(if fits { &text } else { resume });
+        let place = button(paint, pill, 0);
+        let more = Pill {
+            icon: Some("dots-three"),
+            ..Pill::default()
+        };
+        let place = (place.right() + paint.px(16), place.y);
+        paint.pill(place, more, Action::Options(at));
     }
     if page.has_copies() {
         let pill = Pill {

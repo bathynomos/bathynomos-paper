@@ -222,10 +222,13 @@ fn a_book_that_a_computer_brings_is_there_at_once() -> anyhow::Result<()> {
     fs::create_dir_all(&books)?;
     let run = Run::start(&kept, &books);
     run.wait_for(MIDDLE, 255)?;
+    // The library is there before any book.
+    run.tap((470, 1540))?;
+    run.wait_for((430, 1518), 0)?;
     comic(&books.join("Harbour T01.cbz"), &[51, 102])?;
     run.happen.send(Happening::Device(Event::Copying))?;
     run.happen.send(Happening::Device(Event::Books))?;
-    run.wait_for((180, 500), 51)?;
+    run.wait_for((1144, 347), 51)?;
     run.quit()
 }
 

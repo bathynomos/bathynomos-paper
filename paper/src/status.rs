@@ -4,7 +4,7 @@
 use bathynomos_ink::canvas::{BLACK, Rect, Shade, WHITE};
 use bathynomos_ink::text::Align;
 
-use crate::action::{Action, Gauge};
+use crate::action::{Action, Gauge, Tab};
 use crate::device::{Light, Network, Status};
 use crate::paint::{BUTTON, EDGE, FADED, Painter, Pill, SIDE, Size};
 use crate::words::Words;
@@ -268,7 +268,7 @@ pub fn panel(paint: &mut Painter<'_, Action>, now: &Now, words: &Words) {
             title: words.settings,
             detail: None,
             is_on: false,
-            action: Action::Settings,
+            action: Action::Tab(Tab::Settings),
         },
     ];
     let (gap, height) = (paint.px(BETWEEN), paint.px(TILE));

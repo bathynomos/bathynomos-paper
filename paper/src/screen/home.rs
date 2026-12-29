@@ -79,8 +79,7 @@ fn strips(scene: &Scene<'_>, recent: usize) -> Vec<Part> {
     let mut strips = Vec::new();
     for (at, row) in scene.state.home.rows.all().iter().enumerate() {
         let title = match row {
-            // Those that are under way are in the library.
-            Row::Started(_) => continue,
+            Row::Started(_) => words.under_way.to_owned(),
             Row::Copies(_) => words.downloaded.to_owned(),
             Row::Latest(shelf, None, _) if *shelf == DRIVES => words.recently_added.to_owned(),
             Row::Latest(_, None, _) => String::new(),
@@ -102,7 +101,13 @@ fn strips(scene: &Scene<'_>, recent: usize) -> Vec<Part> {
                 columns: columns.to_vec(),
             });
         };
-        let columns: Vec<usize> = (0..row.count()).collect();
+        let columns: Vec<usize> = match row {
+            // The first is over the rows, and those of the device are in the library.
+            Row::Started(books) => (1..books.len())
+                .filter(|&at| books[at].key.shelf != DRIVES)
+                .collect(),
+            _ => (0..row.count()).collect(),
+        };
         match row {
             // The library has the others.
             Row::Latest(shelf, ..) if *shelf == DRIVES => {
@@ -148,7 +153,8 @@ fn draw_strip(
                 .series
                 .get(column)
                 .map(|it| Card::Series(it, it.signature())),
-            Row::Started(_) | Row::Link | Row::Notice(..) => None,
+            Row::Started(books) => books.get(column).map(Card::Book),
+            Row::Link | Row::Notice(..) => None,
         };
         let place = card_place(paint, at, top + paint.px(HEADING));
         let action = Action::Choose(strip.row, column);

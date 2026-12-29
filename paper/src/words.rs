@@ -107,11 +107,11 @@ words! {
     novels: "Novels", "Romans";
     authors: "Authors", "Auteurs";
     unknown_author: "Unknown author", "Auteur inconnu";
-    show: "Show", "Montrer";
+    show: "Show", "Afficher";
     under_way: "Started", "En cours";
     unread: "Not read yet", "Pas encore lu";
     all_read: "All read", "Tout lu";
-    sort_by: "Sort by", "Ranger par";
+    sort_by: "Sort by", "Trier par";
     by_author: "Author", "Auteur";
     by_title: "Title", "Titre";
     by_arrival: "Date added", "Ajout";

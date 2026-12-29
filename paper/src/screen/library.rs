@@ -11,7 +11,7 @@ use super::parts::{
 };
 use super::{List, Scene};
 use crate::action::Action;
-use crate::library::{self, Author, Card, Order, Shown};
+use crate::library::{self, Author, Browse, Card, Order, Shown};
 use crate::paint::{BUTTON, FADED, Painter, Pill, SIDE, Size};
 use crate::status;
 use crate::words::Words;
@@ -48,22 +48,34 @@ fn seen(scene: &Scene<'_>) -> usize {
     }
 }
 
-/// The letters of what the library shows, one after the other.
-fn initials(scene: &Scene<'_>, all: &[Series]) -> Vec<char> {
-    match scene.browse.order {
-        Order::Authors => {
-            let authors = scene.browse.authors(all).into_iter();
-            authors
-                .map(|it| library::initial_of_author(&it.name))
-                .collect()
+/// What the library shows.
+enum Shelves {
+    Authors(Vec<Author>),
+    Series(Vec<usize>),
+}
+
+impl Shelves {
+    fn of(browse: &Browse, all: &[Series]) -> Self {
+        if browse.order == Order::Authors {
+            Self::Authors(browse.authors(all))
+        } else {
+            Self::Series(browse.shown(all))
         }
-        Order::Titles => {
-            let shown = scene.browse.shown(all).into_iter();
-            shown
-                .map(|at| library::initial_of_title(&all[at].title))
-                .collect()
+    }
+
+    /// Their letters, one after the other, where they are in this order.
+    fn initials(&self, browse: &Browse, all: &[Series]) -> Vec<char> {
+        match self {
+            Self::Authors(authors) => {
+                let names = authors.iter().map(|it| &it.name);
+                names.map(|it| library::initial_of_author(it)).collect()
+            }
+            Self::Series(series) if browse.order == Order::Titles => {
+                let titles = series.iter().map(|&at| &all[at].title);
+                titles.map(|it| library::initial_of_title(it)).collect()
+            }
+            Self::Series(_) => Vec::new(),
         }
-        Order::Added | Order::Read => Vec::new(),
     }
 }
 
@@ -84,26 +96,26 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, grid: &Grid)
         };
         return alone(paint, text);
     }
-    if let Some(letter) = scene.letter.take() {
-        let initials = initials(scene, all);
-        if let Some(at) = initials.iter().position(|it| *it == letter) {
-            scene.list.at = at / seen(scene);
-        }
+    let shelves = Shelves::of(scene.browse, all);
+    let initials = shelves.initials(scene.browse, all);
+    let letter = scene.letter.take();
+    if let Some(at) = letter.and_then(|letter| initials.iter().position(|it| *it == letter)) {
+        scene.list.at = at / seen(scene);
     }
-    let count = if scene.browse.order == Order::Authors {
-        let authors = scene.browse.authors(all);
-        list(paint, scene, all, &authors);
-        words.count_authors(authors.len())
-    } else {
-        let shown = scene.browse.shown(all);
-        covers(paint, scene, all, (&shown, COVERS));
-        words.titles(shown.len())
+    let count = match &shelves {
+        Shelves::Authors(authors) => {
+            list(paint, scene, all, authors);
+            words.count_authors(authors.len())
+        }
+        Shelves::Series(shown) => {
+            covers(paint, scene, all, (shown, COVERS));
+            words.titles(shown.len())
+        }
     };
     let line = paint.look(Size::Caption, FADED).line;
     let width = paint.canvas.bounds().width - 2 * paint.px(SIDE);
     let place = Rect::new(paint.px(SIDE), paint.px(COUNT), width, line);
     paint.line(&count, Size::Caption, FADED, place, Align::Left);
-    let initials = initials(scene, all);
     turns(paint, scene, &initials);
     match scene.browse.card {
         Some(Card::Letters) => letters(paint, words, &initials),

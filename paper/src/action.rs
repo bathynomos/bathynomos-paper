@@ -20,7 +20,6 @@ pub enum Action {
     Wifi,
     Airplane,
     Sleep,
-    Settings,
     /// Closes the notice.
     Notice,
     /// What is at this row and this column of the page, as the state counts them.
