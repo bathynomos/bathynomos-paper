@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use tracing::warn;
 
+use crate::cover::Cover;
 use crate::finger::Grip;
 use crate::lipc::{self, Property, Watch};
 use bathynomos_paper::device::{Event, Light, Network, Status, Tell};
@@ -25,8 +26,7 @@ const STAY_AWAKE: Property = Property::new("com.lab126.powerd", "touchScreenSave
 const WIRELESS: Property = Property::new("com.lab126.cmd", "wirelessEnable");
 const WIFI: Property = Property::new("com.lab126.wifid", "enable");
 const CONNECTION: Property = Property::new("com.lab126.wifid", "cmState");
-/// What the system draws over the applications.
-const PILLOW: Property = Property::new("com.lab126.pillow", "disableEnablePillow");
+/// The window manager, which would put other windows above Paper.
 const WINDOWS: &str = "awesome";
 
 /// The strongest light, and the warmest.
@@ -132,6 +132,7 @@ struct Worker {
     ordered: Receiver<Order>,
     waiting: VecDeque<Order>,
     grip: Grip,
+    cover: Cover,
     /// What the light was last set to: the reader may already want another.
     light: Light,
     known: Arc<Mutex<Known>>,
@@ -200,15 +201,19 @@ impl Worker {
                 if let Err(error) = self.grip.release() {
                     warn!(%error, "the system cannot have the finger");
                 }
+                if let Err(error) = self.cover.lift() {
+                    warn!(%error, "the system cannot have the screen");
+                }
                 lipc::run("killall", &["-CONT", WINDOWS]);
-                PILLOW.set_text("enable");
             }
             Order::TakeBack => {
                 if !self.wait_for_waking() {
                     return;
                 }
-                PILLOW.set_text("disable");
                 lipc::run("killall", &["-STOP", WINDOWS]);
+                if let Err(error) = self.cover.lay_again() {
+                    warn!(%error, "the system may draw over the pages");
+                }
                 if let Err(error) = self.grip.take() {
                     warn!(%error, "the system keeps the finger");
                 }
@@ -234,7 +239,7 @@ impl Worker {
 
 impl System {
     /// Lends it the screen and the finger whenever it sleeps.
-    pub fn start(grip: Grip, tell: &Tell) -> io::Result<Self> {
+    pub fn start(grip: Grip, cover: Cover, tell: &Tell) -> io::Result<Self> {
         let first = Known {
             status: status(),
             light: light(),
@@ -245,6 +250,7 @@ impl System {
             ordered,
             waiting: VecDeque::new(),
             grip,
+            cover,
             light: first.light,
             known: Arc::clone(&known),
             tell: Arc::clone(tell),

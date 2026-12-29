@@ -17,6 +17,9 @@ mkdir "$work/commands"
 for command in killall lipc-set-prop sleep start stop; do
   printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\n' "$command" "$work" > "$work/commands/$command"
 done
+# All its jobs run, but the one that turns it off.
+# shellcheck disable=SC2016 # They are for that command.
+printf '#!/bin/sh\n[ "$2" = shutdown ] || echo "$2 start/running"\n' > "$work/commands/initctl"
 mv "$extension/bathynomos-paper-kindle" "$work/program"
 
 calls() { grep --count --line-regexp "$1" "$work/calls" || true; }
@@ -32,10 +35,11 @@ launch() {
   [ "$((status != 0))" -eq "$2" ]
   [ "$(calls 'stop .*')" -gt 0 ]
   [ "$(calls 'stop .*')" -eq "$(calls 'start .*')" ]
-  [ "$(calls 'killall -STOP .*')" -eq "$(calls 'killall -CONT .*')" ]
+  for frozen in awesome volumd; do
+    [ "$(calls "killall -STOP $frozen")" -eq "$(calls "killall -CONT .*$frozen.*")" ]
+  done
   [ "$(calls "read --kept $extension/kept $work/us/books")" -eq 1 ]
-  [ "$(tail --lines 1 "$work/calls")" = \
-    "lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home" ]
+  [ "$(tail --lines 1 "$work/calls")" = "lipc-set-prop com.lab126.appmgrd startdefault 0" ]
 }
 
 # The reader leaves.

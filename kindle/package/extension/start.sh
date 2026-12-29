@@ -7,11 +7,10 @@ storage=${1:-${programs%/extensions/*}}
 extension=$storage/extensions/bathynomos-paper
 starts=$2
 running=/var/tmp/bathynomos-paper
-screen=$running/screen
+stopped=$running/stopped
 # Without tmd, the storage of a Kindle was reported to fill up within days (KOReader issue
 # 16630): it stays.
 services="stored webreader kfxreader kfxview todo rcm archive scanner otav3 otaupd"
-[ -e /etc/upstart/statusbar.conf ] && services="$services statusbar"
 
 # It takes a moment to come: a second touch on it does nothing. What a run that was
 # cut short has left there does not count.
@@ -20,6 +19,7 @@ if ! mkdir "$running" 2> /dev/null; then
   grep -q start.sh "/proc/$(cat "$running/pid")/cmdline" 2> /dev/null && exit 0
 fi
 echo $$ > "$running/pid"
+touch "$stopped"
 
 # The language of the reader.
 if [ -r /var/local/system/locale ]; then
@@ -27,40 +27,39 @@ if [ -r /var/local/system/locale ]; then
   export LANG
 fi
 
+is_turning_off() {
+  initctl status shutdown | grep -q start/
+}
+# Those that have windows come back with the interface when it is gone: one that starts
+# without it fails, and the Kindle restarts after a few failures.
+can_start() {
+  case $1 in
+    stored | webreader | kfxreader | kfxview | scanner)
+      initctl status x | grep -q start/running && initctl status framework | grep -q start/running
+      ;;
+  esac
+}
 give_back() {
   trap '' HUP INT TERM
   trap - EXIT
-  killall -CONT volumd
-  for service in $services; do
-    start "$service"
-  done
-  killall -CONT awesome
-  [ -s "$screen" ] && cat "$screen" > /dev/fb0
-  lipc-set-prop com.lab126.pillow disableEnablePillow enable
-  lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home
+  killall -CONT awesome volumd
+  while read -r service; do
+    is_turning_off && break
+    can_start "$service" && start "$service"
+  done < "$stopped"
+  # As the home button of the Kindles that have one.
+  is_turning_off || lipc-set-prop com.lab126.appmgrd startdefault 0
   rm -rf "$running"
-}
-# The Kindle turns off, unless the usual interface is still there: nothing is to start
-# again, nor to stay frozen.
-end() {
-  initctl status framework | grep -q start/running && exit 1
-  trap - EXIT
-  killall -CONT volumd awesome
-  rm -rf "$running"
-  exit 1
 }
 trap give_back EXIT
-trap 'exit 1' HUP INT
-trap end TERM
+trap 'exit 1' HUP INT TERM
 
 # The menu that started this has closed.
 sleep 1
-cat /dev/fb0 > "$screen"
-lipc-set-prop com.lab126.pillow disableEnablePillow disable
-# The window manager would draw over the pages.
+# The window manager would put other windows above Paper.
 killall -STOP awesome
 for service in $services; do
-  stop "$service"
+  stop "$service" && echo "$service" >> "$stopped"
 done
 # A computer would take the books away while they are read.
 killall -STOP volumd

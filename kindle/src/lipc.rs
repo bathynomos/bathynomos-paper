@@ -45,10 +45,6 @@ impl Property {
         let value = value.to_string();
         run("lipc-set-prop", &["-i", self.of, self.name, &value]);
     }
-
-    pub fn set_text(self, value: &str) {
-        run("lipc-set-prop", &[self.of, self.name, value]);
-    }
 }
 
 /// Has the system do this, and waits until it is done.

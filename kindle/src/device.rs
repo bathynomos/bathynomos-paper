@@ -11,6 +11,7 @@ use bathynomos_ink::canvas::{Canvas, Rect};
 
 use tracing::warn;
 
+use crate::cover::Cover;
 use crate::finger;
 use crate::screen::Screen;
 use crate::system::{MOST_LIGHT, System};
@@ -32,10 +33,11 @@ impl Kindle {
     /// Empties `starts` once the reader was answered.
     pub fn open(tell: &Tell, starts: Option<PathBuf>) -> io::Result<Self> {
         let screen = Screen::open()?;
+        let cover = Cover::lay(Arc::clone(tell))?;
         let grip = finger::follow(screen.size(), Arc::clone(tell))?;
         Ok(Self {
             screen,
-            system: System::start(grip, tell)?,
+            system: System::start(grip, cover, tell)?,
             has_stayed_awake: None,
             starts,
         })

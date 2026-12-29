@@ -48,9 +48,12 @@ nothing_is_frozen() {
 is_given_back() {
   until_true "Paper is over" is_over
   is_there framework || fail "the interface is gone"
-  is_there stored || fail "a service is not back"
+  for service in stored rcm; do
+    is_there "$service" || fail "$service is not back"
+  done
+  ! is_there scanner || fail "a service that was not there has started"
   nothing_is_frozen
-  [ "$(calls 'pillow disable$')" -eq "$(calls 'pillow enable$')" ] || fail "its bar is not back"
+  [ "$(calls 'startdefault')" -eq "$(calls 'killall -STOP awesome')" ] || fail "its home is not back"
 }
 
 turn_on() {
@@ -62,10 +65,12 @@ cut_power() {
   docker kill "$kindle" > /dev/null
   turn_on
 }
+# `turn_off <what the Kindle does it by>`
 turn_off() {
-  run initctl stop framework > /dev/null
-  run initctl emit --no-wait stopping JOB=filesystems
+  run initctl "$@"
   until_true "Paper is over" is_over
+  ! is_there stored || fail "a service starts again as the Kindle turns off"
+  [ "$(calls 'startdefault')" -eq 0 ] || fail "the home comes as the Kindle turns off"
 }
 
 # `stays_closed <what it is if not>`
@@ -121,10 +126,11 @@ has_read 0 || fail "Paper opens again"
 echo "The reader opens it before it opens by itself: that is no failure."
 does "shows nothing"
 script install
-docker kill "$kindle" > /dev/null
-docker start "$kindle" > /dev/null
-run mkdir /var/tmp/bathynomos-paper
+run touch /mnt/us/has-no-home
+cut_power
 until_true "the start file has started" run test -e /var/tmp/bathynomos-paper-started
+run mkdir /var/tmp/bathynomos-paper
+run rm /mnt/us/has-no-home
 until_true "the start file is done" is_over
 has_no_doubt || fail "a failure was counted"
 
@@ -156,10 +162,15 @@ stays_closed "Paper opens after two failures"
 
 echo "It was never touched and the Kindle is turned off: the sixth start is left."
 script install
-for _ in 1 2 3 4 5; do
+for start in 1 2 3 4 5; do
   cut_power
   until_true "Paper opens" is_open
-  turn_off
+  # The maker also starts its job by itself, as when the battery is empty.
+  if [ "$start" -eq 1 ]; then
+    turn_off start --no-wait shutdown SHUTDOWN_MODE=critical_battery > /dev/null
+  else
+    turn_off emit --no-wait runlevel RUNLEVEL=0
+  fi
   nothing_is_frozen
 done
 cut_power
@@ -172,6 +183,16 @@ until_true "Paper opens" is_open
 run initctl stop bathynomos-paper > /dev/null
 is_given_back
 
+echo "Its windows are gone: only the services without one are started by Paper."
+cut_power
+until_true "Paper opens" is_open
+run initctl stop x > /dev/null
+run initctl stop bathynomos-paper > /dev/null
+until_true "Paper is over" is_over
+is_there rcm || fail "a service is not back"
+! is_there stored || fail "a service has started without its windows"
+nothing_is_frozen
+
 echo "A file on the drive, or a code to type, leaves the start to the usual interface."
 script install
 run mkdir -p /var/local/system
@@ -181,6 +202,13 @@ for file in /mnt/us/paper-off.txt /var/local/system/userpasswdenabled; do
   stays_closed "Paper opens in spite of $file"
   run rm "$file"
 done
+
+echo "The home of the usual interface never comes: it is left alone."
+run touch /mnt/us/has-no-home
+cut_power
+stays_closed "Paper opens before the home"
+has_no_doubt || fail "a failure was counted"
+run rm /mnt/us/has-no-home
 
 echo "Nothing is written with an empty battery."
 new
