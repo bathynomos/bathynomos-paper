@@ -4,6 +4,48 @@
 use bathynomos_reader_core::naming::{Kind, Name};
 use bathynomos_reader_core::novel::PAGES;
 use bathynomos_reader_core::shelf::Progress;
+use jiff::civil::Date;
+
+const ENGLISH_DAYS: [&str; 7] = [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+];
+const FRENCH_DAYS: [&str; 7] = [
+    "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche",
+];
+const ENGLISH_MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+const FRENCH_MONTHS: [&str; 12] = [
+    "janvier",
+    "février",
+    "mars",
+    "avril",
+    "mai",
+    "juin",
+    "juillet",
+    "août",
+    "septembre",
+    "octobre",
+    "novembre",
+    "décembre",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Language {
@@ -68,6 +110,13 @@ words! {
     brightness: "Brightness", "Luminosité";
     warmth: "Warmth", "Chaleur";
     airplane: "Airplane mode", "Mode avion";
+    wifi: "Wi-Fi", "Wi-Fi";
+    is_on: "On", "Activé";
+    is_off: "Off", "Désactivé";
+    connected: "Connected", "Connecté";
+    not_connected: "Not connected", "Pas connecté";
+    sleep: "Sleep", "Mettre en veille";
+    asleep: "Asleep", "En veille";
     contents: "Contents", "Sommaire";
     text: "Text", "Texte";
     typeface: "Typeface", "Police";
@@ -154,7 +203,6 @@ words! {
     rename: "Rename", "Renommer";
     change_account: "Change account", "Changer de compte";
     reconnect: "Sign in again", "Se reconnecter";
-    connected: "Connected", "Connecté";
     not_answering: "Not answering", "Ne répond pas";
     in_trouble: "In trouble", "En difficulté";
     server_detail: "Komga, Kavita, Jellyfin or OPDS, on a computer of your home or elsewhere. Several can be linked.",
@@ -226,6 +274,24 @@ impl Words {
         match self.language {
             Language::English => format!("{share}%"),
             Language::French => format!("{share}{NO_BREAK}%"),
+        }
+    }
+
+    /// Without its year.
+    pub fn date(&self, date: Date) -> String {
+        let weekday = date.weekday().to_monday_zero_offset() as usize;
+        let month = date.month() as usize - 1;
+        let day = date.day();
+        match (self.language, day) {
+            (Language::English, _) => {
+                format!("{} {day} {}", ENGLISH_DAYS[weekday], ENGLISH_MONTHS[month])
+            }
+            (Language::French, 1) => {
+                format!("{} 1er {}", FRENCH_DAYS[weekday], FRENCH_MONTHS[month])
+            }
+            (Language::French, _) => {
+                format!("{} {day} {}", FRENCH_DAYS[weekday], FRENCH_MONTHS[month])
+            }
         }
     }
 
@@ -424,6 +490,16 @@ mod tests {
         assert_eq!(Language::of_locale("fr_FR.UTF-8"), Language::French);
         assert_eq!(Language::of_locale("en_GB.UTF-8"), Language::English);
         assert_eq!(Language::of_locale(""), Language::English);
+    }
+
+    #[test]
+    fn a_date_is_written_as_each_language_does() {
+        let (english, french) = (Language::English.words(), Language::French.words());
+        let day = jiff::civil::date(2026, 12, 29);
+        assert_eq!(english.date(day), "Tuesday 29 December");
+        assert_eq!(french.date(day), "mardi 29 décembre");
+        let first = jiff::civil::date(2027, 8, 1);
+        assert_eq!(french.date(first), "dimanche 1er août");
     }
 
     #[test]

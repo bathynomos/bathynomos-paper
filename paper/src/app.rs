@@ -23,16 +23,16 @@ use bathynomos_reader_core::novel::text::{Text, Theme};
 use bathynomos_reader_core::reading::{Display, Paged};
 use bathynomos_reader_core::session::Session;
 use bathynomos_reader_core::shelf::Key;
-use bathynomos_reader_core::state::{DRIVES, News, Page, Preferences, Sign, State, Subject};
+use bathynomos_reader_core::state::{DRIVES, News, Page, Preferences, Sign, State, Subject, Top};
 use bathynomos_reader_core::worker::Kept;
 use jiff::Zoned;
 
-use crate::action::{Action, Side};
+use crate::action::{Action, Gauge, Side};
 use crate::books::Books;
 use crate::device::{Device, Event, Light, Network, Refresh};
-use crate::paint::{DRAWN_FOR, Painter, share_at};
+use crate::paint::{DRAWN_FOR, Painter, share_at, share_of};
 use crate::pictures::{Came, Pictures};
-use crate::screen::{self, List, Scene, Strip, keyboard};
+use crate::screen::{self, List, Scene, Strip, keyboard, sleep};
 use crate::status::{self, Now};
 use crate::words::Words;
 
@@ -47,8 +47,10 @@ const GATHER_NEWS: Duration = Duration::from_millis(50);
 const PATIENCE: Duration = Duration::from_secs(1);
 const MINUTE: Duration = Duration::from_secs(60);
 
-/// How many pages leave something of them in the ink before it is cleaned.
+/// How many pages leave something of them in the ink before it is cleaned: a picture
+/// leaves more than a text.
 const PAGES_BEFORE_CLEAN: usize = 8;
+const TEXTS_BEFORE_CLEAN: usize = 32;
 
 /// Told once each, on the way down.
 const LOW_BATTERY: [u8; 2] = [15, 5];
@@ -130,6 +132,16 @@ enum Held {
     Slider(Rect, Action),
 }
 
+/// Whether the device sleeps, and what its screen then shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Rest {
+    Awake,
+    /// The book that is read.
+    Shown,
+    /// What the system of the device wants.
+    Lent,
+}
+
 /// What was kept by the last run.
 pub struct Opened {
     session: Session,
@@ -167,7 +179,7 @@ pub struct App<D> {
     next: Option<Instant>,
     /// Whether all of it is to be shown anew.
     is_lost: bool,
-    is_asleep: bool,
+    rest: Rest,
     minute: Instant,
 }
 
@@ -197,9 +209,10 @@ pub fn open(kept: &Path, locale: &str) -> anyhow::Result<Opened> {
     Ok(Opened { session, drives })
 }
 
-/// The time that the reader reads on a clock.
-fn time() -> String {
-    Zoned::now().strftime("%H:%M").to_string()
+/// The time that the reader reads on a clock, and the date.
+fn clock(words: &Words) -> (String, String) {
+    let now = Zoned::now();
+    (now.strftime("%H:%M").to_string(), words.date(now.date()))
 }
 
 impl<D: Device> App<D> {
@@ -235,12 +248,14 @@ impl<D: Device> App<D> {
             state.resize((f64::from(size.0), f64::from(size.1)), 1.0);
             state.rest();
         });
+        let (time, date) = clock(words);
         let mut app = Self {
             now: Now {
                 status: device.status(),
                 light: device.light(),
                 most_light: device.most_light(),
-                time: time(),
+                time,
+                date,
                 is_open: false,
             },
             words,
@@ -264,7 +279,7 @@ impl<D: Device> App<D> {
             pages: 0,
             next: Some(Instant::now()),
             is_lost: true,
-            is_asleep: false,
+            rest: Rest::Awake,
             minute: Instant::now(),
             device,
         };
@@ -290,7 +305,7 @@ impl<D: Device> App<D> {
             if self.session.state.has_left() {
                 return Ok(());
             }
-            if !self.is_asleep && self.next.is_some_and(|next| next <= Instant::now()) {
+            if self.rest != Rest::Lent && self.next.is_some_and(|next| next <= Instant::now()) {
                 self.next = None;
                 self.draw()?;
             }
@@ -300,8 +315,7 @@ impl<D: Device> App<D> {
     fn wait(&self) -> Duration {
         let now = Instant::now();
         let minute = self.minute + MINUTE;
-        if self.is_asleep {
-            // Nothing is drawn until it wakes.
+        if self.rest == Rest::Lent {
             return minute.saturating_duration_since(now);
         }
         let patience = self.awaited.filter(|_| !self.is_told_to_wait);
@@ -333,13 +347,19 @@ impl<D: Device> App<D> {
                 self.look_at_status();
                 self.draw_in(Duration::ZERO);
             }
-            Happening::Device(Event::Asleep) => (self.is_asleep, self.held) = (true, None),
+            Happening::Device(Event::Asleep { is_lent }) => {
+                self.rest = if is_lent { Rest::Lent } else { Rest::Shown };
+                (self.held, self.now.is_open) = (None, false);
+                (self.is_lost, self.awaited, self.is_told_to_wait) = (true, None, false);
+                self.draw_in(Duration::ZERO);
+            }
             Happening::Device(Event::Awake) => {
-                (self.is_asleep, self.is_lost) = (false, true);
+                (self.rest, self.is_lost) = (Rest::Awake, true);
+                (self.awaited, self.is_told_to_wait) = (None, false);
                 self.look_at_status();
                 self.draw_in(Duration::ZERO);
             }
-            Happening::Device(Event::Copying) if self.is_asleep => {}
+            Happening::Device(Event::Copying) if self.rest != Rest::Awake => {}
             Happening::Device(Event::Copying) => self.device.stay_awake(),
             Happening::Device(Event::Books) => self.books.look_again(),
             Happening::News(news) => self.learn(news),
@@ -396,7 +416,7 @@ impl<D: Device> App<D> {
         if now >= self.minute + MINUTE {
             self.minute = now;
             self.device.look();
-            self.now.time = time();
+            (self.now.time, self.now.date) = clock(self.words);
             self.draw_in(Duration::ZERO);
         }
         let deadline = self.session.state.typing_deadline_ms();
@@ -420,7 +440,7 @@ impl<D: Device> App<D> {
             self.pictures.retry();
             self.act(State::reconnect);
         }
-        self.now.time = time();
+        (self.now.time, self.now.date) = clock(self.words);
         if self.held.is_none() {
             self.now.light = self.device.light();
         }
@@ -443,7 +463,7 @@ impl<D: Device> App<D> {
     // The finger.
 
     fn touch(&mut self, touch: Touch) {
-        if self.is_asleep {
+        if self.rest != Rest::Awake {
             return;
         }
         self.device.stay_awake();
@@ -452,9 +472,7 @@ impl<D: Device> App<D> {
         if touch.phase == Phase::Down {
             self.held = action.and_then(|(place, action)| match action {
                 Action::Keyboard => Some(Held::Keyboard),
-                Action::Brightness | Action::Warmth | Action::Seek => {
-                    Some(Held::Slider(place, *action))
-                }
+                Action::Light(_) | Action::Seek => Some(Held::Slider(place, *action)),
                 _ => None,
             });
         }
@@ -469,7 +487,7 @@ impl<D: Device> App<D> {
                     self.answer(*action);
                 }
             }
-            Some(Gesture::Swipe(way)) => self.swipe(way),
+            Some(Gesture::Swipe(way, (_, y))) => self.swipe(way, y),
             None => {}
         }
     }
@@ -495,28 +513,42 @@ impl<D: Device> App<D> {
     }
 
     fn slide(&mut self, place: Rect, action: Action, touch: Touch) {
-        let share = share_at(place, self.device.size().0.into(), touch.x);
-        if action == Action::Seek {
-            // The pages are not drawn on the way.
-            if touch.phase == Phase::Up {
+        // The light follows the finger, and nothing is drawn on the way.
+        let has_left = touch.phase == Phase::Up;
+        match action {
+            Action::Light(gauge) => {
+                let share = share_of(place, touch.x);
+                let step = (share * f64::from(self.now.most_light)).round() as u8;
+                self.set_light(self.now.light.with(gauge, step));
+                if has_left {
+                    self.draw_in(Duration::ZERO);
+                }
+            }
+            _ if has_left => {
+                let share = share_at(place, self.device.size().0.into(), touch.x);
                 self.act(|state| seek(state, share));
             }
-            return;
+            _ => {}
         }
-        let step = (share * f64::from(self.now.most_light)).round() as u8;
-        let light = match action {
-            Action::Warmth => Light {
-                warmth: Some(step),
-                ..self.now.light
-            },
-            _ => Light {
-                brightness: step,
-                ..self.now.light
-            },
-        };
+    }
+
+    fn set_light(&mut self, light: Light) {
         if light != self.now.light {
             self.now.light = light;
             self.device.set_light(light);
+        }
+    }
+
+    /// Goes to the next step of the light, up or down.
+    fn step_light(&mut self, gauge: Gauge, is_up: bool) {
+        let light = self.now.light;
+        if let Some(step) = light.step(gauge) {
+            let step = if is_up {
+                (step + 1).min(self.now.most_light)
+            } else {
+                step.saturating_sub(1)
+            };
+            self.set_light(light.with(gauge, step));
             self.draw_in(Duration::ZERO);
         }
     }
@@ -526,10 +558,18 @@ impl<D: Device> App<D> {
         self.now.is_open || state.dialog().is_some() || state.is_opening()
     }
 
-    /// A finger that goes to the left, or up, brings what follows.
-    fn swipe(&mut self, way: Way) {
+    /// A finger that goes to the left, or up, brings what follows. From the top of the
+    /// screen, it brings the panel.
+    fn swipe(&mut self, way: Way, from: i32) {
+        if self.now.is_open && way == Way::Up {
+            self.toggle_panel();
+        }
         if self.is_covered() {
             return;
+        }
+        let edge = status::UNDER * i32::from(self.device.size().0) / DRAWN_FOR;
+        if way == Way::Down && from < edge {
+            return self.toggle_panel();
         }
         match (Listed::of(&self.session.state), way) {
             (Listed::Reading, Way::Left) => self.aside(Side::Right),
@@ -544,6 +584,31 @@ impl<D: Device> App<D> {
             (Listed::Reading, _) => {}
             _ => self.go_through_list(matches!(way, Way::Left | Way::Up)),
         }
+    }
+
+    fn toggle_panel(&mut self) {
+        self.now.is_open = !self.now.is_open;
+        self.device.look();
+        (self.now.time, self.now.date) = clock(self.words);
+        self.draw_in(Duration::ZERO);
+    }
+
+    /// Whatever the reader was at is closed first: the settings are under no page.
+    fn open_settings(&mut self) {
+        self.now.is_open = false;
+        self.change(State::dismiss);
+        while self.session.state.above() > 0 {
+            if self.session.state.page() == Page::Asking {
+                self.session.type_in(Input::Cancel);
+            } else {
+                self.change(close);
+            }
+        }
+        self.act(|state| {
+            if let Some(settings) = state.place_of(&Top::Settings) {
+                state.choose_top(settings);
+            }
+        });
     }
 
     fn go_through_list(&mut self, forward: bool) {
@@ -573,20 +638,25 @@ impl<D: Device> App<D> {
         // It was seen.
         self.notice = None;
         match action {
-            Action::Nothing
-            | Action::Keyboard
-            | Action::Brightness
-            | Action::Warmth
-            | Action::Seek => {}
-            Action::Status => {
-                self.now.is_open = !self.now.is_open;
-                self.device.look();
-                self.now.time = time();
+            Action::Nothing | Action::Keyboard | Action::Light(_) | Action::Seek => {}
+            Action::Lighter(gauge) => self.step_light(gauge, true),
+            Action::Dimmer(gauge) => self.step_light(gauge, false),
+            Action::Panel => self.toggle_panel(),
+            Action::Settings => self.open_settings(),
+            Action::Sleep => {
+                self.now.is_open = false;
+                self.device.sleep();
+            }
+            Action::Wifi => {
+                let network = self.now.status.network;
+                let is_off = matches!(network, Network::Airplane | Network::Off);
+                self.device.set_wifi(is_off);
+                self.look_at_status();
                 self.draw_in(Duration::ZERO);
             }
             Action::Airplane => {
-                let is_off = self.now.status.network == Network::Off;
-                self.device.set_airplane(!is_off);
+                let is_on = self.now.status.network == Network::Airplane;
+                self.device.set_airplane(!is_on);
                 self.look_at_status();
                 self.draw_in(Duration::ZERO);
             }
@@ -618,6 +688,9 @@ impl<D: Device> App<D> {
     // The screen.
 
     fn draw(&mut self) -> io::Result<()> {
+        if self.rest == Rest::Shown {
+            return self.draw_asleep();
+        }
         let listed = Listed::of(&self.session.state);
         let is_bare = self.is_bare();
         let mut scene = Scene {
@@ -655,11 +728,37 @@ impl<D: Device> App<D> {
         };
         if let Some(area) = area {
             let refresh = self.refresh(area, was_read);
+            // A part of the screen that turns black is seen more than all of it.
+            let area = if refresh == Refresh::Clean {
+                canvas.bounds()
+            } else {
+                area
+            };
             self.device.show(&canvas, area, refresh)?;
             (self.seen, self.is_lost) = (canvas, false);
             if mem::take(&mut self.is_touched) {
                 self.device.has_answered();
             }
+        }
+        Ok(())
+    }
+
+    /// The last page stays until the picture is there, or is awaited for too long.
+    fn draw_asleep(&mut self) -> io::Result<()> {
+        let mut paint = Painter::new(self.device.size(), &mut self.writer);
+        let state = &self.session.state;
+        // Those of the page are kept, to show it at once when the device wakes.
+        let is_whole = sleep::draw(&mut paint, state, &mut self.pictures, self.words);
+        if !is_whole && !self.is_told_to_wait {
+            self.awaited.get_or_insert_with(Instant::now);
+            return Ok(());
+        }
+        self.awaited = None;
+        let (canvas, places) = paint.finish();
+        self.places = places;
+        if self.is_lost || canvas.changed(&self.seen).is_some() {
+            self.device.show(&canvas, canvas.bounds(), Refresh::Clean)?;
+            (self.seen, self.is_lost) = (canvas, false);
         }
         Ok(())
     }
@@ -676,7 +775,12 @@ impl<D: Device> App<D> {
         }
         self.pages += 1;
         // A book is opened and closed on clean paper.
-        if self.pages >= PAGES_BEFORE_CLEAN || was_read != (self.listed == Listed::Reading) {
+        let most = if self.session.state.novel().is_some() {
+            TEXTS_BEFORE_CLEAN
+        } else {
+            PAGES_BEFORE_CLEAN
+        };
+        if self.pages >= most || was_read != (self.listed == Listed::Reading) {
             self.pages = 0;
             return Refresh::Clean;
         }
@@ -698,6 +802,24 @@ fn open_over(state: &mut State, control: Control) {
             novel.choose(0, column);
         }
     });
+}
+
+/// Closes the page that is over the others, which is not that of a question.
+fn close(state: &mut State) {
+    if state.page() == Page::Reading {
+        // A book is only left by its controls, or from its end.
+        state.with_novel(|novel| {
+            if novel.over().is_none() {
+                novel.toggle_controls();
+            }
+        });
+        state.with_pictures(|reading| {
+            if reading.control().is_none() && !reading.has_ended() {
+                reading.toggle_controls();
+            }
+        });
+    }
+    state.choose_back();
 }
 
 /// Goes to this share of the book, from the left of the slider.

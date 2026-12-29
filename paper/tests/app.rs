@@ -43,6 +43,7 @@ impl Device for Screen {
             battery: Some(80),
             is_charging: false,
             network: Network::Away,
+            network_name: None,
         }
     }
 
@@ -62,6 +63,10 @@ impl Device for Screen {
     fn set_light(&mut self, _: Light) {}
 
     fn set_airplane(&mut self, _: bool) {}
+
+    fn set_wifi(&mut self, _: bool) {}
+
+    fn sleep(&mut self) {}
 
     fn has_answered(&mut self) {
         self.has_answered.store(true, Ordering::Relaxed);
@@ -104,6 +109,14 @@ impl Run {
 
     fn tap(&self, (x, y): (i32, i32)) -> anyhow::Result<()> {
         for phase in [Phase::Down, Phase::Up] {
+            let touch = Event::Touch(Touch { phase, x, y });
+            self.happen.send(Happening::Device(touch))?;
+        }
+        Ok(())
+    }
+
+    fn swipe(&self, (x, y): (i32, i32), to: i32) -> anyhow::Result<()> {
+        for (phase, y) in [(Phase::Down, y), (Phase::Move, to), (Phase::Up, to)] {
             let touch = Event::Touch(Touch { phase, x, y });
             self.happen.send(Happening::Device(touch))?;
         }
@@ -157,7 +170,7 @@ fn a_comic_is_read_and_opens_again_where_it_was_left() -> anyhow::Result<()> {
     assert!(!run.has_answered.load(Ordering::Relaxed));
     run.tap(first_card)?;
     // The black button that reads, once the series is there.
-    let read = (415, 536);
+    let read = (415, 640);
     run.wait_for(read, 0)?;
     run.tap(read)?;
     assert_eq!(run.wait_for(MIDDLE, 51)?, Refresh::Clean);
@@ -170,8 +183,19 @@ fn a_comic_is_read_and_opens_again_where_it_was_left() -> anyhow::Result<()> {
     run.tap(left)?;
     run.wait_for(MIDDLE, 102)?;
 
-    // Asleep, the screen is not its own, and no finger is for it.
-    run.happen.send(Happening::Device(Event::Asleep))?;
+    // Asleep, it shows the cover of the book, and no finger is for it.
+    let is_lent = false;
+    run.happen
+        .send(Happening::Device(Event::Asleep { is_lent }))?;
+    assert_eq!(run.wait_for(MIDDLE, 51)?, Refresh::Clean);
+    run.tap(right)?;
+    run.happen.send(Happening::Device(Event::Awake))?;
+    assert_eq!(run.wait_for(MIDDLE, 102)?, Refresh::Clean);
+
+    // The screen may not be its own either.
+    let is_lent = true;
+    run.happen
+        .send(Happening::Device(Event::Asleep { is_lent }))?;
     run.happen.send(Happening::Device(Event::Status))?;
     run.tap(right)?;
     let shown = run.screens.recv_timeout(Duration::from_millis(500));
@@ -201,5 +225,40 @@ fn a_book_that_a_computer_brings_is_there_at_once() -> anyhow::Result<()> {
     run.happen.send(Happening::Device(Event::Copying))?;
     run.happen.send(Happening::Device(Event::Books))?;
     run.wait_for((180, 500), 51)?;
+    run.quit()
+}
+
+#[test]
+fn the_panel_opens_over_a_page_and_leads_to_the_settings() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    fs::create_dir_all(&books)?;
+    comic(&books.join("Harbour T01.cbz"), &[51, 102])?;
+    let run = Run::start(&kept, &books);
+    let first_card = (180, 500);
+    run.wait_for(first_card, 51)?;
+    run.tap(first_card)?;
+    let read = (415, 640);
+    run.wait_for(read, 0)?;
+    run.tap(read)?;
+    run.wait_for(MIDDLE, 51)?;
+
+    // In the black of the first tile, on the side that turns the page.
+    let wifi = (70, 622);
+    run.swipe((70, 40), 700)?;
+    run.wait_for(wifi, 0)?;
+    run.swipe((70, 820), 300)?;
+    run.wait_for(wifi, 51)?;
+
+    run.swipe((70, 40), 700)?;
+    run.wait_for(wifi, 0)?;
+    let settings = (900, 780);
+    run.tap(settings)?;
+    // Neither the panel nor the page.
+    run.wait_for(MIDDLE, 255)?;
+    let back = (100, 170);
+    run.tap(back)?;
+    // The cover of the book that was read, on the home screen.
+    run.wait_for((220, 500), 51)?;
     run.quit()
 }

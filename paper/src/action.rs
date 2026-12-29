@@ -7,11 +7,17 @@ use bathynomos_reader_core::novel::text::{Setting, Step, Text, Theme, Typeface};
 pub enum Action {
     /// The place only covers what is under it.
     Nothing,
-    /// Opens the card of the light, or closes it.
-    Status,
-    Brightness,
-    Warmth,
+    /// Opens the panel at the top of the screen, or closes it.
+    Panel,
+    /// Sets the light to where the finger is on its blocks.
+    Light(Gauge),
+    /// One step more, or one less.
+    Lighter(Gauge),
+    Dimmer(Gauge),
+    Wifi,
     Airplane,
+    Sleep,
+    Settings,
     /// Closes the notice.
     Notice,
     /// What is at this row and this column of the page, as the state counts them.
@@ -44,6 +50,13 @@ pub enum Action {
     /// The parts of a list that does not fit on the screen.
     ListNext,
     ListPrevious,
+}
+
+/// What the reader changes of the light.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gauge {
+    Brightness,
+    Warmth,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

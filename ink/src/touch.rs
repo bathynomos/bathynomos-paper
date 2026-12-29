@@ -30,8 +30,8 @@ pub enum Way {
 pub enum Gesture {
     /// Where it was put, in pixels.
     Tap(i32, i32),
-    /// It went this way over the screen.
-    Swipe(Way),
+    /// It went this way over the screen, from where it was put.
+    Swipe(Way, (i32, i32)),
 }
 
 /// Follows a finger until it leaves the screen.
@@ -76,7 +76,7 @@ impl Finger {
         } else {
             return None;
         };
-        Some(Gesture::Swipe(way))
+        Some(Gesture::Swipe(way, (x, y)))
     }
 }
 
@@ -131,11 +131,12 @@ mod tests {
 
     #[test]
     fn a_finger_that_goes_over_the_screen_goes_one_way() {
-        let left = Gesture::Swipe(Way::Left);
-        assert_eq!(play(&[(300, 100), (200, 110), (120, 120)]), [left]);
-        assert_eq!(play(&[(300, 100), (380, 90)]), [Gesture::Swipe(Way::Right)]);
-        assert_eq!(play(&[(300, 100), (310, 20)]), [Gesture::Swipe(Way::Up)]);
-        assert_eq!(play(&[(300, 100), (290, 200)]), [Gesture::Swipe(Way::Down)]);
+        let swipe = |way| [Gesture::Swipe(way, (300, 100))];
+        let left = play(&[(300, 100), (200, 110), (120, 120)]);
+        assert_eq!(left, swipe(Way::Left));
+        assert_eq!(play(&[(300, 100), (380, 90)]), swipe(Way::Right));
+        assert_eq!(play(&[(300, 100), (310, 20)]), swipe(Way::Up));
+        assert_eq!(play(&[(300, 100), (290, 200)]), swipe(Way::Down));
         assert_eq!(play(&[(300, 100), (360, 160)]), []);
         // It came back: the reader changed their mind.
         assert_eq!(play(&[(300, 100), (200, 100), (300, 100)]), []);

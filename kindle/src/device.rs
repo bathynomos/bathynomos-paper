@@ -85,6 +85,14 @@ impl Device for Kindle {
         self.system.set_airplane(is_on);
     }
 
+    fn set_wifi(&mut self, is_on: bool) {
+        self.system.set_wifi(is_on);
+    }
+
+    fn sleep(&mut self) {
+        self.system.sleep();
+    }
+
     fn has_answered(&mut self) {
         if let Some(starts) = self.starts.take()
             && let Err(error) = empty(&starts)
