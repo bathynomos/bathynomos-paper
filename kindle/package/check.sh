@@ -17,10 +17,16 @@ mkdir "$work/commands"
 for command in killall lipc-get-prop lipc-set-prop restart sleep start stop; do
   printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\n' "$command" "$work" > "$work/commands/$command"
 done
-# The reader turned the Wi-Fi off.
-# shellcheck disable=SC2016 # It is for that command.
-printf '#!/bin/sh\necho "lipc-hash-prop $*" >> "%s/calls"\necho "	wifi = (1)"\n' "$work" \
-  > "$work/commands/lipc-hash-prop"
+# It tells whether the Wi-Fi is kept off, and takes what it is to be.
+cat > "$work/commands/lipc-hash-prop" << END
+#!/bin/sh
+if [ "\$1" = -n ]; then
+  cat "$work/kept-off"
+else
+  echo "\$* \$(cat)" >> "$work/calls"
+fi
+END
+echo 'wifi = (0)' > "$work/kept-off"
 # All its jobs run, but the one that turns it off.
 # shellcheck disable=SC2016 # They are for that command.
 printf '#!/bin/sh\n[ "$2" = shutdown ] || echo "$2 start/running"\n' > "$work/commands/initctl"
@@ -43,16 +49,18 @@ launch() {
     [ "$(calls "killall -STOP $frozen")" -eq "$(calls "killall -CONT .*$frozen.*")" ]
   done
   [ "$(calls "read --kept $extension/kept $work/us/books")" -eq 1 ]
-  [ "$(calls 'lipc-set-prop com.lab126.cmd wirelessEnable 0')" -eq 1 ]
-  [ "$(calls 'lipc-hash-prop com.lab126.cmd disableInterfaces')" -eq 1 ]
   [ "$(tail --lines 1 "$work/calls")" = "lipc-set-prop com.lab126.appmgrd startdefault 0" ]
 }
 
 # The reader leaves. The Wi-Fi is told once and for all to ask nothing of Amazon.
 launch 'exit 0' 0
 [ "$(calls 'restart wifid')" -eq 1 ] && [ -e "$work/us/WIFI_NO_NET_PROBE" ]
-# The system ends it.
+[ "$(calls 'lipc-set-prop com.lab126.cmd .*')" -eq 0 ]
+# The system ends it, once the reader turned the Wi-Fi off.
+echo 'wifi = (1)' > "$work/kept-off"
 launch 'kill -9 $$' 1
+[ "$(calls 'lipc-set-prop com.lab126.cmd wirelessEnable 0')" -eq 1 ]
+[ "$(calls 'com.lab126.cmd disableInterfaces { wifi = (0) }')" -eq 1 ]
 [ "$(calls 'restart wifid')" -eq 0 ]
 # It is chosen again while it starts or runs.
 launch "\"$extension/start.sh\"" 0
