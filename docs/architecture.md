@@ -1,0 +1,20 @@
+# How Paper is made
+
+| Directory | What it holds | What it knows |
+|---|---|---|
+| `ink/` | Drawing for electronic ink, and what a finger means | Pixels |
+| `paper/` | The screens, the words, and what each touch does | `device::Device`, a device whatever its maker |
+| `kindle/` | A Kindle: its screen, finger, light, battery, Wi-Fi and sleep; the program, and its package | The system of a Kindle |
+| `xtask/` | Developer tasks | |
+
+The books, the servers, the downloads and the place in each book are the work of `bathynomos-reader-core`, which the applications for phones and for BathynomOS have too. A server so finds the same place on all of them.
+
+`kindle` opens the device, gives it to `paper::app::App`, and tells it what happens (a touch, the charger, sleep) through a channel. The application draws a whole picture of the screen at each change, and only shows the area that differs from the last.
+
+## To add a maker
+
+1. Write a crate that implements `Device`, and has the `main` that opens it.
+2. Give it a package of its own, which lends the screen and gives it back.
+3. Add both to `CI`.
+
+If something that `paper` has to know differs on that device, it becomes a value that `Device` tells, never a test on a name.

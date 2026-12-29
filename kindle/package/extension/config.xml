@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<extension>
+  <information>
+    <name>BathynomOS Paper</name>
+    <version>1</version>
+    <author>The BathynomOS contributors</author>
+    <id>bathynomos-paper</id>
+  </information>
+  <menus>
+    <menu type="json">menu.json</menu>
+  </menus>
+</extension>

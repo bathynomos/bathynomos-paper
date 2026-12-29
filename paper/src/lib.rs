@@ -1,0 +1,13 @@
+//! What a reader sees and touches on an e-reader. What only one maker's devices know is
+//! behind `device::Device`, in a crate of its own.
+
+pub mod action;
+pub mod app;
+pub mod device;
+pub mod icons;
+pub mod paint;
+pub mod picture;
+pub mod pictures;
+pub mod screen;
+pub mod status;
+pub mod words;
