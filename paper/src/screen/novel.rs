@@ -12,7 +12,7 @@ use super::parts::{
     turns,
 };
 use crate::action::{Action, Side, TextAction};
-use crate::paint::{BUTTON, FADED, Painter, Pill, SIDE, Size};
+use crate::paint::{BAR, BUTTON, FADED, Painter, Pill, SIDE, Size};
 use crate::pictures::{Fit, Seen, Wanted};
 use crate::words::Words;
 
@@ -30,6 +30,8 @@ const TITLE: i32 = 40;
 const ENTRY: i32 = 116;
 /// That of a line of the settings of the text.
 const SETTING: i32 = 112;
+/// More chapters than this along the line would only be a stain.
+const MOST_MARKS: usize = 100;
 /// Under the buttons at the top.
 const HEAD: i32 = 158;
 
@@ -40,7 +42,10 @@ fn entries_seen(paint: &Painter<'_, Action>) -> usize {
 }
 
 /// The number of the page, or how much of the book is read until it is counted.
-fn place(novel: &Novel, words: &Words) -> String {
+pub fn place(novel: &Novel, words: &Words) -> String {
+    if let Some((page, last)) = novel.printed() {
+        return words.among(&page, &last);
+    }
     match novel.numbers() {
         Some((page, _, count)) => words.place(page, count),
         None => {
@@ -48,6 +53,12 @@ fn place(novel: &Novel, words: &Words) -> String {
             words.percent((share * 100.0) as u8)
         }
     }
+}
+
+/// The title of the chapter that is read, or that of the book outside of them.
+pub fn heading(novel: &Novel, words: &Words) -> String {
+    let chapter = novel.chapter().and_then(|at| novel.contents().get(at));
+    chapter.map_or_else(|| title_of(&novel.book, words), |it| it.title.clone())
 }
 
 /// Who wrote the book and its title, or the title alone where both do not fit.
@@ -67,6 +78,83 @@ fn running_title(
     } else {
         whole
     }
+}
+
+/// A thin line under the page, as long as what is read, and a mark where the chapter
+/// ends.
+fn line_of_book(paint: &mut Painter<'_, Action>, novel: &Novel) {
+    let Some((_, last, count)) = novel.numbers() else {
+        return;
+    };
+    let screen = paint.canvas.bounds();
+    let side = paint.px(SIDE);
+    let (top, thick) = (screen.bottom() - paint.px(14), paint.px(4).max(1));
+    let width = screen.width - 2 * side;
+    let length = |page: usize| width * page as i32 / count as i32;
+    let line = Rect::new(side, top, length(last), thick);
+    paint.canvas.fill(line, FADED);
+    if let Some(left) = novel.pages_left() {
+        let reach = paint.px(5);
+        let end = side + length(last + left);
+        let mark = Rect::new(end - thick / 2, top - reach, thick, thick + 2 * reach);
+        paint.canvas.fill(mark, FADED);
+    }
+}
+
+/// Where the chapters start along a line, from 0 to 1, and whether each has others
+/// under it, as a part of the book.
+fn chapters(novel: &Novel) -> Vec<(f64, bool)> {
+    let Some((_, _, count)) = novel.numbers() else {
+        return Vec::new();
+    };
+    let contents = novel.contents();
+    let is_part = |at: usize| {
+        let next = contents.get(at + 1);
+        next.is_some_and(|next| next.depth > contents[at].depth)
+    };
+    let starts = (0..contents.len()).filter_map(|at| Some((novel.page_of_entry(at)?, is_part(at))));
+    let share = |page: usize| (page - 1) as f64 / count.saturating_sub(1).max(1) as f64;
+    let marks = marks(starts.collect());
+    let marks = marks
+        .into_iter()
+        .map(|(page, is_part)| (share(page), is_part));
+    marks.collect()
+}
+
+/// One for each page where a chapter starts, or a part, and no more than can be told
+/// from each other.
+fn marks(mut starts: Vec<(usize, bool)>) -> Vec<(usize, bool)> {
+    starts.sort_unstable();
+    starts.dedup_by(|(page, is_part), last| {
+        let is_same = *page == last.0;
+        last.1 |= is_same && *is_part;
+        is_same
+    });
+    if starts.len() > MOST_MARKS && starts.iter().any(|(_, is_part)| *is_part) {
+        starts.retain(|(_, is_part)| *is_part);
+    }
+    let step = starts.len().div_ceil(MOST_MARKS).max(1);
+    starts.into_iter().step_by(step).collect()
+}
+
+/// The slider of the pages, with the chapters.
+fn line_of_chapters(paint: &mut Painter<'_, Action>, novel: &Novel, row: Rect, share: f64) {
+    let at = |share: f64| row.x + (f64::from(row.width) * share).round() as i32;
+    let bar = Rect::new(row.x, row.y, row.width, paint.px(BAR));
+    let (middle, thin) = (bar.y + bar.height / 2, paint.px(3).max(1));
+    let line = Rect::new(bar.x, middle - thin / 2, bar.width, thin);
+    paint.canvas.fill(line, BLACK);
+    let here = at(share);
+    paint
+        .canvas
+        .fill(Rect::new(bar.x, bar.y, here - bar.x, bar.height), BLACK);
+    let ends = [(0.0, true), (1.0, true)];
+    for (share, is_long) in chapters(novel).into_iter().chain(ends) {
+        let half = paint.px(if is_long { 30 } else { 16 });
+        let mark = Rect::new(at(share) - thin / 2, middle - half, thin, 2 * half);
+        paint.canvas.fill(mark, BLACK);
+    }
+    paint.knob(bar, here, Action::Seek);
 }
 
 /// False while the page is awaited.
@@ -98,6 +186,9 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) -> bool {
         let mut row = Rect::new(side, top, screen.width - 2 * side, line);
         let title = running_title(paint, novel, words, row.width);
         paint.line(&title, Size::Caption, FADED, row, Align::Middle);
+        if scene.options.line {
+            line_of_book(paint, novel);
+        }
         if novel.text().is_counted {
             row.y = screen.bottom() - paint.px(34) - line;
             let place = place(novel, words);
@@ -151,35 +242,61 @@ fn pages(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, novel: &Novel) 
     is_whole
 }
 
+/// The chapters before and after that which is read, on other pages than its first.
+fn beside(novel: &Novel) -> [Option<usize>; 2] {
+    let entries = 0..novel.contents().len();
+    let starts: Vec<_> = entries.map(|at| novel.page_of_entry(at)).collect();
+    around(&starts, novel.chapter())
+}
+
+fn around(starts: &[Option<usize>], here: Option<usize>) -> [Option<usize>; 2] {
+    let is_there = |at: &usize| starts.get(*at).is_some_and(Option::is_some);
+    let Some(here) = here else {
+        return [None, Some(0).filter(is_there)];
+    };
+    [
+        (0..here).rev().find(|at| starts[*at] < starts[here]),
+        Some(here + 1).filter(is_there),
+    ]
+}
+
 fn controls(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, novel: &Novel) {
     let words = scene.words;
     let screen = paint.canvas.bounds();
     let side = paint.px(SIDE);
     reading_head(paint, scene);
-    let buttons: Vec<_> = novel
+    // Both stay where they are, in the first and the last chapter too.
+    let has_chapters = scene.options.chapters && !novel.contents().is_empty();
+    let names = [words.previous_chapter, words.next_chapter];
+    let chapters = names.into_iter().zip(beside(novel)).map(|(text, entry)| {
+        let pill = Pill {
+            is_off: entry.is_none(),
+            ..label(text, false)
+        };
+        (pill, entry.map_or(Action::Nothing, Action::Chapter))
+    });
+    let chapters = chapters.filter(|_| has_chapters);
+    let buttons = novel
         .buttons()
         .into_iter()
         .enumerate()
         .filter_map(|(column, control)| {
             let (text, action) = match control {
-                Control::Previous => (words.previous, Action::Choose(0, column)),
-                Control::Next => (words.next, Action::Choose(0, column)),
+                Control::Previous => (words.previous_volume, Action::Choose(0, column)),
+                Control::Next => (words.next_volume, Action::Choose(0, column)),
                 Control::Contents => (words.contents, Action::Contents),
                 Control::Text => (words.text, Action::Text),
                 Control::Position => return None,
             };
             Some((label(text, false), action))
-        })
-        .collect();
+        });
+    let buttons: Vec<_> = chapters.chain(buttons).collect();
     let line = paint.look(Size::Body, BLACK).line;
     let height = 3 * line + paint.px(36 + 40 + 44 + 30 + 48) + height_of_pills(paint, &buttons);
     let rect = Rect::new(0, screen.height - height, screen.width, height);
     sheet(paint, rect);
     let mut row = Rect::new(side, rect.y + paint.px(36), screen.width - 2 * side, line);
-    let chapter = novel
-        .chapter()
-        .and_then(|index| novel.contents().get(index));
-    let title = chapter.map_or_else(|| title_of(&novel.book, words), |it| it.title.clone());
+    let title = heading(novel, words);
     paint.line(&title, Size::Body, BLACK, row, Align::Middle);
     row.y += line;
     if let Some(left) = novel.pages_left() {
@@ -190,7 +307,11 @@ fn controls(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, novel: &Novel) {
     match novel.spreads() {
         Some((spread, count)) => {
             let share = spread as f64 / count.saturating_sub(1).max(1) as f64;
-            paint.slider((side, row.y), row.width, (share, Side::Left), Action::Seek);
+            if scene.options.chapters {
+                line_of_chapters(paint, novel, row, share);
+            } else {
+                paint.slider((side, row.y), row.width, (share, Side::Left), Action::Seek);
+            }
         }
         None => {
             let share = read(&novel.book).unwrap_or_default();
@@ -211,6 +332,7 @@ fn head(paint: &mut Painter<'_, Action>, is_text: bool, words: &Words) {
         icon: Some("caret-left"),
         label: Some(words.back),
         is_on: false,
+        is_off: false,
     };
     paint.pill((side, top), back, Action::Back);
     let mut right = screen.width - side;
@@ -250,6 +372,7 @@ fn contents(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, novel: &Nove
             (BLACK, FADED)
         };
         let number = novel.page_of_entry(index).map(|page| words.number(page));
+        let number = novel.printed_page_of_entry(index).or(number);
         let number = number.unwrap_or_default();
         let width = paint.width(&number, Size::Body);
         let right = screen.width - side - width;
@@ -350,4 +473,31 @@ fn letters(paint: &mut Painter<'_, Action>, row: Rect, text: &Text, words: &Word
         row.y + (row.height - paint.px(10)) / 2,
     );
     paint.bar(place, bar, text.size());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_where_chapters_start_has_one_mark() {
+        let starts = vec![(1, true), (1, false), (4, false), (9, true), (9, false)];
+        assert_eq!(marks(starts), [(1, true), (4, false), (9, true)]);
+        let flat = |count| marks((1..=count).map(|page| (page, false)).collect());
+        assert_eq!(flat(MOST_MARKS).len(), MOST_MARKS);
+        assert_eq!(flat(3 * MOST_MARKS + 1).len(), 76);
+        let parts = (1..=300).map(|page| (page, page % 100 == 1)).collect();
+        assert_eq!(marks(parts), [(1, true), (101, true), (201, true)]);
+        assert_eq!(marks(Vec::new()), []);
+    }
+
+    #[test]
+    fn the_chapter_before_is_on_another_page() {
+        let starts = [Some(2), Some(5), Some(5), Some(9)];
+        assert_eq!(around(&starts, None), [None, Some(0)]);
+        assert_eq!(around(&starts, Some(0)), [None, Some(1)]);
+        assert_eq!(around(&starts, Some(2)), [Some(0), Some(3)]);
+        assert_eq!(around(&starts, Some(3)), [Some(2), None]);
+        assert_eq!(around(&[], None), [None, None]);
+    }
 }

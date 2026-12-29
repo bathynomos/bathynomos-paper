@@ -201,6 +201,7 @@ fn read_last(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, book: &Book
             words.read
         }),
         is_on: true,
+        is_off: false,
     };
     paint.pill((left, place.bottom() - paint.px(BUTTON)), pill, action);
 }

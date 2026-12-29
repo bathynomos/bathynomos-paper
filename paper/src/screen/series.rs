@@ -118,6 +118,7 @@ fn about(
             icon: Some("book-open"),
             label: Some(label),
             is_on: true,
+            is_off: false,
         };
         let room = width - paint.px(BUTTON + 16);
         let fits = paint.pill_width(pill(&text)) <= room;
@@ -139,6 +140,7 @@ fn about(
                 Copies::Whole => words.remove_downloads,
             }),
             is_on: false,
+            is_off: false,
         };
         button(paint, pill, 1);
     }

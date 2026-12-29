@@ -71,6 +71,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
         icon: Some("x"),
         label: Some(words.cancel),
         is_on: false,
+        is_off: false,
     };
     paint.pill(
         (side, paint.px(status::BUTTONS)),

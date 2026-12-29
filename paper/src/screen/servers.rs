@@ -4,7 +4,7 @@ use bathynomos_kit::servers::Account as _;
 use bathynomos_reader_core::state::Notice;
 
 use super::Scene;
-use super::parts::{entry, foot, head, label, pages, tabs};
+use super::parts::{Answer, entry, foot, head, label, pages, tabs};
 use crate::action::Action;
 use crate::paint::{Painter, SIDE};
 
@@ -29,7 +29,12 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
         };
         let detail = format!("{standing}\n{person}");
         let choose = Action::Choose(at, 0);
-        top = entry(paint, top, (name, &detail), (words.open, choose));
+        top = entry(
+            paint,
+            top,
+            (name, &detail),
+            (Answer::Button(words.open), choose),
+        );
     }
     let link = label(words.link_a_server, false);
     let place = (paint.px(SIDE), top + paint.px(48));

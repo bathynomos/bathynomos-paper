@@ -21,9 +21,10 @@ pub const LINE: Shade = 187;
 pub const SIDE: i32 = 56;
 /// The height of a button.
 pub const BUTTON: i32 = 92;
+pub const SWITCH: (i32, i32) = (112, 60);
 pub const EDGE: i32 = 3;
 const ICON: i32 = 52;
-const BAR: i32 = 10;
+pub const BAR: i32 = 10;
 const KNOB: i32 = 52;
 const BLOCK: i32 = 56;
 /// As many as the steps of a light have, on most e-readers.
@@ -53,6 +54,8 @@ pub struct Pill<'a> {
     pub label: Option<&'a str>,
     /// White on black: the first thing to do, or what is chosen.
     pub is_on: bool,
+    /// Faded: it has nothing to do for now.
+    pub is_off: bool,
 }
 
 impl<'a, A> Painter<'a, A> {
@@ -177,7 +180,11 @@ impl<'a, A> Painter<'a, A> {
     pub fn pill(&mut self, (x, y): (i32, i32), pill: Pill<'_>, action: A) -> Rect {
         let rect = Rect::new(x, y, self.pill_width(pill), self.px(BUTTON));
         self.frame(rect, pill.is_on);
-        let shade = if pill.is_on { WHITE } else { BLACK };
+        let shade = match pill {
+            Pill { is_on: true, .. } => WHITE,
+            Pill { is_off: true, .. } => FADED,
+            _ => BLACK,
+        };
         let side = self.px(ICON);
         match (pill.icon, pill.label) {
             (Some(icon), None) => self.icon(icon, side, shade, rect),
@@ -226,15 +233,20 @@ impl<'a, A> Painter<'a, A> {
         action: A,
     ) {
         let (bar, end) = self.bar_from((x, y), width, share, from);
+        self.knob(bar, end, action);
+    }
+
+    /// What a finger moves along this bar.
+    pub fn knob(&mut self, bar: Rect, end: i32, action: A) {
         let knob = self.px(KNOB);
-        let round = Rect::new(end - knob / 2, y + (bar.height - knob) / 2, knob, knob);
+        let round = Rect::new(end - knob / 2, bar.y + (bar.height - knob) / 2, knob, knob);
         self.canvas.round(round, knob / 2, BLACK);
         // The knob goes past the ends by its half.
         let reach = self.px(BUTTON);
         let place = Rect::new(
-            x - knob / 2,
-            y + (bar.height - reach) / 2,
-            width + knob,
+            bar.x - knob / 2,
+            bar.y + (bar.height - reach) / 2,
+            bar.width + knob,
             reach,
         );
         self.answer(place, action);
@@ -260,7 +272,7 @@ impl<'a, A> Painter<'a, A> {
     }
 
     pub fn toggle(&mut self, (x, y): (i32, i32), is_on: bool) -> Rect {
-        let rect = Rect::new(x, y, self.px(112), self.px(60));
+        let rect = Rect::new(x, y, self.px(SWITCH.0), self.px(SWITCH.1));
         let inside = if is_on { BLACK } else { WHITE };
         let edge = self.px(EDGE).max(1);
         self.canvas.framed(rect, rect.height / 2, edge, inside);
