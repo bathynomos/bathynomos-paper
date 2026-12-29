@@ -14,7 +14,7 @@ qemu-arm-static "$extension/bathynomos-paper-kindle" --version
 python3 -m json.tool "$extension/menu.json" > "$work/menu.json"
 
 mkdir "$work/commands"
-for command in killall lipc-set-prop restart sleep start stop; do
+for command in killall lipc-get-prop lipc-set-prop restart sleep start stop; do
   printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\n' "$command" "$work" > "$work/commands/$command"
 done
 # All its jobs run, but the one that turns it off.

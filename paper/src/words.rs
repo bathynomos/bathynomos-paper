@@ -147,8 +147,9 @@ words! {
     patience: "Sleep", "Veille";
     date_and_time: "Date and time", "Date et heure";
     network_time: "Set automatically", "Régler automatiquement";
-    network_time_detail: "By the Wi-Fi, when it is there.", "Par le Wi-Fi, quand il est là.";
+    network_time_detail: "Over Wi-Fi, once connected.", "Par le Wi-Fi, une fois connecté.";
     time_zone: "Time zone", "Fuseau horaire";
+    zone_of_device: "That of the device", "Celui de l’appareil";
     time: "Time", "Heure";
     day_and_month: "Day and month", "Jour et mois";
     year: "Year", "Année";

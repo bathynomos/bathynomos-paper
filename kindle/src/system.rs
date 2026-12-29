@@ -53,6 +53,8 @@ const POWER_EVENTS: &str = "goingToScreenSaver,outOfScreenSaver,charging,notChar
 const NETWORK_EVENTS: &str = "cmStateChange,cmConnected,cmConnectionFailed,scanComplete";
 /// How long a network has to let the device in: some never answer.
 const JOINING: Duration = Duration::from_secs(40);
+/// An event of the Wi-Fi may be about the network that it leaves.
+const SETTLING: Duration = Duration::from_secs(5);
 
 /// The system takes away what it showed while it slept, and does not tell when it
 /// has.
@@ -78,8 +80,12 @@ enum Order {
     Search,
     Join(String, Option<Password>),
     Forget(String),
-    /// The Wi-Fi joined a network or was refused by one.
-    Settled,
+    /// The Wi-Fi joined a network or was refused by one, which it does not tell.
+    Settled {
+        has_failed: bool,
+    },
+    /// Whether the network that the reader wants is joined is to be known.
+    Judge,
     Sleep,
     Asleep,
     Awake,
@@ -209,7 +215,8 @@ fn needed(orders: &[Order]) -> VecDeque<Order> {
         | Order::Search
         | Order::Join(..)
         | Order::Forget(_)
-        | Order::Settled
+        | Order::Settled { .. }
+        | Order::Judge
         | Order::Sleep
         | Order::Asleep
         | Order::Stop => true,
@@ -220,10 +227,48 @@ fn needed(orders: &[Order]) -> VecDeque<Order> {
 /// The network that the reader wants, until it is joined.
 struct Attempt {
     name: String,
-    /// Its profile is of no use if it is refused.
-    is_new: bool,
-    /// None once it was refused.
-    end: Option<Instant>,
+    /// Its profile is what the reader just gave, and of no use if it is refused.
+    is_given: bool,
+    end: Instant,
+    /// The Wi-Fi settled somewhere: soon, it tells where.
+    settled: Option<Instant>,
+    has_failed: bool,
+    is_refused: bool,
+}
+
+impl Attempt {
+    fn new(name: String, is_given: bool, now: Instant) -> Self {
+        Self {
+            name,
+            is_given,
+            end: now + JOINING,
+            settled: None,
+            has_failed: false,
+            is_refused: false,
+        }
+    }
+
+    /// When it is to be judged.
+    fn due(&self) -> Option<Instant> {
+        let due = self.settled.map_or(self.end, |it| it.min(self.end));
+        (!self.is_refused).then_some(due)
+    }
+
+    fn settle(&mut self, has_failed: bool, now: Instant) {
+        self.settled = Some(now + SETTLING);
+        self.has_failed |= has_failed;
+    }
+
+    /// Whether it is refused from now on, while the Wi-Fi is on another network or on
+    /// none. It may only have left the last one.
+    fn judge(&mut self, is_elsewhere: bool, now: Instant) -> bool {
+        if self.due().is_none_or(|due| now < due) {
+            return false;
+        }
+        self.settled = None;
+        self.is_refused = is_elsewhere || self.has_failed || now >= self.end;
+        self.is_refused
+    }
 }
 
 struct Worker {
@@ -233,6 +278,8 @@ struct Worker {
     cover: Cover,
     /// Whether the system has the screen and the finger.
     is_lent: bool,
+    /// The button that has it sleep would then wake it.
+    is_asleep: bool,
     /// What the light was last set to: the reader may already want another.
     light: Light,
     attempt: Option<Attempt>,
@@ -252,14 +299,14 @@ impl Worker {
 
     fn next(&mut self) -> Option<Order> {
         if self.waiting.is_empty() {
-            let end = self.attempt.as_ref().and_then(|it| it.end);
+            let end = self.attempt.as_ref().and_then(Attempt::due);
             let order = match end {
                 None => self.ordered.recv().ok()?,
                 Some(end) => {
                     let left = end.saturating_duration_since(Instant::now());
                     match self.ordered.recv_timeout(left) {
                         Ok(order) => order,
-                        Err(RecvTimeoutError::Timeout) => Order::Settled,
+                        Err(RecvTimeoutError::Timeout) => Order::Judge,
                         Err(RecvTimeoutError::Disconnected) => return None,
                     }
                 }
@@ -289,7 +336,9 @@ impl Worker {
 
     fn obey(&mut self, order: Order) {
         match order {
-            Order::Look => self.look(),
+            Order::Look => {
+                self.look();
+            }
             Order::StayAwake => STAY_AWAKE.set(1),
             Order::Light(light) => {
                 if light.brightness != self.light.brightness {
@@ -326,12 +375,17 @@ impl Worker {
                 SEARCH.set_text("");
                 self.look();
             }
-            Order::Settled => {
+            Order::Settled { has_failed } => {
+                if let Some(attempt) = &mut self.attempt {
+                    attempt.settle(has_failed, Instant::now());
+                }
                 self.look();
-                self.refuse();
             }
+            Order::Judge => self.judge(),
+            Order::Sleep if self.is_asleep => {}
             Order::Sleep => POWER_BUTTON.set(1),
             Order::Asleep => {
+                self.is_asleep = true;
                 self.is_lent |= Path::new(CODE).exists();
                 (self.tell)(Event::Asleep {
                     is_lent: self.is_lent,
@@ -341,6 +395,7 @@ impl Worker {
                 }
             }
             Order::Awake => {
+                self.is_asleep = false;
                 if self.is_lent && !self.take_back() {
                     return;
                 }
@@ -381,8 +436,9 @@ impl Worker {
 
     fn join(&mut self, name: String, password: Option<Password>) {
         let known = networks(&NETWORKS.tables());
-        let is_new = !known.iter().any(|it| it.name == name && it.is_known);
-        if is_new || password.is_some() {
+        let is_known = known.iter().any(|it| it.name == name && it.is_known);
+        let is_given = password.is_some() || !is_known;
+        if is_given {
             let text = |text: &str| Value::Text(text.to_owned());
             let profile = Table::default().with("essid", text(&name));
             let profile = match password {
@@ -395,39 +451,39 @@ impl Worker {
             LEARN.send(&profile.with("store_nw_user_pref", Value::Number(0)));
         }
         JOIN.set_text(&name);
-        self.attempt = Some(Attempt {
-            name,
-            is_new,
-            end: Some(Instant::now() + JOINING),
-        });
+        self.attempt = Some(Attempt::new(name, is_given, Instant::now()));
         self.look();
     }
 
-    /// The Wi-Fi settled, and not on the network that the reader wants.
-    fn refuse(&mut self) {
+    fn judge(&mut self) {
+        let network = self.look();
         if let Some(attempt) = &mut self.attempt
-            && attempt.end.take().is_some()
+            && attempt.judge(network == Network::Connected, Instant::now())
         {
-            if attempt.is_new {
+            if attempt.is_given {
                 FORGET.set_text(&attempt.name);
+                SEARCH.set_text("");
             }
             self.look();
         }
     }
 
-    fn look(&mut self) {
+    /// Tells what the network then is, once a network that was wanted is joined.
+    fn look(&mut self) -> Network {
         let (mut status, light) = (status(), light());
         self.attempt.take_if(|it| {
             let is_off = matches!(status.network, Network::Airplane | Network::Off);
             is_off || status.network_name.as_ref() == Some(&it.name)
         });
         status.wifi.joining = self.attempt.as_ref().map(|it| {
-            let joining = match it.end {
-                Some(_) => Joining::UnderWay,
-                None => Joining::Refused,
+            let joining = if it.is_refused {
+                Joining::Refused
+            } else {
+                Joining::UnderWay
             };
             (it.name.clone(), joining)
         });
+        let network = status.network;
         let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
         known.status = status;
         if known.light == self.light {
@@ -436,6 +492,7 @@ impl Worker {
         drop(known);
         self.light = light;
         (self.tell)(Event::Status);
+        network
     }
 }
 
@@ -455,6 +512,7 @@ impl System {
             grip,
             cover,
             is_lent: false,
+            is_asleep: false,
             light,
             attempt: None,
             known: Arc::clone(&known),
@@ -481,12 +539,16 @@ impl System {
         })?;
         let order = orders.clone();
         let network = lipc::watch("com.lab126.wifid", NETWORK_EVENTS, move |event| {
-            order
-                .send(match event {
-                    Some("cmConnected" | "cmConnectionFailed") => Order::Settled,
-                    _ => Order::Look,
-                })
-                .ok();
+            let what = match event {
+                Some("cmConnected") => Order::Settled { has_failed: false },
+                Some("cmConnectionFailed") => Order::Settled { has_failed: true },
+                Some(_) => Order::Look,
+                None => {
+                    warn!("the changes of the network are not told any more");
+                    return;
+                }
+            };
+            order.send(what).ok();
         })?;
         Ok(Self {
             orders,
@@ -610,6 +672,31 @@ mod tests {
         let found = networks(&tables);
         let found: Vec<_> = found.iter().map(|it| (&*it.name, it.strength)).collect();
         assert_eq!(found, [("Home", 1), ("Harbour", 3), ("Lantern", 3)]);
+    }
+
+    #[test]
+    fn a_network_is_refused_once_the_wifi_stays_elsewhere() {
+        let start = Instant::now();
+        let after = |seconds| start + Duration::from_secs(seconds);
+        let attempt = || Attempt::new("Harbour".to_owned(), true, start);
+
+        // Told of the last network, then nothing until the end.
+        let mut slow = attempt();
+        slow.settle(false, after(1));
+        assert!(!slow.judge(true, after(2)));
+        assert_eq!(slow.due(), Some(after(6)));
+        assert!(!slow.judge(false, after(6)));
+        assert_eq!(slow.due(), Some(after(40)));
+        assert!(slow.judge(false, after(40)));
+        assert_eq!(slow.due(), None);
+
+        let mut elsewhere = attempt();
+        elsewhere.settle(false, after(3));
+        assert!(elsewhere.judge(true, after(8)));
+
+        let mut wrong_password = attempt();
+        wrong_password.settle(true, after(3));
+        assert!(wrong_password.judge(false, after(8)));
     }
 
     #[test]

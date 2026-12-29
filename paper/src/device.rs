@@ -40,6 +40,20 @@ pub struct Status {
     pub wifi: Wifi,
 }
 
+impl Wifi {
+    /// Leaves each network where the reader saw it, and tells the others after them.
+    pub fn keep_order(&mut self, seen: Vec<Found>) {
+        let mut found = std::mem::take(&mut self.found);
+        self.found = seen;
+        for old in &mut self.found {
+            if let Some(at) = found.iter().position(|it| it.name == old.name) {
+                *old = found.remove(at);
+            }
+        }
+        self.found.append(&mut found);
+    }
+}
+
 /// A network that the device hears.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Found {

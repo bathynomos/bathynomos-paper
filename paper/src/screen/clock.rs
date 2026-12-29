@@ -38,8 +38,9 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     let switch = Action::Switch(Switch::NetworkTime);
     let answer = (Answer::Switch(options.is_on_network_time), switch);
     let top = entry(paint, top, told, answer);
-    let zone = scene.time.time_zone().iana_name().unwrap_or("UTC");
-    let told = (words.time_zone, zones::name(zone, words.language()));
+    let zone = scene.time.time_zone().iana_name();
+    let zone = zone.map_or(words.zone_of_device, |it| zones::name(it, words.language()));
+    let told = (words.time_zone, zone);
     let change = (Answer::Button(words.change), Action::Leaf(Leaf::Regions));
     let top = entry(paint, top, told, change);
     if !options.is_on_network_time {

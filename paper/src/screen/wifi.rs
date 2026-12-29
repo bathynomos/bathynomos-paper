@@ -22,7 +22,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     let mut top = entry(
         paint,
         top,
-        (words.wifi, &status::wifi(scene.now, words)),
+        (words.wifi, &status::joining(scene.now, words)),
         (Answer::Switch(is_on), Action::Wifi),
     );
     if is_on {
@@ -46,9 +46,14 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
             line(paint, scene, row, (at, found));
             top = row.bottom();
         }
-        if wifi.found.is_empty() && !wifi.is_searching {
+        if wifi.found.is_empty() {
             let row = Rect::new(side, top, paint.canvas.bounds().width - 2 * side, height);
-            paint.middle_line(words.no_network, Size::Body, FADED, row);
+            let told = if wifi.is_searching {
+                words.looking_for_networks
+            } else {
+                words.no_network
+            };
+            paint.middle_line(told, Size::Body, FADED, row);
         }
         let foot = foot(paint);
         pages(paint, foot, *scene.list, words);
@@ -105,14 +110,7 @@ fn buttons(paint: &mut Painter<'_, Action>, top: i32, is_searching: bool, words:
     let search = Pill {
         icon: Some("arrow-clockwise"),
         is_off: is_searching,
-        ..label(
-            if is_searching {
-                words.looking_for_networks
-            } else {
-                words.look_for_networks
-            },
-            false,
-        )
+        ..label(words.look_for_networks, false)
     };
     let action = if is_searching {
         Action::Nothing

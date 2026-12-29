@@ -54,19 +54,24 @@ const fn battery(status: &Status) -> &'static str {
     }
 }
 
-/// What the Wi-Fi does.
-pub fn wifi(now: &Now, words: &Words) -> String {
+/// The network that the Wi-Fi is on.
+pub fn connection(now: &Now, words: &Words) -> String {
     let name = &now.status.network_name;
     match now.status.network {
         Network::Airplane | Network::Off => words.is_off.to_owned(),
-        _ if let Some((name, joining)) = &now.status.wifi.joining => match joining {
-            Joining::UnderWay => words.connecting_to(name),
-            Joining::Refused => words.not_connected_to(name),
-        },
         Network::Away => words.not_connected.to_owned(),
         Network::Connected => name
             .as_ref()
             .map_or_else(|| words.connected.to_owned(), |it| words.connected_to(it)),
+    }
+}
+
+/// What becomes of the network that the reader wants, or the one that the Wi-Fi is on.
+pub fn joining(now: &Now, words: &Words) -> String {
+    match &now.status.wifi.joining {
+        Some((name, Joining::UnderWay)) => words.connecting_to(name),
+        Some((name, Joining::Refused)) => words.not_connected_to(name),
+        None => connection(now, words),
     }
 }
 
@@ -246,7 +251,7 @@ pub fn panel(paint: &mut Painter<'_, Action>, now: &Now, words: &Words) {
 
     let wifi = match (now.status.network, &now.status.network_name) {
         (Network::Connected, Some(name)) => name.clone(),
-        _ => wifi(now, words),
+        _ => connection(now, words),
     };
     let is_airplane = now.status.network == Network::Airplane;
     let tiles = [

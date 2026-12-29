@@ -92,8 +92,18 @@ impl Property {
         run("lipc-set-prop", &["-i", self.of, self.name, &value]);
     }
 
+    /// The text is not told by the log: it may be the name of a network.
     pub fn set_text(self, value: &str) {
-        run("lipc-set-prop", &["-s", self.of, self.name, value]);
+        let done = Command::new("lipc-set-prop")
+            .args(["-s", self.of, self.name, value])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        match done {
+            Ok(status) if status.success() => {}
+            Ok(status) => warn!(%status, name = self.name, "the system refused a change"),
+            Err(error) => warn!(%error, name = self.name, "the system cannot be told"),
+        }
     }
 }
 

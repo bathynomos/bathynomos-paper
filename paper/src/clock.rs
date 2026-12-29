@@ -5,7 +5,7 @@ use std::net::UdpSocket;
 use std::time::{Duration, Instant};
 
 use jiff::tz::TimeZone;
-use jiff::{Span, Timestamp, Zoned, civil};
+use jiff::{SignedDuration, Span, Timestamp, Zoned, civil};
 
 /// Open to all the products, which those of the distributions are not.
 const SERVER: (&str, u16) = ("time.cloudflare.com", 123);
@@ -67,12 +67,18 @@ pub fn turn(now: &Zoned, part: Part, is_up: bool) -> Option<Timestamp> {
         Part::Year => now_there.checked_add(Span::new().years(i64::from(step))),
     }
     .ok()?;
-    let turned = turned.to_zoned(now.time_zone().clone()).ok()?;
-    Some(turned.timestamp())
+    // An hour that a change of time skips is gone through.
+    let turned = now.time_zone().to_ambiguous_zoned(turned);
+    let turned = if is_up {
+        turned.later()
+    } else {
+        turned.earlier()
+    };
+    Some(turned.ok()?.timestamp())
 }
 
-/// What a server of the network tells.
-pub fn ask_network() -> io::Result<Timestamp> {
+/// How far the clock of a server of the network is ahead of that of the device.
+pub fn ask_network() -> io::Result<SignedDuration> {
     let socket = UdpSocket::bind(("0.0.0.0", 0))?;
     socket.set_read_timeout(Some(PATIENCE))?;
     socket.connect(SERVER)?;
@@ -86,8 +92,9 @@ pub fn ask_network() -> io::Result<Timestamp> {
     let mut answer = [0; MESSAGE];
     let length = socket.recv(&mut answer)?;
     let sent = read(&answer[..length], mark).ok_or(io::ErrorKind::InvalidData)?;
-    sent.checked_add(since.elapsed() / 2)
-        .map_err(io::Error::other)
+    let now = Timestamp::now();
+    let there = sent.checked_add(since.elapsed() / 2);
+    Ok(there.map_err(io::Error::other)?.duration_since(now))
 }
 
 /// When this answer to that mark was sent, by the clock of the server.
@@ -128,6 +135,9 @@ mod tests {
         ] {
             assert_eq!(turned(night, part, is_up).as_deref(), Some(expected));
         }
+        let spring = "2026-03-29T03:10[Europe/Paris]";
+        let before = turned(spring, Part::Hour, false);
+        assert_eq!(before.as_deref(), Some("2026-03-29 01:10:00"));
         let leap = turned("2028-02-29T12:00[Europe/Paris]", Part::Year, true);
         assert_eq!(leap.as_deref(), Some("2029-02-28 12:00:00"));
     }

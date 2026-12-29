@@ -41,6 +41,7 @@ use crate::screen::resume::{self, Drawn};
 use crate::screen::{self, LIBRARY, List, Scene, Strip, keyboard, sleep};
 use crate::status::{self, Now};
 use crate::typing::{Question, Typing};
+use crate::vigil::{self, Vigil};
 use crate::words::Words;
 
 /// How far a finger goes before it is no tap any more.
@@ -63,8 +64,6 @@ const COVER_TIME: Duration = Duration::from_secs(2);
 const MINUTE: Duration = Duration::from_secs(60);
 /// The time of the device is not changed for less.
 const NEAR: SignedDuration = SignedDuration::from_secs(2);
-/// After how many minutes the system of the device has it sleep.
-const PATIENCE_OF_DEVICE: u8 = 10;
 
 /// How many pages leave something of them in the ink before it is cleaned: a picture
 /// leaves more than a text.
@@ -85,8 +84,8 @@ const LIMITS: Limits = Limits {
 
 pub enum Happening {
     Device(Event),
-    /// What the network told, if it did.
-    Time(Option<Timestamp>),
+    /// How far the network says that the clock is behind, if it answered.
+    Time(Option<SignedDuration>),
     News(News),
     Came(Came),
 }
@@ -235,8 +234,7 @@ pub struct App<D> {
     rest: Rest,
     /// When the next one starts.
     minute: Instant,
-    /// When the reader was last there.
-    touched: Instant,
+    vigil: Vigil,
     time: Zoned,
     zone: TimeZone,
     /// Whether the network is to be asked for the time.
@@ -356,7 +354,7 @@ impl<D: Device> App<D> {
             is_lost: true,
             rest: Rest::Awake,
             minute: Instant::now(),
-            touched: Instant::now(),
+            vigil: Vigil::new(Instant::now()),
             time: Zoned::now(),
             zone,
             is_time_due: true,
@@ -448,6 +446,7 @@ impl<D: Device> App<D> {
             }
             Happening::Device(Event::Awake) => {
                 (self.rest, self.is_lost) = (Rest::Awake, true);
+                self.vigil = Vigil::new(Instant::now());
                 (self.awaited, self.is_told_to_wait) = (None, false);
                 self.look_at_status();
                 self.draw_in(Duration::ZERO);
@@ -620,41 +619,43 @@ impl<D: Device> App<D> {
         }
     }
 
-    fn learn_time(&mut self, time: Option<Timestamp>) {
-        match time {
+    fn learn_time(&mut self, behind: Option<SignedDuration>) {
+        match behind {
             None => self.is_time_due = true,
-            Some(time) if self.chosen.options.is_on_network_time => {
-                let is_right = Timestamp::now().duration_since(time).abs() < NEAR;
-                if !is_right {
-                    self.set_time(time);
+            Some(behind) if self.chosen.options.is_on_network_time && behind.abs() >= NEAR => {
+                match Timestamp::now().checked_add(behind) {
+                    Ok(time) => self.set_time(time),
+                    Err(error) => warn!(%error, "the network tells no time"),
                 }
             }
             Some(_) => {}
         }
     }
 
-    /// When the device is to sleep, where it is not when its system wants.
     fn bedtime(&self) -> Option<Instant> {
-        let patience = self.chosen.options.patience;
-        (self.rest == Rest::Awake && patience != PATIENCE_OF_DEVICE)
-            .then(|| self.touched + u32::from(patience) * MINUTE)
+        let is_awake = self.rest == Rest::Awake;
+        self.vigil
+            .end(self.chosen.options.patience)
+            .filter(|_| is_awake)
     }
 
     fn wait_for_reader(&mut self, now: Instant) {
-        match self.bedtime() {
-            Some(bedtime) if now >= bedtime => {
-                // It is asked once: twice, it would wake the device.
-                self.touched = now;
-                self.device.sleep();
+        if self.rest == Rest::Awake {
+            match self.vigil.order(self.chosen.options.patience, now) {
+                Some(vigil::Order::StayAwake) => self.device.stay_awake(),
+                Some(vigil::Order::Sleep) => self.device.sleep(),
+                None => {}
             }
-            Some(_) => self.device.stay_awake(),
-            None => {}
         }
     }
 
     fn look_at_status(&mut self) {
         let network = self.now.status.network;
+        let seen = mem::take(&mut self.now.status.wifi.found);
         self.now.status = self.device.status();
+        if self.leaf == Some(Leaf::Wifi) {
+            self.now.status.wifi.keep_order(seen);
+        }
         let is_connected = |network| network == Network::Connected;
         if is_connected(self.now.status.network) && !is_connected(network) {
             self.pictures.retry();
@@ -682,7 +683,7 @@ impl<D: Device> App<D> {
     }
 
     fn stay_awake(&mut self) {
-        self.touched = Instant::now();
+        self.vigil = Vigil::new(Instant::now());
         self.device.stay_awake();
     }
 

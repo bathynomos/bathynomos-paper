@@ -71,6 +71,12 @@ shown=
 # without an answer.
 if [ ! -e "$storage/WIFI_NO_NET_PROBE" ]; then
   touch "$storage/WIFI_NO_NET_PROBE" && restart wifid
+  # It takes a moment to answer, and Paper then follows it.
+  tries=0
+  until lipc-get-prop com.lab126.wifid cmState > /dev/null || [ "$tries" -ge 10 ]; do
+    tries=$((tries + 1))
+    sleep 1
+  done
 fi
 
 mkdir -p "$storage/books" "$extension/kept"

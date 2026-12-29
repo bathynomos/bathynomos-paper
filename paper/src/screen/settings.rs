@@ -37,7 +37,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
         (words.servers, &detail),
         (Answer::Button(answer), choose),
     );
-    let told = (words.wifi, &*status::wifi(scene.now, words));
+    let told = (words.wifi, &*status::connection(scene.now, words));
     let open = (Answer::Button(words.open), Action::Leaf(Leaf::Wifi));
     let bottom = entry(paint, bottom, told, open);
     let now = format!("{}, {}", scene.now.date, scene.now.time);
