@@ -180,9 +180,13 @@ fn follow(control: &File, shared: &Shared) -> Errno {
         let mut events = [0; EVENT * 4];
         let count = match read(control, &mut events) {
             Ok(count) => count,
-            // The request that was told of is not there any more.
-            Err(Errno::INTR | Errno::IDRM) => continue,
-            Err(error) => return error,
+            // The gadget is gone.
+            Err(error @ (Errno::BADFD | Errno::NODEV)) => return error,
+            // The request that was told of is not there any more, or the cable is not.
+            Err(_) => {
+                thread::sleep(WAKE_EVERY);
+                continue;
+            }
         };
         for event in events[..count].as_chunks::<EVENT>().0 {
             if event[8] == SETUP

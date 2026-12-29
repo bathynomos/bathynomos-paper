@@ -213,15 +213,20 @@ fn a_file_is_copied_whatever_its_size() -> Done {
 #[test]
 fn a_header_may_come_alone() -> Done {
     let drive = TempDir::new()?;
-    let mut computer = Computer::new();
-    computer.announce(TOP, Format::File, "Book.cbz", 4);
-    computer.ask(Operation::SendObject, &[]);
-    let mut data = container(Kind::Data, 0, 3, b"page");
-    let page = data.split_off(HEADER);
-    computer.cable.sent.extend([Ok(data), Ok(page)]);
-    let (told, _) = computer.talk(&drive);
-    assert!(told[2].is(Answer::Ok));
-    assert_eq!(fs::read(drive.path().join("Book.cbz"))?, b"page");
+    for size in [4, 500, 512, 513, 16 * 1024, 16 * 1024 + 500] {
+        let mut computer = Computer::new();
+        computer.announce(TOP, Format::File, "Book.cbz", size);
+        computer.ask(Operation::SendObject, &[]);
+        let page = vec![7; size as usize];
+        let mut data = container(Kind::Data, 0, 3, &page);
+        data.truncate(HEADER);
+        computer.cable.sent.extend([Ok(data), Ok(page.clone())]);
+        computer.ask(Operation::GetStorageIds, &[]);
+        let (told, _) = computer.talk(&drive);
+        assert_eq!(told.len(), 4);
+        assert!(told.iter().all(|told| told.is(Answer::Ok)), "{told:?}");
+        assert_eq!(fs::read(drive.path().join("Book.cbz"))?, page);
+    }
     Ok(())
 }
 
