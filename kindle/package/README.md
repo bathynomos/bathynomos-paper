@@ -2,7 +2,7 @@
 
 For a jailbroken Kindle with a touch screen and firmware 5.12.4 or later. One archive, `bathynomos-paper-kindle.zip`, holds static programs, so that the libraries of the firmware do not matter.
 
-To install it, extract the archive at the root of the Kindle's drive. BathynomOS Paper is then in KUAL, and among the books where the jailbreak opens scripts from there. It shows the comics and novels of the `books` folder. To remove it, delete `extensions/bathynomos-paper` and `documents/bathynomos-paper.sh`.
+To install it, extract the archive at the root of the Kindle's drive. BathynomOS Paper is then in KUAL, and among the books where the jailbreak opens scripts from there. It shows the comics and novels of the `books` folder, and those of a Komga, Kavita, Jellyfin or OPDS server. To remove it, delete `extensions/bathynomos-paper` and `documents/bathynomos-paper.sh`.
 
 ```sh
 kindle/package/dependencies.sh target/kindle/fbink

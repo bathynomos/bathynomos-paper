@@ -143,3 +143,49 @@ pub fn low_battery(paint: &mut Painter<'_, Action>, level: u8, words: &Words) {
     paint.middle_line(&text, Size::Body, BLACK, place);
     paint.answer(rect, Action::Notice);
 }
+
+#[cfg(test)]
+mod tests {
+    use bathynomos_ink::text::Writer;
+    use bathynomos_reader_core::novel::MANROPE;
+
+    use super::*;
+    use crate::words::Language;
+
+    /// What answers from the top of the card of this light to its bottom, once each.
+    fn answers(light: Light, most_light: u8) -> Vec<Action> {
+        let now = Now {
+            status: Status {
+                battery: Some(80),
+                is_charging: false,
+                network: Network::Away,
+            },
+            light,
+            most_light,
+            time: "12:00".to_owned(),
+            is_open: true,
+        };
+        #[expect(clippy::unwrap_used)]
+        let mut writer = Writer::new([MANROPE.into()]).unwrap();
+        let mut paint = Painter::new((1236, 1648), &mut writer);
+        card(&mut paint, &now, Language::English.words());
+        let (_, places) = paint.finish();
+        let down = (UNDER..1648).filter_map(|y| places.at(800, y));
+        let mut answers: Vec<_> = down.map(|(_, action)| *action).collect();
+        answers.retain(|action| !matches!(action, Action::Nothing | Action::Status));
+        answers.dedup();
+        answers
+    }
+
+    #[test]
+    fn a_light_of_one_colour_has_no_warmth_to_change() {
+        let mut light = Light {
+            brightness: 50,
+            warmth: Some(100),
+        };
+        let all = [Action::Brightness, Action::Warmth, Action::Airplane];
+        assert_eq!(answers(light, 100), all);
+        light.warmth = None;
+        assert_eq!(answers(light, 100), [Action::Brightness, Action::Airplane]);
+    }
+}

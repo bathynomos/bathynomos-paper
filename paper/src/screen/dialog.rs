@@ -56,7 +56,7 @@ fn question(state: &State, dialog: Dialog, words: &Words) -> Option<Question> {
             };
             ask(&title, detail, &[words.cancel, answer])
         }
-        // Nothing closes the drive of the device to the application.
+        // Only asked where a system closes the drives to its applications.
         Dialog::Drives => return None,
         Dialog::Removal { of_series } => {
             let title = match state.book_with_focus() {

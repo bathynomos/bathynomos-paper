@@ -18,6 +18,7 @@ use bathynomos_paper::device::{Event, Light, Network, Status, Tell};
 const BATTERY: Property = Property::new("com.lab126.powerd", "battLevel");
 const CHARGING: Property = Property::new("com.lab126.powerd", "isCharging");
 const BRIGHTNESS: Property = Property::new("com.lab126.powerd", "flIntensity");
+/// That a Kindle whose light has one colour tells nothing here is unverified.
 const WARMTH: Property = Property::new("com.lab126.powerd", "currentAmberLevel");
 /// Whatever it is set to, the time before the device sleeps starts again.
 const STAY_AWAKE: Property = Property::new("com.lab126.powerd", "touchScreenSaverTimeout");

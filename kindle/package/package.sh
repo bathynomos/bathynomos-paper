@@ -10,18 +10,9 @@ work=$(mktemp --directory)
 trap 'rm --recursive --force "$work"' EXIT
 
 cd "$root"
-target=armv7-unknown-linux-musleabihf
-export CARGO_PROFILE_RELEASE_STRIP=true
 # What Rust brings is static, so that the libraries of the firmware do not matter.
-FBINK_SOURCE="$fbink" cargo zigbuild --release --locked --target "$target" \
-  --package bathynomos-paper-kindle
-# The program that draws a PDF, from the same revision of the applications as the library
-# that runs it.
-pdf=$(cargo metadata --locked --format-version 1 | python3 -c '
-import json, sys
-packages = json.load(sys.stdin)["packages"]
-print(next(it["manifest_path"] for it in packages if it["name"] == "bathynomos-reader-pdf"))')
-cargo zigbuild --release --locked --target "$target" --target-dir target --manifest-path "$pdf"
+FBINK_SOURCE="$fbink" CARGO_PROFILE_RELEASE_STRIP=true cargo zigbuild --release --locked \
+  --target armv7-unknown-linux-musleabihf --package bathynomos-paper-kindle --package bathynomos-reader-pdf
 
 cargo xtask bundle --fbink "$fbink" "$work/drive"
 

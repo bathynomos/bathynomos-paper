@@ -19,7 +19,7 @@ What keeps it at one with BathynomOS is what it takes from there: the core of Re
 
 ## Consequences
 - A change to the core that Paper needs takes two pull requests: one there, then the revision here.
-- A program that only bathynomos-apps builds, the one that draws PDF files, is built from the pinned revision when the package is made.
+- The program that draws PDF files comes from the same revision, and is built here with the rest.
 
 ## What would change it
 Changes to the core that would nearly always be for Paper alone.
