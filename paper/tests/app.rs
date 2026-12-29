@@ -103,6 +103,8 @@ impl Device for Screen {
     }
 
     fn stay_awake(&mut self) {}
+
+    fn put_off_stop(&mut self, _: Duration) {}
 }
 
 struct Run {

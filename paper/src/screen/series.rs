@@ -94,12 +94,6 @@ fn about(
     let line = |paint: &Painter<'_, Action>, size| paint.look(size, BLACK).line;
 
     let mut bottom = place.bottom();
-    let mut button = |paint: &mut Painter<'_, Action>, pill: Pill<'_>, column| {
-        bottom -= paint.px(BUTTON);
-        let place = paint.pill((left, bottom), pill, Action::Choose(0, column));
-        bottom -= paint.px(16);
-        place
-    };
     let next = details.next();
     if let Some((at, next)) = next.and_then(|at| Some((at, details.books.get(at)?))) {
         let name = words.volume(&next.name);
@@ -123,7 +117,9 @@ fn about(
         let room = width - paint.px(BUTTON + 16);
         let fits = paint.pill_width(pill(&text)) <= room;
         let pill = pill(if fits { &text } else { resume });
-        let place = button(paint, pill, 0);
+        let place = (left, bottom - paint.px(BUTTON));
+        let place = paint.pill(place, pill, Action::Choose(0, 0));
+        bottom = place.y - paint.px(16);
         let more = Pill {
             icon: Some("dots-three"),
             ..Pill::default()
@@ -142,7 +138,10 @@ fn about(
             is_on: false,
             is_off: false,
         };
-        button(paint, pill, 1);
+        // Across from the button that leads back.
+        let right = paint.canvas.bounds().right() - side - paint.pill_width(pill);
+        let place = (right, paint.px(status::BUTTONS));
+        paint.pill(place, pill, Action::Choose(0, 1));
     }
 
     // The title has two lines where what is under it leaves the room.

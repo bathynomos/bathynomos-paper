@@ -37,6 +37,8 @@ const SEARCHING: Property = Property::new("com.lab126.wifid", "scanState");
 const LEARN: Property = Property::new("com.lab126.wifid", "createProfile");
 const FORGET: Property = Property::new("com.lab126.wifid", "deleteProfile");
 const JOIN: Property = Property::new("com.lab126.wifid", "cmConnect");
+/// How many seconds the device goes on before it stops all that runs.
+const GO_ON: Property = Property::new("com.lab126.powerd", "deferSuspend");
 /// As if the reader pressed it.
 const POWER_BUTTON: Property = Property::new("com.lab126.powerd", "powerButton");
 /// The window manager, which would put other windows above Paper.
@@ -49,7 +51,8 @@ pub const MOST_LIGHT: u8 = 24;
 /// is awake.
 const CODE: &str = "/var/local/system/userpasswdenabled";
 
-const POWER_EVENTS: &str = "goingToScreenSaver,outOfScreenSaver,charging,notCharging";
+const POWER_EVENTS: &str =
+    "goingToScreenSaver,readyToSuspend,outOfScreenSaver,charging,notCharging";
 const NETWORK_EVENTS: &str = "cmStateChange,cmConnected,cmConnectionFailed,scanComplete";
 /// How long a network has to let the device in: some never answer.
 const JOINING: Duration = Duration::from_secs(40);
@@ -74,6 +77,8 @@ impl fmt::Debug for Password {
 enum Order {
     Look,
     StayAwake,
+    /// Asleep, for so many more seconds.
+    GoOn(i32),
     Light(Light),
     Airplane(bool),
     Wifi(bool),
@@ -208,7 +213,9 @@ fn needed(orders: &[Order]) -> VecDeque<Order> {
     };
     let orders = orders.iter().enumerate();
     let orders = orders.filter(|&(at, order)| match order {
-        Order::Look | Order::StayAwake | Order::Light(_) => !is_followed(at, order),
+        Order::Look | Order::StayAwake | Order::GoOn(_) | Order::Light(_) => {
+            !is_followed(at, order)
+        }
         Order::Awake => !is_followed(at, &Order::Asleep),
         Order::Airplane(_)
         | Order::Wifi(_)
@@ -354,6 +361,7 @@ impl Worker {
                 self.look();
             }
             Order::StayAwake => STAY_AWAKE.set(1),
+            Order::GoOn(seconds) => GO_ON.set(seconds),
             Order::Light(light) => {
                 if light.brightness != self.light.brightness {
                     BRIGHTNESS.set(light.brightness.into());
@@ -542,16 +550,16 @@ impl System {
             .name("orders".to_owned())
             .spawn(move || worker.follow())?;
         let order = orders.clone();
-        let quit = Arc::clone(tell);
+        let tell_power = Arc::clone(tell);
         let power = lipc::watch("com.lab126.powerd", POWER_EVENTS, move |event| {
             let what = match event {
                 Some("goingToScreenSaver") => Order::Asleep,
+                Some("readyToSuspend") => return tell_power(Event::Stopping),
                 Some("outOfScreenSaver") => Order::Awake,
                 Some(_) => Order::Look,
                 None => {
                     // Asleep, the system would not get the finger back.
-                    quit(Event::Quit);
-                    return;
+                    return tell_power(Event::Quit);
                 }
             };
             // The worker only ends with the application.
@@ -652,6 +660,11 @@ impl System {
 
     pub fn stay_awake(&self) {
         self.order(Order::StayAwake);
+    }
+
+    pub fn put_off_stop(&self, time: Duration) {
+        let seconds = i32::try_from(time.as_secs()).unwrap_or(i32::MAX);
+        self.order(Order::GoOn(seconds));
     }
 }
 

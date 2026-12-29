@@ -125,6 +125,10 @@ impl Device for Kindle {
             self.system.stay_awake();
         }
     }
+
+    fn put_off_stop(&mut self, time: Duration) {
+        self.system.put_off_stop(time);
+    }
 }
 
 #[cfg(test)]
