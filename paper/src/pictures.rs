@@ -294,11 +294,14 @@ mod tests {
         });
         assert!(pictures.again().is_some());
 
+        // Once, for as long as it did not answer.
+        pictures.retry();
         pictures.retry();
         assert!(pictures.again().is_none());
         assert!(matches!(pictures.get(wanted.clone()), Seen::Away));
         pictures.take(told.recv_timeout(within)?);
         assert!(matches!(pictures.get(wanted), Seen::Missing));
+        assert!(told.recv_timeout(Duration::from_millis(50)).is_err());
         Ok(())
     }
 }

@@ -181,7 +181,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-kit"
 version = "0.4.5"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=475bbcf3827bab1278c8233459433da063ba235e#475bbcf3827bab1278c8233459433da063ba235e"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=f0ee364e54a0a62a4ac1876fded61a23f2b5f3c2#f0ee364e54a0a62a4ac1876fded61a23f2b5f3c2"
 dependencies = [
  "bathynomos-controller",
  "fs4",
@@ -216,7 +216,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-novel"
 version = "0.4.5"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=475bbcf3827bab1278c8233459433da063ba235e#475bbcf3827bab1278c8233459433da063ba235e"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=f0ee364e54a0a62a4ac1876fded61a23f2b5f3c2#f0ee364e54a0a62a4ac1876fded61a23f2b5f3c2"
 dependencies = [
  "hypher",
  "image",
@@ -266,7 +266,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-reader-core"
 version = "0.4.5"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=475bbcf3827bab1278c8233459433da063ba235e#475bbcf3827bab1278c8233459433da063ba235e"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=f0ee364e54a0a62a4ac1876fded61a23f2b5f3c2#f0ee364e54a0a62a4ac1876fded61a23f2b5f3c2"
 dependencies = [
  "base64 0.22.1",
  "bathynomos-controller",
@@ -294,7 +294,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-reader-pdf"
 version = "0.4.5"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=475bbcf3827bab1278c8233459433da063ba235e#475bbcf3827bab1278c8233459433da063ba235e"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=f0ee364e54a0a62a4ac1876fded61a23f2b5f3c2#f0ee364e54a0a62a4ac1876fded61a23f2b5f3c2"
 dependencies = [
  "anyhow",
  "hayro",
