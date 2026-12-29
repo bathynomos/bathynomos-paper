@@ -137,6 +137,15 @@ impl Listed {
     }
 }
 
+/// The book whose pages are open.
+fn read(state: &State) -> Option<&Key> {
+    if state.page() != Page::Reading {
+        return None;
+    }
+    let novel = state.novel().map(|novel| &novel.book.key);
+    novel.or_else(|| state.reading().map(|reading| &reading.book.key))
+}
+
 impl Lists {
     /// That of this page. Those that were over it are closed.
     fn open(&mut self, listed: Listed) -> &mut List {
@@ -184,6 +193,7 @@ enum Resume {
 /// What was kept by the last run.
 pub struct Opened {
     chosen: Chosen,
+    library: Arc<Library>,
     session: Session,
     drives: Arc<Drives>,
 }
@@ -192,6 +202,7 @@ pub struct App<D> {
     device: D,
     words: &'static Words,
     writer: Writer,
+    library: Arc<Library>,
     session: Session,
     books: Books,
     pictures: Pictures,
@@ -224,6 +235,8 @@ pub struct App<D> {
     places: Places<Action>,
     /// Which one it is, and since when the next is awaited.
     listed: Listed,
+    /// The book whose page it is, if any.
+    entered: Option<Key>,
     awaited: Option<Instant>,
     is_told_to_wait: bool,
     pages: usize,
@@ -267,11 +280,12 @@ pub fn open(kept: &Path, locale: &str) -> anyhow::Result<Opened> {
         arrangement: Arrangement::of_locale(locale),
         text,
     };
-    let session = Session::open(kept, library, preferences);
+    let session = Session::open(kept, Arc::clone(&library), preferences);
     let mut session = session.context("cannot read what was kept")?;
     session.state.ask_for_whole_words();
     Ok(Opened {
         chosen,
+        library,
         session,
         drives,
     })
@@ -290,6 +304,7 @@ impl<D: Device> App<D> {
         let writer = writer.context("the typeface of the interface cannot be read")?;
         let Opened {
             chosen,
+            library,
             mut session,
             drives,
         } = opened;
@@ -325,6 +340,7 @@ impl<D: Device> App<D> {
             },
             words,
             writer,
+            library,
             session,
             books,
             pictures: Pictures::new(gallery, tell),
@@ -348,6 +364,7 @@ impl<D: Device> App<D> {
             page: Canvas::new(size.0, size.1),
             places: Places::default(),
             listed: Listed::Home,
+            entered: None,
             awaited: None,
             is_told_to_wait: false,
             pages: 0,
@@ -414,6 +431,7 @@ impl<D: Device> App<D> {
             typing,
             Some(self.minute),
             self.bedtime(),
+            self.next_try(),
         ];
         let next = next.into_iter().flatten().min().unwrap_or(now);
         next.saturating_duration_since(now)
@@ -562,6 +580,9 @@ impl<D: Device> App<D> {
             self.draw_in(Duration::ZERO);
         }
         self.wait_for_reader(now);
+        if self.next_try().is_some_and(|again| now >= again) {
+            self.pictures.retry();
+        }
         match self.resume {
             Some(Resume::Due(since)) if now >= since + PATIENCE => {
                 self.resume = Some(Resume::Late);
@@ -640,6 +661,12 @@ impl<D: Device> App<D> {
         }
     }
 
+    /// When a server that did not answer is asked again for the pictures.
+    fn next_try(&self) -> Option<Instant> {
+        let is_of_use = self.rest == Rest::Awake && self.now.status.network == Network::Connected;
+        self.pictures.again().filter(|_| is_of_use)
+    }
+
     fn bedtime(&self) -> Option<Instant> {
         let is_awake = self.rest == Rest::Awake;
         self.vigil
@@ -667,6 +694,7 @@ impl<D: Device> App<D> {
         let is_connected = |network| network == Network::Connected;
         if is_connected(self.now.status.network) && !is_connected(network) {
             self.pictures.retry();
+            self.library.reconnect();
             self.is_time_due = true;
             self.act(State::reconnect);
         }
@@ -879,7 +907,13 @@ impl<D: Device> App<D> {
         let state = &self.session.state;
         let is_over = self.now.is_open || self.browse.card.is_some() || self.resume.is_some();
         let is_asked = self.network.is_some() || self.typing.is_some();
-        is_over || is_asked || state.dialog().is_some() || state.is_opening()
+        is_over || is_asked || state.dialog().is_some() || self.is_entering()
+    }
+
+    /// Whether a book is awaited, and not only one of its pages.
+    fn is_entering(&self) -> bool {
+        let state = &self.session.state;
+        state.is_opening() || read(state).is_some_and(|book| self.entered.as_ref() != Some(book))
     }
 
     /// A finger that goes to the left, or up, brings what follows. From the top of the
@@ -1131,6 +1165,7 @@ impl<D: Device> App<D> {
         }
         let listed = Listed::of(&self.session.state, &self.browse, self.leaf);
         let is_bare = self.is_bare();
+        let is_entering = self.is_entering();
         let mut scene = Scene {
             state: &self.session.state,
             pictures: &mut self.pictures,
@@ -1147,6 +1182,7 @@ impl<D: Device> App<D> {
             letter: &mut self.letter,
             page: &mut self.page,
             is_told_to_wait: self.is_told_to_wait,
+            is_entering,
         };
         let mut paint = Painter::new(self.device.size(), &mut self.writer);
         let is_whole = screen::draw(&mut paint, &mut scene);
@@ -1171,6 +1207,7 @@ impl<D: Device> App<D> {
         let was_read = self.listed == Listed::Reading;
         if is_whole {
             self.listed = listed;
+            self.entered = read(&self.session.state).cloned();
         }
         let area = if self.is_lost {
             Some(canvas.bounds())

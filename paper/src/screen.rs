@@ -63,6 +63,8 @@ pub struct Scene<'a> {
     pub page: &'a mut Canvas,
     /// Whether the reader is told that the next one is awaited.
     pub is_told_to_wait: bool,
+    /// Whether a book is awaited, and not only one of its pages.
+    pub is_entering: bool,
 }
 
 impl Scene<'_> {
@@ -79,7 +81,7 @@ impl Scene<'_> {
             return;
         }
         paint.canvas.clone_from(self.page);
-        if self.is_told_to_wait {
+        if self.is_told_to_wait && !self.is_entering {
             loading(paint, self.words);
         }
     }
@@ -125,6 +127,10 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) -> bool {
             scene.settle(paint, true);
             true
         }
+        _ if scene.state.is_opening() => {
+            scene.settle(paint, false);
+            false
+        }
         Page::Reading if scene.state.novel().is_some() => novel::draw(paint, scene),
         Page::Reading => comic::draw(paint, scene),
         page => {
@@ -147,8 +153,12 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) -> bool {
             true
         }
     };
-    if scene.state.is_opening() {
-        opening(paint, scene.words);
+    if !is_whole && scene.is_entering {
+        let screen = paint.canvas.bounds();
+        paint.answer(screen, Action::Nothing);
+        if scene.is_told_to_wait {
+            opening(paint, scene.words);
+        }
     }
     if scene.now.is_open {
         status::panel(paint, scene.now, scene.words);
@@ -175,7 +185,6 @@ fn loading(paint: &mut Painter<'_, Action>, words: &Words) {
 /// A book is about to be read, unless the reader gives it up.
 fn opening(paint: &mut Painter<'_, Action>, words: &Words) {
     let screen = paint.canvas.bounds();
-    paint.answer(screen, Action::Nothing);
     let (width, height) = (paint.px(640), paint.px(300));
     let card = Rect::new(
         (screen.width - width) / 2,

@@ -9,7 +9,7 @@ use bathynomos_reader_core::novel::text::{Frame, Step, Text, Theme, Typeface};
 use super::Scene;
 use super::parts::{
     self, bottom, end, height_of_pills, label, read, reading_head, row_of_pills, sheet, title_of,
-    turns,
+    told, turns,
 };
 use crate::action::{Action, Side, TextAction};
 use crate::paint::{BAR, BUTTON, FADED, Painter, Pill, SIDE, Size};
@@ -228,11 +228,13 @@ fn pages(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, novel: &Novel) 
     let seen = get(novel.turned());
     // The next one is ready when the reader is.
     get(novel.turned() + 1);
+    let (words, screen) = (scene.words, paint.canvas.bounds());
     let mut is_whole = !seen.is_empty();
     for (left, picture) in seen {
         match picture {
             Seen::Awaited => is_whole = false,
-            Seen::Missing => {}
+            Seen::Away => told(paint, words.unreachable, screen),
+            Seen::Missing => told(paint, words.page_missing, screen),
             Seen::There(picture) => {
                 let place = Rect::new(left, 0, picture.width as i32, picture.height as i32);
                 paint.canvas.picture(place, &picture.pixels);

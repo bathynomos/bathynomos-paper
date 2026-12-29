@@ -8,7 +8,7 @@ use bathynomos_reader_core::spread::USUAL;
 
 use super::Scene;
 use super::parts::{
-    end, height_of_pills, label, reading_head, row_of_pills, sheet, title_of, turns,
+    end, height_of_pills, label, reading_head, row_of_pills, sheet, title_of, told, turns,
 };
 use crate::action::{Action, Side};
 use crate::paint::{FADED, Painter, SIDE, Size};
@@ -146,8 +146,11 @@ fn spread(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, reading: &Read
         seen.collect::<Vec<_>>()
     };
     let seen = get(reading.spread());
-    // The next one is ready when the reader is.
-    get(reading.spread() + 1);
+    let is_there = |(_, seen): &(Rect, Seen)| !matches!(seen, Seen::Awaited | Seen::Away);
+    // The next one is ready when the reader is, and does not hold this one up.
+    if seen.iter().all(is_there) {
+        get(reading.spread() + 1);
+    }
     for (rect, seen) in seen {
         is_whole &= page(paint, scene, rect, &seen);
     }
@@ -200,17 +203,8 @@ fn page(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, rect: Rect, seen: &S
             let place = Rect::new(rect.x, rect.y, picture.width as i32, picture.height as i32);
             paint.canvas.picture(place, &picture.pixels);
         }
-        Seen::Missing => {
-            let line = paint.look(Size::Body, FADED).line;
-            let row = Rect::new(rect.x, rect.y + (rect.height - line) / 2, rect.width, line);
-            paint.line(
-                scene.words.page_missing,
-                Size::Body,
-                FADED,
-                row,
-                Align::Middle,
-            );
-        }
+        Seen::Away => told(paint, scene.words.unreachable, rect),
+        Seen::Missing => told(paint, scene.words.page_missing, rect),
     }
     true
 }
