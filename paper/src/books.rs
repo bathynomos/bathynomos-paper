@@ -15,7 +15,8 @@ const CALM: Duration = Duration::from_secs(2);
 pub struct Books(Sender<()>);
 
 impl Books {
-    /// Tells `found` each time that they were looked for again, on another thread.
+    /// Tells `found` each time that they were looked for again, on another thread, and
+    /// once more when they told something new.
     pub fn follow(
         drives: Arc<Drives>,
         directories: Vec<PathBuf>,
@@ -25,7 +26,13 @@ impl Books {
         thread::Builder::new()
             .name("books".to_owned())
             .spawn(move || {
-                while asked.recv().is_ok() {
+                loop {
+                    if drives.read_inside() {
+                        found();
+                    }
+                    if asked.recv().is_err() {
+                        return;
+                    }
                     while asked.recv_timeout(CALM).is_ok() {}
                     drives.show(&directories);
                     found();

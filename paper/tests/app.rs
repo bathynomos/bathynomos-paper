@@ -9,6 +9,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+use anyhow::Context as _;
 use anyhow::anyhow;
 use bathynomos_ink::canvas::{Canvas, Rect, Shade};
 use bathynomos_ink::touch::{Phase, Touch};
@@ -170,7 +171,7 @@ fn a_comic_is_read_and_opens_again_where_it_was_left() -> anyhow::Result<()> {
     assert!(!run.has_answered.load(Ordering::Relaxed));
     run.tap(first_card)?;
     // The black button that reads, once the series is there.
-    let read = (415, 640);
+    let read = (380, 570);
     run.wait_for(read, 0)?;
     run.tap(read)?;
     assert_eq!(run.wait_for(MIDDLE, 51)?, Refresh::Clean);
@@ -221,10 +222,42 @@ fn a_book_that_a_computer_brings_is_there_at_once() -> anyhow::Result<()> {
     fs::create_dir_all(&books)?;
     let run = Run::start(&kept, &books);
     run.wait_for(MIDDLE, 255)?;
+    // The library is there before any book.
+    run.tap((470, 1540))?;
+    run.wait_for((430, 1518), 0)?;
     comic(&books.join("Harbour T01.cbz"), &[51, 102])?;
     run.happen.send(Happening::Device(Event::Copying))?;
     run.happen.send(Happening::Device(Event::Books))?;
-    run.wait_for((180, 500), 51)?;
+    run.wait_for((1144, 347), 51)?;
+    run.quit()
+}
+
+#[test]
+fn the_library_leads_from_an_author_to_a_series_and_its_volumes() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    for (file, grey) in [
+        ("Harbour/Harbour T01.cbz", 51),
+        ("Harbour/Harbour T02.cbz", 102),
+        ("Lantern/Lantern T01.cbz", 153),
+    ] {
+        let file = books.join("Mangas/Ada Morel").join(file);
+        fs::create_dir_all(file.parent().context("no directory")?)?;
+        comic(&file, &[grey])?;
+    }
+    let run = Run::start(&kept, &books);
+    run.wait_for((115, 1518), 0)?;
+    run.tap((470, 1540))?;
+    // The cover of the second series, at the end of the line of their author.
+    run.wait_for((1144, 347), 153)?;
+    run.tap((300, 347))?;
+    let harbour = (180, 580);
+    run.wait_for(harbour, 51)?;
+    run.tap(harbour)?;
+    let second = (380, 800);
+    run.wait_for(second, 102)?;
+    run.tap(second)?;
+    run.wait_for(MIDDLE, 102)?;
     run.quit()
 }
 
@@ -235,19 +268,21 @@ fn a_list_stays_where_it_is_as_the_panel_closes() -> anyhow::Result<()> {
     fs::create_dir_all(&books)?;
     for name in 'A'..='Z' {
         let grey = if name == 'A' { 51 } else { 102 };
-        comic(&books.join(format!("{name}.cbz")), &[grey])?;
+        let file = format!("Harbour by Ada {name} (Orchard, 2019).cbz");
+        comic(&books.join(file), &[grey])?;
     }
     let run = Run::start(&kept, &books);
-    // The first tile of the panel, over the first book of the list.
-    let (first_card, tile) = ((180, 500), (70, 622));
-    run.wait_for(first_card, 51)?;
-    run.tap((400, 180))?;
-    run.wait_for((180, 1000), 102)?;
+    // The cover of the first author of the library, and the first tile of the panel.
+    let (first, tile) = ((1144, 347), (70, 622));
+    // The home screen is there, under its tab.
+    run.wait_for((115, 1518), 0)?;
+    run.tap((470, 1540))?;
+    run.wait_for(first, 51)?;
     for _ in 0..2 {
         run.swipe((70, 40), 700)?;
         run.wait_for(tile, 0)?;
         run.swipe((70, 820), 300)?;
-        run.wait_for(tile, 51)?;
+        run.wait_for(first, 51)?;
     }
     run.quit()
 }
@@ -262,7 +297,7 @@ fn the_panel_opens_over_a_page_and_leads_to_the_settings() -> anyhow::Result<()>
     let first_card = (180, 500);
     run.wait_for(first_card, 51)?;
     run.tap(first_card)?;
-    let read = (415, 640);
+    let read = (380, 570);
     run.wait_for(read, 0)?;
     run.tap(read)?;
     run.wait_for(MIDDLE, 51)?;
@@ -280,8 +315,8 @@ fn the_panel_opens_over_a_page_and_leads_to_the_settings() -> anyhow::Result<()>
     run.tap(settings)?;
     // Neither the panel nor the page.
     run.wait_for(MIDDLE, 255)?;
-    let back = (100, 170);
-    run.tap(back)?;
+    let home = (150, 1540);
+    run.tap(home)?;
     // The cover of the book that was read, on the home screen.
     run.wait_for((220, 500), 51)?;
     run.quit()

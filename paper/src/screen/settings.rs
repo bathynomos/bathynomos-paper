@@ -3,7 +3,7 @@
 use bathynomos_reader_core::state::Setting;
 
 use super::Scene;
-use super::parts::{entry, head};
+use super::parts::{entry, head, tabs};
 use crate::action::Action;
 use crate::paint::{Painter, Pill, SIDE};
 
@@ -30,4 +30,5 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     };
     let place = (paint.px(SIDE), bottom + paint.px(48));
     paint.pill(place, quit, Action::Quit);
+    tabs(paint, scene);
 }

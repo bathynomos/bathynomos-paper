@@ -1,6 +1,9 @@
 //! What a touch does.
 
 use bathynomos_reader_core::novel::text::{Setting, Step, Text, Theme, Typeface};
+use bathynomos_reader_core::shelf::Kind;
+
+use crate::library::{Card, Order, Shown};
 
 /// Of a button, or of another place on the screen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,13 +20,23 @@ pub enum Action {
     Wifi,
     Airplane,
     Sleep,
-    Settings,
     /// Closes the notice.
     Notice,
     /// What is at this row and this column of the page, as the state counts them.
     Choose(usize, usize),
     /// The page at this place among those of the menu.
     Top(usize),
+    Tab(Tab),
+    /// Shows the books of this kind only, or all of them.
+    Kind(Option<Kind>),
+    Shown(Shown),
+    Order(Order),
+    /// Shows the series of the author at this place.
+    Author(usize),
+    /// Opens a card over the library, or closes it.
+    Card(Card),
+    /// Goes to those that start with it.
+    Letter(char),
     /// Shows what can be done with a book.
     Options(usize),
     /// Asks whether to leave.
@@ -50,6 +63,15 @@ pub enum Action {
     /// The parts of a list that does not fit on the screen.
     ListNext,
     ListPrevious,
+}
+
+/// The pages that are always one touch away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tab {
+    Home,
+    Library,
+    Search,
+    Settings,
 }
 
 /// What the reader changes of the light.

@@ -5,12 +5,12 @@ use bathynomos_kit::shelf::Line;
 use bathynomos_reader_core::copies::Copy;
 
 use super::Scene;
-use super::parts::{copied, entry, head, label, pages};
+use super::parts::{copied, entry, foot, head, label, pages, tabs};
 use crate::action::Action;
 use crate::paint::{Painter, SIDE};
 
 /// How many are on the screen.
-const SEEN: usize = 7;
+const SEEN: usize = 6;
 
 pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     let (state, words) = (scene.state, scene.words);
@@ -51,5 +51,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
         paint.answer(rest, Action::Choose(0, place));
         top = bottom;
     }
-    pages(paint, *scene.list, words);
+    let foot = foot(paint);
+    pages(paint, foot, *scene.list, words);
+    tabs(paint, scene);
 }
