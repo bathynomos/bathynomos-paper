@@ -12,16 +12,17 @@ most_failed=2
 most_turned_off=5
 
 # The interface of the maker may start again: Paper opens once each time the Kindle does,
-# which empties this directory (unverified).
+# which empties this directory.
 mkdir /var/tmp/bathynomos-paper-started 2> /dev/null || exit 0
 
-# The usual interface draws its home first, for a time that was only measured by others
-# (unverified).
-sleep 20
-# The books are there, and so is the wish of the reader to do without Paper.
+has_home() {
+  [ -n "$(lipc-get-prop com.lab126.appmgrd activeApp)" ]
+}
+# The usual interface has its home, and the drive has the books and the wish of the reader
+# to do without Paper.
 waited=0
-until grep -q " $storage " /proc/mounts; do
-  [ "$waited" -lt 60 ] || exit 0
+until has_home && grep -q " $storage " /proc/mounts; do
+  [ "$waited" -lt 180 ] || exit 0
   sleep 1
   waited=$((waited + 1))
 done

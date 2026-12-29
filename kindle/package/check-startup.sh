@@ -49,8 +49,9 @@ is_given_back() {
   until_true "Paper is over" is_over
   is_there framework || fail "the interface is gone"
   is_there stored || fail "a service is not back"
+  ! is_there scanner || fail "a service that was not there has started"
   nothing_is_frozen
-  [ "$(calls 'pillow disable$')" -eq "$(calls 'pillow enable$')" ] || fail "its bar is not back"
+  [ "$(calls 'startdefault')" -eq "$(calls 'killall -STOP awesome')" ] || fail "its home is not back"
 }
 
 turn_on() {
@@ -63,9 +64,9 @@ cut_power() {
   turn_on
 }
 turn_off() {
-  run initctl stop framework > /dev/null
-  run initctl emit --no-wait stopping JOB=filesystems
+  run initctl emit --no-wait runlevel RUNLEVEL=0
   until_true "Paper is over" is_over
+  ! is_there stored || fail "a service starts again as the Kindle turns off"
 }
 
 # `stays_closed <what it is if not>`
@@ -121,10 +122,11 @@ has_read 0 || fail "Paper opens again"
 echo "The reader opens it before it opens by itself: that is no failure."
 does "shows nothing"
 script install
-docker kill "$kindle" > /dev/null
-docker start "$kindle" > /dev/null
-run mkdir /var/tmp/bathynomos-paper
+run touch /mnt/us/has-no-home
+cut_power
 until_true "the start file has started" run test -e /var/tmp/bathynomos-paper-started
+run mkdir /var/tmp/bathynomos-paper
+run rm /mnt/us/has-no-home
 until_true "the start file is done" is_over
 has_no_doubt || fail "a failure was counted"
 
@@ -181,6 +183,13 @@ for file in /mnt/us/paper-off.txt /var/local/system/userpasswdenabled; do
   stays_closed "Paper opens in spite of $file"
   run rm "$file"
 done
+
+echo "The home of the usual interface never comes: it is left alone."
+run touch /mnt/us/has-no-home
+cut_power
+stays_closed "Paper opens before the home"
+has_no_doubt || fail "a failure was counted"
+run rm /mnt/us/has-no-home
 
 echo "Nothing is written with an empty battery."
 new

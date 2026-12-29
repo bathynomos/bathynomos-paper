@@ -63,8 +63,13 @@ if ! cmp -s "$extension/startup/bathynomos-paper.conf" "$job"; then
     || ! mv "$job.new" "$job"; then
     give_up "The start file could not be written."
   fi
-  initctl reload-configuration
-  if ! initctl status bathynomos-paper > /dev/null; then
+  # Upstart reads it by itself.
+  tries=0
+  until initctl status bathynomos-paper > /dev/null || [ "$tries" -ge 10 ]; do
+    sleep 1
+    tries=$((tries + 1))
+  done
+  if [ "$tries" -ge 10 ]; then
     rm -f "$job"
     give_up "This Kindle does not accept the start file."
   fi

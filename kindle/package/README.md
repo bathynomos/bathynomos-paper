@@ -7,7 +7,7 @@ To install it, extract the archive at the root of the Kindle's drive. BathynomOS
 ## Open it as the Kindle starts
 
 > [!WARNING]
-> Not tried on a Kindle yet. This adds a file to its system, and a Kindle that does not start may be impossible to repair.
+> Only tried in an emulator yet. This adds a file to its system, and a Kindle that does not start may be impossible to repair.
 
 "Open Paper as the Kindle starts", in KUAL, installs it, and "No longer open Paper as the Kindle starts" takes everything back. After a new package, choose the first one again. The Kindle goes back to its usual interface when Paper is left, after two starts where Paper never answered, and for as long as the drive has a file named `paper-off`. [ADR 0003](../../docs/adr/0003-opened-above-the-interface-of-the-maker.md) tells how.
 

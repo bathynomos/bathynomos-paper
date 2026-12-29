@@ -1,3 +1,6 @@
 #!/bin/sh
-# The battery.
-cat /mnt/us/battery
+# The battery, and the application that is seen.
+case $2 in
+  battLevel) cat /mnt/us/battery ;;
+  activeApp) [ -e /mnt/us/has-no-home ] || echo com.lab126.KPPMainApp ;;
+esac
