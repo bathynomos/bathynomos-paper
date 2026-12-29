@@ -24,6 +24,7 @@ use crate::status::{self, Now};
 use crate::words::Words;
 
 pub use comic::Strip;
+pub use novel::FRAME;
 
 /// All that a screen shows.
 pub struct Scene<'a> {

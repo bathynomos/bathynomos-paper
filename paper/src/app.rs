@@ -249,6 +249,7 @@ impl<D: Device> App<D> {
         let size = device.size();
         session.act(|state| {
             state.resize((f64::from(size.0), f64::from(size.1)), 1.0);
+            state.frame_novels(screen::FRAME);
             state.rest();
         });
         let (time, date) = clock(words);

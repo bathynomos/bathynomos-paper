@@ -4,7 +4,7 @@ use bathynomos_ink::canvas::{BLACK, Rect, WHITE};
 use bathynomos_ink::text::Align;
 use bathynomos_reader_core::gallery::Subject;
 use bathynomos_reader_core::novel::reading::{Control, Novel, Over};
-use bathynomos_reader_core::novel::text::{Step, Text, Theme, Typeface};
+use bathynomos_reader_core::novel::text::{Frame, Step, Text, Theme, Typeface};
 
 use super::Scene;
 use super::parts::{
@@ -16,6 +16,16 @@ use crate::paint::{BUTTON, FADED, Painter, Pill, SIDE, Size};
 use crate::pictures::{Fit, Seen, Wanted};
 use crate::words::Words;
 
+/// What is around the text: less than on a screen that shines, which is seen from
+/// farther away. The title of the book is above, and the number of the page below.
+pub const FRAME: Frame = Frame {
+    lines: [0.95, 0.91, 0.82],
+    spacing: [1.3, 1.4, 1.75],
+    top: 0.092,
+    bottom: 0.07,
+};
+/// Where the title of the book is.
+const TITLE: i32 = 40;
 /// The height of a line of the contents.
 const ENTRY: i32 = 116;
 /// That of a line of the settings of the text.
@@ -37,6 +47,25 @@ fn place(novel: &Novel, words: &Words) -> String {
             let share = read(&novel.book).unwrap_or_default();
             words.percent((share * 100.0) as u8)
         }
+    }
+}
+
+/// Who wrote the book and its title, or the title alone where both do not fit.
+fn running_title(
+    paint: &mut Painter<'_, Action>,
+    novel: &Novel,
+    words: &Words,
+    width: i32,
+) -> String {
+    let title = title_of(&novel.book, words);
+    if novel.authors().is_empty() {
+        return title;
+    }
+    let whole = format!("{} · {title}", novel.authors().join(", "));
+    if paint.width(&whole, Size::Caption) > width {
+        title
+    } else {
+        whole
     }
 }
 
@@ -62,18 +91,18 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) -> bool {
     }
     let is_whole = pages(paint, scene, novel);
     let is_dark = novel.text().theme == Theme::Dark;
-    if over.is_none() && novel.text().is_counted {
+    if over.is_none() {
         let screen = paint.canvas.bounds();
         let line = paint.look(Size::Caption, FADED).line;
-        let top = screen.bottom() - paint.px(34) - line;
-        let row = Rect::new(0, top, screen.width, line);
-        paint.line(
-            &place(novel, words),
-            Size::Caption,
-            FADED,
-            row,
-            Align::Middle,
-        );
+        let (side, top) = (paint.px(SIDE), paint.px(TITLE));
+        let mut row = Rect::new(side, top, screen.width - 2 * side, line);
+        let title = running_title(paint, novel, words, row.width);
+        paint.line(&title, Size::Caption, FADED, row, Align::Middle);
+        if novel.text().is_counted {
+            row.y = screen.bottom() - paint.px(34) - line;
+            let place = place(novel, words);
+            paint.line(&place, Size::Caption, FADED, row, Align::Middle);
+        }
     }
     if is_dark {
         paint.canvas.invert(paint.canvas.bounds());
