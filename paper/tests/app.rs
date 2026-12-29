@@ -15,6 +15,7 @@ use bathynomos_ink::canvas::{Canvas, Rect, Shade};
 use bathynomos_ink::touch::{Phase, Touch};
 use bathynomos_kit::servers::Account as _;
 use bathynomos_paper::app::{self, App, Happening};
+use bathynomos_paper::clock::Told;
 use bathynomos_paper::device::{Device, Event, Found, Light, Network, Refresh, Status, Wifi};
 use bathynomos_paper::words::Language;
 use bathynomos_reader_core::copies::{Copies, Copy, Store};
@@ -420,7 +421,20 @@ fn the_panel_opens_over_a_page_and_leads_to_the_settings() -> anyhow::Result<()>
     let home = (150, 1540);
     run.tap(home)?;
     // The cover of the book that was read, on the home screen.
-    run.wait_for((220, 500), 51)?;
+    let last = (220, 500);
+    run.wait_for(last, 51)?;
+
+    // The controls of a book lead home from wherever it was opened.
+    run.tap((618, 1540))?;
+    run.wait_for((1144, 380), 51)?;
+    run.tap((300, 380))?;
+    run.wait_for(read, 0)?;
+    run.tap(read)?;
+    run.wait_for((618, 1300), 51)?;
+    run.tap(MIDDLE)?;
+    run.wait_for(wifi, 0)?;
+    run.tap((190, 170))?;
+    run.wait_for((167, 1518), 0)?;
     run.quit()
 }
 
@@ -456,6 +470,42 @@ fn a_network_is_joined_with_what_is_typed() -> anyhow::Result<()> {
         run.joined.recv_timeout(PATIENCE)?,
         ("Harbour".to_owned(), typed)
     );
+    run.quit()
+}
+
+#[test]
+fn the_time_zone_is_asked_once() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    fs::create_dir_all(&books)?;
+    let told = || Happening::Time(Some(Told::new(Timestamp::now())));
+    // In the black of the answer that leads to the cities.
+    let (choose, not_now) = ((418, 932), (260, 932));
+    let run = Run::start(&kept, &books);
+    let home = (167, 1518);
+    run.wait_for(home, 0)?;
+    // Not under the panel, but once it is closed.
+    let button = (775, 170);
+    run.swipe((70, 40), 700)?;
+    run.wait_for(button, 0)?;
+    run.happen.send(told())?;
+    run.swipe((70, 820), 300)?;
+    run.wait_for(choose, 0)?;
+    run.tap(not_now)?;
+    run.wait_for(choose, 255)?;
+
+    // Neither when the network tells the time again, nor at another start: the finger
+    // is for the tabs.
+    let (library, library_tab) = ((618, 1540), (563, 1518));
+    run.happen.send(told())?;
+    run.tap(library)?;
+    run.wait_for(library_tab, 0)?;
+    run.quit()?;
+    let run = Run::start(&kept, &books);
+    run.wait_for(home, 0)?;
+    run.happen.send(told())?;
+    run.tap(library)?;
+    run.wait_for(library_tab, 0)?;
     run.quit()
 }
 

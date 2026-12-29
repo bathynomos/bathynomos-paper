@@ -201,16 +201,17 @@ pub fn turns(paint: &mut Painter<'_, Action>) {
     paint.answer(right, Action::Aside(Side::Right));
 }
 
-/// What closes the book that is read, beside the status and the light.
+/// What leads from the book that is read to the home page, beside the status and the
+/// light.
 pub fn reading_head(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     status::controls(paint, scene.now, scene.words);
-    let close = Pill {
-        icon: Some("x"),
-        label: Some(scene.words.close),
+    let home = Pill {
+        icon: Some("house"),
+        label: Some(scene.words.home),
         ..Pill::default()
     };
     let place = (paint.px(SIDE), paint.px(status::BUTTONS));
-    paint.pill(place, close, Action::Back);
+    paint.pill(place, home, Action::Tab(Tab::Home));
 }
 
 /// What is read, where the reader is in it, and what else the book has, at the bottom.

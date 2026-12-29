@@ -477,6 +477,9 @@ impl<D: Device> App<D> {
             Happening::Device(Event::Asleep { is_lent }) => {
                 self.rest = if is_lent { Rest::Lent } else { Rest::Shown };
                 (self.held, self.now.is_open) = (None, false);
+                if self.has_controls() {
+                    self.change(|state| state.with_pages(|pages| pages.toggle_controls()));
+                }
                 (self.is_lost, self.awaited, self.is_told_to_wait) = (true, None, false);
                 self.draw_in(Duration::ZERO);
             }
@@ -701,7 +704,8 @@ impl<D: Device> App<D> {
         match told.map(|it| it.behind()) {
             None => self.is_time_due = true,
             Some(behind) if self.chosen.options.is_on_network_time => {
-                self.is_zone_due = self.chosen.options.zone.is_none();
+                let options = &self.chosen.options;
+                self.is_zone_due = options.zone.is_none() && !options.is_zone_asked;
                 if behind.abs() >= NEAR {
                     match Timestamp::now().checked_add(behind) {
                         Ok(time) => self.set_time(time),
@@ -962,19 +966,32 @@ impl<D: Device> App<D> {
     }
 
     fn is_covered(&self) -> bool {
+        self.is_busy() || self.asks_zone()
+    }
+
+    /// Whether the reader does something else than looking at the page.
+    fn is_busy(&self) -> bool {
         let state = &self.session.state;
         let is_over = self.now.is_open || self.has_card() || self.resume.is_some();
-        let is_asked = self.network.is_some() || self.typing.is_some() || self.asks_zone();
+        let is_asked = self.network.is_some() || self.typing.is_some();
         is_over || is_asked || state.dialog().is_some() || self.is_entering()
     }
 
     /// Whether it is time to ask where the reader is: not over a book, nor while they do
     /// something else.
     fn asks_zone(&self) -> bool {
-        let state = &self.session.state;
-        let is_busy = self.typing.is_some() || self.network.is_some() || self.is_at_leaf();
-        let is_page = !matches!(state.page(), Page::Reading | Page::Asking);
-        self.is_zone_due && is_page && !is_busy && state.dialog().is_none()
+        let is_page = !matches!(self.session.state.page(), Page::Reading | Page::Asking);
+        self.is_zone_due && is_page && !self.is_at_leaf() && !self.is_busy()
+    }
+
+    /// They are not asked again.
+    fn answer_zone(&mut self, zone: Option<&str>) {
+        self.is_zone_due = false;
+        let kept = self.chosen.change(|it| {
+            it.is_zone_asked = true;
+            it.zone = zone.map(str::to_owned).or(it.zone.take());
+        });
+        self.has_chosen(kept);
     }
 
     /// Whether a book is awaited, and not only one of its pages.
@@ -996,7 +1013,8 @@ impl<D: Device> App<D> {
         if self.is_covered() {
             return;
         }
-        if way == Way::Down && from < screen::top(self.device.size().1.into()) {
+        let top = screen::top(self.device.size().1.into());
+        if way == Way::Down && from < top && !self.has_controls() {
             return self.toggle_panel();
         }
         let reading = self.session.state.reading();
@@ -1215,17 +1233,15 @@ impl<D: Device> App<D> {
                 }
             }
             Action::Zone(zone) => {
-                let kept = self.chosen.change(|it| it.zone = Some(zone.to_owned()));
                 self.zone = clock::zone(Some(zone));
-                self.is_zone_due = false;
                 if self.is_at_leaf() {
                     self.leaf = Some(Leaf::Clock);
                 }
                 self.tell_time();
-                self.has_chosen(kept);
+                self.answer_zone(Some(zone));
             }
             Action::Zones => {
-                self.is_zone_due = false;
+                self.answer_zone(None);
                 self.go_to(Tab::Settings);
                 self.leaf = Some(Leaf::Regions);
                 self.draw_in(Duration::ZERO);
@@ -1253,10 +1269,7 @@ impl<D: Device> App<D> {
                     novel.set_text(text);
                 });
             }),
-            Action::Dismiss if self.asks_zone() => {
-                self.is_zone_due = false;
-                self.draw_in(Duration::ZERO);
-            }
+            Action::Dismiss if self.asks_zone() => self.answer_zone(None),
             Action::Dismiss if self.network.is_some() => {
                 self.network = None;
                 self.draw_in(Duration::ZERO);

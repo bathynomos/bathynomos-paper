@@ -167,10 +167,10 @@ words! {
     zone_detail: "The time is set by the network, which does not tell where you are.",
         "L’heure est réglée par le réseau, qui ne dit pas où vous êtes.";
     choose_zone: "Choose a city", "Choisir une ville";
+    not_now: "Not now", "Pas maintenant";
     time: "Time", "Heure";
     day_and_month: "Day and month", "Jour et mois";
     year: "Year", "Année";
-    change: "Change", "Changer";
     other_network: "Other network", "Autre réseau";
     join: "Connect", "Se connecter";
     forget: "Forget", "Oublier";

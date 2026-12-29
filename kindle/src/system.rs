@@ -116,7 +116,11 @@ impl Radio {
                 WIFI.set(0);
                 WIRELESS.set(0);
             }
-            Self::Off => WIFI.set(0),
+            // Out of the airplane mode too.
+            Self::Off => {
+                WIRELESS.set(1);
+                WIFI.set(0);
+            }
             Self::On => {
                 WIRELESS.set(1);
                 WIFI.set(1);
@@ -436,7 +440,7 @@ impl Worker {
                 self.light = light;
             }
             Order::Switch(radio) => {
-                radio.turn();
+                self.turn(radio);
                 edit(&self.known, |known| {
                     // The reader may want another since.
                     if let Some(turning) = known.turning.as_mut().filter(|it| it.to == radio) {
@@ -541,7 +545,7 @@ impl Worker {
         if self.again.is_some_and(|again| Instant::now() >= again) {
             let turning = edit(&self.known, |known| known.turning);
             if let Some(turning) = turning {
-                turning.to.turn();
+                self.turn(turning.to);
             }
         }
         let place = self.look();
@@ -556,22 +560,29 @@ impl Worker {
         }
     }
 
+    fn turn(&mut self, radio: Radio) {
+        radio.turn();
+        self.again = Some(Instant::now() + TOLD_AGAIN);
+    }
+
     /// Tells where the Wi-Fi is, if not on the network that is wanted.
     fn look(&mut self) -> Place {
         let (mut status, light) = (status(), light());
+        let is_between = CONNECTION.text().is_some_and(|it| it == "PENDING");
+        // The reader may turn the radio at any time: what they want is not lost between
+        // here and the end.
+        let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
         let now = Instant::now();
-        let turning = edit(&self.known, |known| {
-            known.turning.take_if(|it| it.is_over(status.network, now));
-            known.turning
-        });
-        self.again = turning.map(|_| now + TOLD_AGAIN);
-        if let Some(turning) = turning {
+        known.turning.take_if(|it| it.is_over(status.network, now));
+        let mut is_search = false;
+        if let Some(turning) = known.turning {
             status.network = turning.to.shown();
             status.network_name = None;
             status.wifi = Wifi::default();
-        } else if mem::take(&mut self.is_search_due) {
-            SEARCH.set_text("");
-            status.wifi.is_searching = true;
+        } else {
+            self.again = None;
+            is_search = mem::take(&mut self.is_search_due) && Radio::On.is_at(status.network);
+            status.wifi.is_searching |= is_search;
         }
         self.attempt.take_if(|it| {
             let is_off = matches!(status.network, Network::Airplane | Network::Off);
@@ -587,18 +598,20 @@ impl Worker {
         });
         let place = if status.network_name.is_some() {
             Place::Elsewhere
-        } else if CONNECTION.text().is_some_and(|it| it == "PENDING") {
+        } else if is_between {
             Place::Between
         } else {
             Place::Nowhere
         };
-        let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
         known.status = status;
         if known.light == self.light {
             known.light = light;
         }
         drop(known);
         self.light = light;
+        if is_search {
+            SEARCH.set_text("");
+        }
         (self.tell)(Event::Status);
         place
     }

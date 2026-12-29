@@ -19,6 +19,8 @@ pub struct Options {
     pub is_on_network_time: bool,
     /// By its name, or that of the device.
     pub zone: Option<String>,
+    /// The reader answered as they were asked for it.
+    pub is_zone_asked: bool,
     /// How long the device waits for the reader before it sleeps, in minutes.
     pub patience: u8,
 }
@@ -45,6 +47,7 @@ impl Default for Options {
             line: false,
             is_on_network_time: true,
             zone: None,
+            is_zone_asked: false,
             patience: 10,
         }
     }
