@@ -45,6 +45,9 @@ const GATHER: Duration = Duration::from_millis(300);
 const GATHER_NEWS: Duration = Duration::from_millis(50);
 /// How long a page is awaited before the reader is told.
 const PATIENCE: Duration = Duration::from_secs(1);
+/// The same for the picture that is shown asleep, which nobody waits for: the ink moves
+/// once, long before the device stops.
+const PATIENCE_ASLEEP: Duration = Duration::from_secs(10);
 const MINUTE: Duration = Duration::from_secs(60);
 
 /// How many pages leave something of them in the ink before it is cleaned: a picture
@@ -325,12 +328,19 @@ impl<D: Device> App<D> {
         });
         let next = [
             self.next,
-            patience.map(|since| since + PATIENCE),
+            patience.map(|since| since + self.patience()),
             typing,
             Some(minute),
         ];
         let next = next.into_iter().flatten().min().unwrap_or(now);
         next.saturating_duration_since(now)
+    }
+
+    fn patience(&self) -> Duration {
+        match self.rest {
+            Rest::Shown => PATIENCE_ASLEEP,
+            Rest::Awake | Rest::Lent => PATIENCE,
+        }
     }
 
     fn draw_in(&mut self, delay: Duration) {
@@ -425,7 +435,7 @@ impl<D: Device> App<D> {
         }
         if let Some(since) = self.awaited
             && !self.is_told_to_wait
-            && now >= since + PATIENCE
+            && now >= since + self.patience()
         {
             self.is_told_to_wait = true;
             self.draw_in(Duration::ZERO);
