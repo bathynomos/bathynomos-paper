@@ -6,8 +6,7 @@ use std::path::PathBuf;
 use bathynomos_kit::files;
 use serde::{Deserialize, Serialize};
 
-/// What shows the reader where they are in a book.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Options {
     /// The cover is seen before the page, as a book that is under way is opened.
@@ -16,6 +15,23 @@ pub struct Options {
     pub chapters: bool,
     /// A thin line under the page of a novel is as long as what is read.
     pub line: bool,
+    /// The network sets the time when it is there.
+    pub is_on_network_time: bool,
+    /// By its name, or that of the device.
+    pub zone: Option<String>,
+    /// How long the device waits for the reader before it sleeps, in minutes.
+    pub patience: u8,
+}
+
+/// Those that the reader goes through.
+const PATIENCES: [u8; 5] = [5, 10, 15, 30, 60];
+
+impl Options {
+    /// The next one, and the first after the last.
+    pub fn next_patience(&self) -> u8 {
+        let longer = PATIENCES.into_iter().find(|it| *it > self.patience);
+        longer.unwrap_or(PATIENCES[0])
+    }
 }
 
 impl Default for Options {
@@ -24,6 +40,9 @@ impl Default for Options {
             cover: false,
             chapters: true,
             line: false,
+            is_on_network_time: true,
+            zone: None,
+            patience: 10,
         }
     }
 }

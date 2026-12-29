@@ -10,6 +10,7 @@ use super::Scene;
 use crate::action::Action;
 use crate::paint::{FADED, Painter, Pill, SIDE, Size};
 use crate::status;
+use crate::typing::{self, Typing};
 use crate::words::Words;
 
 /// The space at its sides, under it, and the height of a row of keys.
@@ -59,11 +60,49 @@ fn detail(asking: &Asking, words: &Words) -> String {
     }
 }
 
-pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
+pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     let words = scene.words;
-    let Some(asking) = scene.state.asking() else {
-        return;
+    if let Some(asking) = scene.state.asking() {
+        let is_wrong = asking.trouble.is_some() && !asking.is_waiting();
+        let asked = Asked {
+            title: title(asking.question, words),
+            detail: &detail(asking, words),
+            is_wrong,
+        };
+        ask(paint, scene, &asked, &asking.entry);
+    }
+}
+
+/// The same for what the device needs.
+pub fn draw_for_device(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, typing: &Typing) {
+    let words = scene.words;
+    let (title, detail) = match &typing.question {
+        typing::Question::Network => (words.ask_network.to_owned(), ""),
+        typing::Question::Password { network, is_hidden } => {
+            let detail = if *is_hidden {
+                words.password_or_none
+            } else {
+                ""
+            };
+            (words.password_of(network), detail)
+        }
     };
+    let asked = Asked {
+        title: &title,
+        detail,
+        is_wrong: false,
+    };
+    ask(paint, scene, &asked, &typing.entry);
+}
+
+struct Asked<'a> {
+    title: &'a str,
+    detail: &'a str,
+    is_wrong: bool,
+}
+
+fn ask(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, asked: &Asked<'_>, entry: &TextEntry) {
+    let words = scene.words;
     status::line(paint, scene.now, words);
     let side = paint.px(SIDE);
     let width = paint.canvas.bounds().width - 2 * side;
@@ -80,23 +119,22 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     );
     let line = paint.look(Size::Title, BLACK).line;
     let mut row = Rect::new(side, paint.px(270), width, 2 * line);
-    row.y += paint.text(title(asking.question, words), Size::Title, BLACK, row) + paint.px(20);
+    row.y += paint.text(asked.title, Size::Title, BLACK, row) + paint.px(20);
     row.height = 3 * paint.look(Size::Body, FADED).line;
-    let is_wrong = asking.trouble.is_some() && !asking.is_waiting();
-    let shade = if is_wrong { BLACK } else { FADED };
-    paint.text(&detail(asking, words), Size::Body, shade, row);
+    let shade = if asked.is_wrong { BLACK } else { FADED };
+    paint.text(asked.detail, Size::Body, shade, row);
     row.y += row.height + paint.px(20);
     row.height = paint.px(110);
-    field(paint, &asking.entry, row);
+    field(paint, entry, row);
     let size = (
         paint.canvas.bounds().width as u16,
         paint.canvas.bounds().height as u16,
     );
     let keys = place(size);
-    for placed in asking.entry.keys() {
-        key(paint, &asking.entry, *placed, keys, words);
+    for placed in entry.keys() {
+        key(paint, entry, *placed, keys, words);
     }
-    variants(paint, &asking.entry, keys);
+    variants(paint, entry, keys);
     paint.answer(keys, Action::Keyboard);
 }
 

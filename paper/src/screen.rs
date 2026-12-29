@@ -1,5 +1,6 @@
 //! What each screen shows.
 
+mod clock;
 mod comic;
 mod dialog;
 mod downloads;
@@ -14,17 +15,21 @@ mod series;
 mod servers;
 mod settings;
 pub mod sleep;
+mod wifi;
 
 use bathynomos_ink::canvas::{BLACK, Canvas, Rect};
 use bathynomos_ink::text::Align;
 use bathynomos_reader_core::state::{DRIVES, Page, State, Subject, Top};
+use jiff::Zoned;
 
 use crate::action::{Action, Leaf};
+use crate::device::Found;
 use crate::library::Browse;
 use crate::options::Options;
 use crate::paint::{BUTTON, Painter, Size};
 use crate::pictures::Pictures;
 use crate::status::{self, Now};
+use crate::typing::Typing;
 use crate::words::Words;
 
 pub use comic::Strip;
@@ -43,9 +48,15 @@ pub struct Scene<'a> {
     pub list: &'a mut List,
     pub strip: &'a mut Strip,
     pub browse: &'a Browse,
-    pub options: Options,
+    pub options: &'a Options,
+    /// Where the reader is.
+    pub time: &'a Zoned,
     /// The page that is open under the settings.
     pub leaf: Option<Leaf>,
+    /// What the reader types for the device.
+    pub typing: Option<&'a Typing>,
+    /// The network that a question is about.
+    pub network: Option<&'a Found>,
     /// The one that the library is to go to.
     pub letter: &'a mut Option<char>,
     /// The last page that was whole, without what is over it.
@@ -109,6 +120,11 @@ impl List {
 /// book is awaited.
 pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) -> bool {
     let is_whole = match scene.state.page() {
+        _ if let Some(typing) = scene.typing => {
+            keyboard::draw_for_device(paint, scene, typing);
+            scene.settle(paint, true);
+            true
+        }
         Page::Reading if scene.state.novel().is_some() => novel::draw(paint, scene),
         Page::Reading => comic::draw(paint, scene),
         page => {

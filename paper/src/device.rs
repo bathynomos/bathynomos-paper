@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use bathynomos_ink::canvas::{Canvas, Rect};
 use bathynomos_ink::touch::Touch;
+use jiff::Timestamp;
 
 use crate::action::Gauge;
 
@@ -36,6 +37,49 @@ pub struct Status {
     pub network: Network,
     /// Of the one that the device is connected to, where it is known.
     pub network_name: Option<String>,
+    pub wifi: Wifi,
+}
+
+impl Wifi {
+    /// Leaves each network where the reader saw it, though it may not be heard any
+    /// more, and tells the others after them.
+    pub fn keep_order(&mut self, seen: Vec<Found>) {
+        let mut found = std::mem::take(&mut self.found);
+        self.found = seen;
+        for old in &mut self.found {
+            if let Some(at) = found.iter().position(|it| it.name == old.name) {
+                *old = found.remove(at);
+            }
+        }
+        self.found.append(&mut found);
+    }
+}
+
+/// A network that the device hears.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    pub name: String,
+    /// From 1 to 3.
+    pub strength: u8,
+    pub is_secured: bool,
+    /// The device can join it again by itself.
+    pub is_known: bool,
+    pub is_supported: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Joining {
+    UnderWay,
+    Refused,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Wifi {
+    /// What the last search found, each name once.
+    pub found: Vec<Found>,
+    pub is_searching: bool,
+    /// The network that the reader wants last, until it is joined.
+    pub joining: Option<(String, Joining)>,
 }
 
 /// In the steps of the device, from 0 to [`Device::most_light`].
@@ -101,8 +145,15 @@ pub trait Device {
     fn set_airplane(&mut self, is_on: bool);
     /// Leaves airplane mode if need be.
     fn set_wifi(&mut self, is_on: bool);
+    /// [`Event::Status`] tells what it found, and what comes of the two others.
+    fn search_networks(&mut self);
+    /// Without a password, one that is known or has none.
+    fn join_network(&mut self, name: &str, password: Option<&str>);
+    fn forget_network(&mut self, name: &str);
     /// Has the device sleep now, which [`Event::Asleep`] tells.
     fn sleep(&mut self);
+    /// Sets the clock, which it has once this ends.
+    fn set_time(&mut self, time: Timestamp);
     /// The reader touched the screen, which was then drawn again without a fault.
     fn has_answered(&mut self);
     /// The reader is there: the device is not to sleep yet.
@@ -111,3 +162,26 @@ pub trait Device {
 
 /// Hears what happens on the device, from any thread.
 pub type Tell = Arc<dyn Fn(Event) + Send + Sync>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_network_stays_where_it_was_seen() {
+        let found = |name: &str, strength| Found {
+            name: name.to_owned(),
+            strength,
+            is_secured: true,
+            is_known: false,
+            is_supported: true,
+        };
+        let mut wifi = Wifi {
+            found: vec![found("Mill", 3), found("Lantern", 3)],
+            ..Wifi::default()
+        };
+        wifi.keep_order(vec![found("Harbour", 2), found("Lantern", 1)]);
+        let expected = [found("Harbour", 2), found("Lantern", 3), found("Mill", 3)];
+        assert_eq!(wifi.found, expected);
+    }
+}

@@ -6,6 +6,8 @@ use bathynomos_reader_core::novel::PAGES;
 use bathynomos_reader_core::shelf::Progress;
 use jiff::civil::Date;
 
+use crate::zones::Region;
+
 const ENGLISH_DAYS: [&str; 7] = [
     "Monday",
     "Tuesday",
@@ -136,6 +138,28 @@ words! {
     is_off: "Off", "Désactivé";
     connected: "Connected", "Connecté";
     not_connected: "Not connected", "Pas connecté";
+    saved: "Saved", "Enregistré";
+    not_supported: "Not supported", "Pas pris en charge";
+    not_joined: "Could not connect", "Connexion impossible";
+    look_for_networks: "Search", "Rechercher";
+    looking_for_networks: "Searching…", "Recherche…";
+    no_network: "No network was found.", "Aucun réseau trouvé.";
+    patience: "Sleep", "Veille";
+    date_and_time: "Date and time", "Date et heure";
+    network_time: "Set automatically", "Régler automatiquement";
+    network_time_detail: "Over Wi-Fi, once connected.", "Par le Wi-Fi, une fois connecté.";
+    time_zone: "Time zone", "Fuseau horaire";
+    zone_of_device: "That of the device", "Celui de l’appareil";
+    time: "Time", "Heure";
+    day_and_month: "Day and month", "Jour et mois";
+    year: "Year", "Année";
+    change: "Change", "Changer";
+    other_network: "Other network", "Autre réseau";
+    join: "Connect", "Se connecter";
+    forget: "Forget", "Oublier";
+    ask_network: "What is the network called?", "Comment s’appelle le réseau\u{a0}?";
+    password_or_none: "Leave it empty if the network has none.",
+        "Laissez vide si le réseau n’en a pas.";
     sleep: "Sleep", "Mettre en veille";
     asleep: "Asleep", "En veille";
     contents: "Contents", "Sommaire";
@@ -499,6 +523,56 @@ impl Words {
         match self.language {
             Language::English => format!("Remove the download of {books}?"),
             Language::French => format!("Supprimer le téléchargement de {books}{NO_BREAK}?"),
+        }
+    }
+
+    pub const fn language(&self) -> Language {
+        self.language
+    }
+
+    pub const fn region(&self, region: Region) -> &'static str {
+        let (english, french) = match region {
+            Region::Africa => ("Africa", "Afrique"),
+            Region::America => ("Americas", "Amériques"),
+            Region::Antarctica => ("Antarctica", "Antarctique"),
+            Region::Asia => ("Asia", "Asie"),
+            Region::Atlantic => ("Atlantic Ocean", "Océan Atlantique"),
+            Region::Australia => ("Australia", "Australie"),
+            Region::Europe => ("Europe", "Europe"),
+            Region::Indian => ("Indian Ocean", "Océan Indien"),
+            Region::Pacific => ("Pacific Ocean", "Océan Pacifique"),
+        };
+        match self.language {
+            Language::English => english,
+            Language::French => french,
+        }
+    }
+
+    pub fn sleep_after(&self, minutes: u8) -> String {
+        match self.language {
+            Language::English => format!("After {minutes} minutes without a touch."),
+            Language::French => format!("Après {minutes} minutes sans toucher l’écran."),
+        }
+    }
+
+    pub fn password_of(&self, network: &str) -> String {
+        match self.language {
+            Language::English => format!("What is the password of {network}?"),
+            Language::French => format!("Quel est le mot de passe de {network}{NO_BREAK}?"),
+        }
+    }
+
+    pub fn connecting_to(&self, network: &str) -> String {
+        match self.language {
+            Language::English => format!("Connecting to {network}…"),
+            Language::French => format!("Connexion à {network}…"),
+        }
+    }
+
+    pub fn connected_to(&self, network: &str) -> String {
+        match self.language {
+            Language::English => format!("Connected to {network}"),
+            Language::French => format!("Connecté à {network}"),
         }
     }
 

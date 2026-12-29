@@ -1,7 +1,7 @@
 //! The service through which the programs of a Kindle talk to each other, by the
 //! commands that come with its system.
 
-use std::io::{self, BufRead, BufReader};
+use std::io::{self, BufRead, BufReader, Write as _};
 use std::process::{Child, Command, Stdio};
 use std::thread;
 
@@ -37,21 +37,49 @@ impl Property {
         }
     }
 
-    /// Of the first of the tables that some properties are made of.
-    pub fn field(self, field: &str) -> Option<String> {
+    /// The tables that some properties are made of.
+    pub fn tables(self) -> Vec<Table> {
         let told = Command::new("lipc-hash-prop")
             .args(["-n", self.of, self.name])
             .stderr(Stdio::null())
             .output();
         match told {
             Ok(told) if told.status.success() => {
-                read_field(&String::from_utf8(told.stdout).ok()?, field)
+                read_tables(&String::from_utf8_lossy(&told.stdout))
             }
-            Ok(_) => None,
+            Ok(_) => Vec::new(),
             Err(error) => {
                 warn!(%error, name = self.name, "the system cannot be asked");
-                None
+                Vec::new()
             }
+        }
+    }
+
+    /// Nothing of the table is told by the log: it may hold a password.
+    pub fn send(self, table: &Table) {
+        if let Err(error) = self.try_to_send(table) {
+            warn!(%error, name = self.name, "the system refused a table");
+        }
+    }
+
+    fn try_to_send(self, table: &Table) -> io::Result<()> {
+        let mut asked = Command::new("lipc-hash-prop")
+            .args([self.of, self.name])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        // Dropped, it ends what is sent.
+        let sent = asked
+            .stdin
+            .take()
+            .map(|mut it| it.write_all(write(table).as_bytes()));
+        let status = asked.wait()?;
+        sent.transpose()?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(io::Error::other(status.to_string()))
         }
     }
 
@@ -63,14 +91,98 @@ impl Property {
         let value = value.to_string();
         run("lipc-set-prop", &["-i", self.of, self.name, &value]);
     }
+
+    /// The text is not told by the log: it may be the name of a network.
+    pub fn set_text(self, value: &str) {
+        let done = Command::new("lipc-set-prop")
+            .args(["-s", self.of, self.name, value])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        match done {
+            Ok(status) if status.success() => {}
+            Ok(status) => warn!(%status, name = self.name, "the system refused a change"),
+            Err(error) => warn!(%error, name = self.name, "the system cannot be told"),
+        }
+    }
 }
 
-/// Reads a text among the lines `name = "text"` of a table.
-fn read_field(table: &str, field: &str) -> Option<String> {
-    let mut fields = table.lines().filter_map(|line| line.split_once(" = "));
-    let (_, value) = fields.find(|(name, _)| name.trim() == field)?;
-    let text = value.trim_end().strip_prefix('"')?.strip_suffix('"')?;
-    (!text.is_empty()).then(|| text.to_owned())
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Value {
+    Text(String),
+    Number(i32),
+}
+
+/// What some properties are made of.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Table(Vec<(String, Value)>);
+
+impl Table {
+    pub fn with(mut self, name: &str, value: Value) -> Self {
+        self.0.push((name.to_owned(), value));
+        self
+    }
+
+    fn value(&self, name: &str) -> Option<&Value> {
+        let (_, value) = self.0.iter().find(|(it, _)| it == name)?;
+        Some(value)
+    }
+
+    /// None where it is empty.
+    pub fn text(&self, name: &str) -> Option<&str> {
+        match self.value(name)? {
+            Value::Text(text) => Some(text).filter(|it| !it.is_empty()).map(String::as_str),
+            Value::Number(_) => None,
+        }
+    }
+
+    pub fn number(&self, name: &str) -> Option<i32> {
+        match self.value(name)? {
+            Value::Number(number) => Some(*number),
+            Value::Text(_) => None,
+        }
+    }
+
+    pub fn is(&self, name: &str) -> bool {
+        self.text(name) == Some("yes")
+    }
+}
+
+/// Each is a line that numbers it, then its lines `name = "text"` and `name = (number)`.
+fn read_tables(told: &str) -> Vec<Table> {
+    let mut tables = Vec::new();
+    for line in told.lines() {
+        if line.starts_with("Hash Index:") {
+            tables.push(Table::default());
+        } else if let Some(table) = tables.last_mut()
+            && let Some((name, value)) = line.split_once(" = ")
+            && let Some(value) = read_value(value.trim_end())
+        {
+            table.0.push((name.trim().to_owned(), value));
+        }
+    }
+    tables
+}
+
+fn read_value(value: &str) -> Option<Value> {
+    if let Some(number) = value.strip_prefix('(') {
+        let number = number.strip_suffix(')')?;
+        return number.parse().ok().map(Value::Number);
+    }
+    let text = value.strip_prefix('"')?.strip_suffix('"')?;
+    Some(Value::Text(text.to_owned()))
+}
+
+/// As the system reads a table, where a text has its quotes behind a backslash.
+fn write(table: &Table) -> String {
+    let fields = table.0.iter().map(|(name, value)| match value {
+        Value::Text(text) => {
+            let text = text.replace('\\', "\\\\").replace('"', "\\\"");
+            format!("{name} = \"{text}\"")
+        }
+        Value::Number(number) => format!("{name} = ({number})"),
+    });
+    format!("{{ {} }}\n", fields.collect::<Vec<_>>().join(", "))
 }
 
 /// Has the system do this, and waits until it is done.
@@ -132,13 +244,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_text_is_read_from_a_table() {
-        let table =
-            "Hash Index: 0\n\tessid = \"My \"home\" = 5\"\n\tbssid = \"\"\n\tsignal = (4)\n\n";
-        let read = |field| read_field(table, field);
-        assert_eq!(read("essid").as_deref(), Some("My \"home\" = 5"));
-        assert_eq!(read("bssid"), None);
-        assert_eq!(read("signal"), None);
-        assert_eq!(read("psk"), None);
+    fn tables_are_read() {
+        let told = "Hash Index: 0\n\tessid = \"My \"home\" = 5\"\n\tbssid = \"\"\n\tsignal = (4)\n\n\
+                    Hash Index: 1\n\tessid = \"Next door\"\n\tsecured = \"yes\"\n";
+        let tables = read_tables(told);
+        assert_eq!(tables.len(), 2);
+        assert_eq!(tables[0].text("essid"), Some("My \"home\" = 5"));
+        assert_eq!(tables[0].text("bssid"), None);
+        assert_eq!(tables[0].text("signal"), None);
+        assert_eq!(tables[0].number("signal"), Some(4));
+        assert!(tables[1].is("secured"));
+        assert!(!tables[0].is("secured"));
+    }
+
+    #[test]
+    fn a_table_is_written_with_its_quotes_behind_a_backslash() {
+        let table = Table::default()
+            .with("essid", Value::Text(r#"My "home" \ 5"#.to_owned()))
+            .with("store_nw_user_pref", Value::Number(0));
+        let written = r#"{ essid = "My \"home\" \\ 5", store_nw_user_pref = (0) }"#;
+        assert_eq!(write(&table).trim_end(), written);
     }
 }

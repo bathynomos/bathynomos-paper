@@ -9,12 +9,13 @@ use std::time::{Duration, Instant};
 
 use bathynomos_ink::canvas::{Canvas, Rect};
 
+use jiff::Timestamp;
 use tracing::warn;
 
 use crate::cover::Cover;
 use crate::finger;
 use crate::screen::Screen;
-use crate::system::{MOST_LIGHT, System};
+use crate::system::{self, MOST_LIGHT, System};
 use bathynomos_paper::device::{Device, Light, Refresh, Status, Tell};
 
 /// The system only sleeps after minutes without a finger.
@@ -87,6 +88,22 @@ impl Device for Kindle {
 
     fn set_wifi(&mut self, is_on: bool) {
         self.system.set_wifi(is_on);
+    }
+
+    fn search_networks(&mut self) {
+        self.system.search_networks();
+    }
+
+    fn join_network(&mut self, name: &str, password: Option<&str>) {
+        self.system.join_network(name, password);
+    }
+
+    fn forget_network(&mut self, name: &str) {
+        self.system.forget_network(name);
+    }
+
+    fn set_time(&mut self, time: Timestamp) {
+        system::set_time(time);
     }
 
     fn sleep(&mut self) {

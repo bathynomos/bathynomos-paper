@@ -13,6 +13,12 @@ SPDX-FileCopyrightText = "2023 Phosphor Icons"
 SPDX-License-Identifier = "MIT"
 
 [[annotations]]
+path = "paper/assets/cldr/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2004-2026 Unicode, Inc."
+SPDX-License-Identifier = "Unicode-3.0"
+
+[[annotations]]
 path = "kindle/package/notices/musl/**"
 precedence = "override"
 SPDX-FileCopyrightText = "2005-2020 Rich Felker, et al."

@@ -181,7 +181,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-kit"
 version = "0.4.5"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=ec60a2815502f0271209aeebe9123807a4fdb3bb#ec60a2815502f0271209aeebe9123807a4fdb3bb"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=32ef597e68b43f120a0fb17b43efb3a59a3ac68a#32ef597e68b43f120a0fb17b43efb3a59a3ac68a"
 dependencies = [
  "bathynomos-controller",
  "fs4",
@@ -216,7 +216,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-novel"
 version = "0.4.5"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=ec60a2815502f0271209aeebe9123807a4fdb3bb#ec60a2815502f0271209aeebe9123807a4fdb3bb"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=32ef597e68b43f120a0fb17b43efb3a59a3ac68a#32ef597e68b43f120a0fb17b43efb3a59a3ac68a"
 dependencies = [
  "hypher",
  "image",
@@ -256,6 +256,7 @@ dependencies = [
  "cc",
  "clap",
  "evdev",
+ "jiff",
  "tempfile",
  "tracing",
  "tracing-subscriber",
@@ -265,7 +266,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-reader-core"
 version = "0.4.5"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=ec60a2815502f0271209aeebe9123807a4fdb3bb#ec60a2815502f0271209aeebe9123807a4fdb3bb"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=32ef597e68b43f120a0fb17b43efb3a59a3ac68a#32ef597e68b43f120a0fb17b43efb3a59a3ac68a"
 dependencies = [
  "base64 0.22.1",
  "bathynomos-controller",
@@ -293,7 +294,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-reader-pdf"
 version = "0.4.5"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=ec60a2815502f0271209aeebe9123807a4fdb3bb#ec60a2815502f0271209aeebe9123807a4fdb3bb"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=32ef597e68b43f120a0fb17b43efb3a59a3ac68a#32ef597e68b43f120a0fb17b43efb3a59a3ac68a"
 dependencies = [
  "anyhow",
  "hayro",
@@ -1111,6 +1112,7 @@ checksum = "175dc66334db3b9ab9985bf8b61cfed50dc16d20964bb47f9e479adcae984a7f"
 dependencies = [
  "jiff-core",
  "jiff-static",
+ "jiff-tzdb",
  "log",
  "portable-atomic",
  "portable-atomic-util",
@@ -1138,6 +1140,12 @@ dependencies = [
  "quote",
  "syn 2.0.119",
 ]
+
+[[package]]
+name = "jiff-tzdb"
+version = "0.1.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0980fca2cc272465bd60e82397607ba9f33add9e48defd77923301bbd03808f2"
 
 [[package]]
 name = "jni"

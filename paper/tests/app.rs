@@ -14,17 +14,31 @@ use anyhow::anyhow;
 use bathynomos_ink::canvas::{Canvas, Rect, Shade};
 use bathynomos_ink::touch::{Phase, Touch};
 use bathynomos_paper::app::{self, App, Happening};
-use bathynomos_paper::device::{Device, Event, Light, Network, Refresh, Status};
+use bathynomos_paper::device::{Device, Event, Found, Light, Network, Refresh, Status, Wifi};
 use bathynomos_paper::words::Language;
 use image::{ImageFormat, Luma, Pixel};
+use jiff::Timestamp;
 use zip::write::SimpleFileOptions;
 
 const SCREEN: (u16, u16) = (1236, 1648);
 const MIDDLE: (i32, i32) = (618, 1000);
 const PATIENCE: Duration = Duration::from_secs(20);
 
+type Joined = (String, Option<String>);
+
+fn network(name: &str, is_secured: bool) -> Found {
+    Found {
+        name: name.to_owned(),
+        strength: 3,
+        is_secured,
+        is_known: false,
+        is_supported: true,
+    }
+}
+
 struct Screen {
     show: Sender<(Canvas, Refresh)>,
+    joined: Sender<Joined>,
     has_answered: Arc<AtomicBool>,
 }
 
@@ -45,6 +59,10 @@ impl Device for Screen {
             is_charging: false,
             network: Network::Away,
             network_name: None,
+            wifi: Wifi {
+                found: vec![network("Harbour", true), network("Lantern", false)],
+                ..Wifi::default()
+            },
         }
     }
 
@@ -67,6 +85,17 @@ impl Device for Screen {
 
     fn set_wifi(&mut self, _: bool) {}
 
+    fn search_networks(&mut self) {}
+
+    fn join_network(&mut self, name: &str, password: Option<&str>) {
+        let joined = (name.to_owned(), password.map(str::to_owned));
+        self.joined.send(joined).ok();
+    }
+
+    fn forget_network(&mut self, _: &str) {}
+
+    fn set_time(&mut self, _: Timestamp) {}
+
     fn sleep(&mut self) {}
 
     fn has_answered(&mut self) {
@@ -79,6 +108,7 @@ impl Device for Screen {
 struct Run {
     happen: Sender<Happening>,
     screens: Receiver<(Canvas, Refresh)>,
+    joined: Receiver<Joined>,
     has_answered: Arc<AtomicBool>,
     app: JoinHandle<anyhow::Result<()>>,
 }
@@ -87,11 +117,13 @@ impl Run {
     fn start(kept: &Path, books: &Path) -> Self {
         let (happen, happenings) = mpsc::channel();
         let (show, screens) = mpsc::channel();
+        let (join, joined) = mpsc::channel();
         let (kept, books) = (kept.to_owned(), vec![books.to_owned()]);
         let tell = happen.clone();
         let has_answered = Arc::new(AtomicBool::new(false));
         let screen = Screen {
             show,
+            joined: join,
             has_answered: Arc::clone(&has_answered),
         };
         let app = thread::spawn(move || {
@@ -103,6 +135,7 @@ impl Run {
         Self {
             happen,
             screens,
+            joined,
             has_answered,
             app,
         }
@@ -272,7 +305,7 @@ fn a_book_that_is_resumed_shows_its_cover_first_if_it_is_wanted() -> anyhow::Res
     run.wait_for((115, 1518), 0)?;
     run.tap((1060, 1540))?;
     run.wait_for((1010, 1518), 0)?;
-    run.tap((1110, 560))?;
+    run.tap((1110, 1010))?;
     let switch = (1124, 438);
     run.wait_for(switch, 255)?;
     run.tap(switch)?;
@@ -359,5 +392,40 @@ fn the_panel_opens_over_a_page_and_leads_to_the_settings() -> anyhow::Result<()>
     run.tap(home)?;
     // The cover of the book that was read, on the home screen.
     run.wait_for((220, 500), 51)?;
+    run.quit()
+}
+
+#[test]
+fn a_network_is_joined_with_what_is_typed() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    fs::create_dir_all(&books)?;
+    let run = Run::start(&kept, &books);
+    run.wait_for((115, 1518), 0)?;
+    run.tap((1060, 1540))?;
+    run.wait_for((1010, 1518), 0)?;
+    run.tap((1086, 518))?;
+    // The switch of the Wi-Fi, then the two networks.
+    run.wait_for((1092, 438), 0)?;
+    run.tap((400, 858))?;
+    assert_eq!(
+        run.joined.recv_timeout(PATIENCE)?,
+        ("Lantern".to_owned(), None)
+    );
+    run.tap((400, 742))?;
+    // The keyboard: too short, nothing is done.
+    let (one, done) = ((70, 1034), (1114, 1562));
+    run.wait_for((118, 1430), 0)?;
+    for _ in 0..7 {
+        run.tap(one)?;
+    }
+    run.tap(done)?;
+    run.tap(one)?;
+    run.tap(done)?;
+    let typed = Some("11111111".to_owned());
+    assert_eq!(
+        run.joined.recv_timeout(PATIENCE)?,
+        ("Harbour".to_owned(), typed)
+    );
     run.quit()
 }

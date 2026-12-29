@@ -2,16 +2,21 @@
 
 use bathynomos_reader_core::state::Setting;
 
-use super::Scene;
 use super::parts::{Answer, back, entry, head, tabs, titled};
+use super::{Scene, clock, wifi};
 use crate::action::{Action, Leaf, Switch};
 use crate::paint::{Painter, Pill, SIDE};
 use crate::status;
 
 pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     let words = scene.words;
-    if let Some(Leaf::Reading) = scene.leaf {
-        return reading(paint, scene);
+    match scene.leaf {
+        Some(Leaf::Wifi) => return wifi::draw(paint, scene),
+        Some(Leaf::Clock) => return clock::draw(paint, scene),
+        Some(Leaf::Regions) => return clock::regions(paint, scene),
+        Some(Leaf::Cities(region)) => return clock::cities(paint, scene, region),
+        Some(Leaf::Reading) => return reading(paint, scene),
+        None => {}
     }
     let top = head(paint, scene, words.settings);
     let names = scene.state.server_names();
@@ -32,6 +37,15 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
         (words.servers, &detail),
         (Answer::Button(answer), choose),
     );
+    let told = (words.wifi, &*status::connection(scene.now, words));
+    let open = (Answer::Button(words.open), Action::Leaf(Leaf::Wifi));
+    let bottom = entry(paint, bottom, told, open);
+    let now = format!("{}, {}", scene.now.date, scene.now.time);
+    let open = (Answer::Button(words.open), Action::Leaf(Leaf::Clock));
+    let bottom = entry(paint, bottom, (words.date_and_time, &now), open);
+    let told = (words.patience, &*words.sleep_after(scene.options.patience));
+    let change = (Answer::Button(words.change), Action::Patience);
+    let bottom = entry(paint, bottom, told, change);
     let told = (words.reading, words.reading_detail);
     let open = (Answer::Button(words.open), Action::Leaf(Leaf::Reading));
     let bottom = entry(paint, bottom, told, open);
@@ -48,7 +62,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
 /// Where one is in a book, and what tells it.
 fn reading(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     let (words, options) = (scene.words, scene.options);
-    let mut top = leaf(paint, scene, words.reading);
+    let mut top = leaf(paint, scene, words.reading, words.settings);
     let is_printed = scene.state.preferences().text.is_printed;
     for (told, is_on, switch) in [
         (
@@ -78,10 +92,10 @@ fn reading(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     tabs(paint, scene);
 }
 
-/// The way back to the settings, and the title of this page of them. Tells where it
-/// ends.
-fn leaf(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, title: &str) -> i32 {
+/// The way back to the page above, and the title of this page of the settings. Tells
+/// where it ends.
+pub fn leaf(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, title: &str, above: &str) -> i32 {
     status::line(paint, scene.now, scene.words);
-    let top = back(paint, scene.words.settings) + paint.px(36);
+    let top = back(paint, above) + paint.px(36);
     titled(paint, top, title)
 }
