@@ -4,6 +4,16 @@
       "name": "BathynomOS Paper",
       "action": "./start.sh",
       "exitmenu": true
+    },
+    {
+      "name": "Open Paper as the Kindle starts",
+      "action": "./startup/install.sh",
+      "exitmenu": false
+    },
+    {
+      "name": "No longer open Paper as the Kindle starts",
+      "action": "./startup/remove.sh",
+      "exitmenu": false
     }
   ]
 }

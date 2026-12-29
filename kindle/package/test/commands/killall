@@ -1,0 +1,7 @@
+#!/bin/sh
+# Freezes and thaws, one at a time as they are asked for.
+signal=$1
+shift
+for name in "$@"; do
+  echo "killall $signal $name" >> /mnt/us/calls
+done

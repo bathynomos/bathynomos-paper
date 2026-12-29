@@ -1,11 +1,11 @@
 //! What the application does with what happens: a finger, the pictures that come,
 //! what the servers answer.
 
-use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
+use std::{io, mem};
 
 use anyhow::Context;
 use bathynomos_design::text_entry::{self, Arrangement, Input};
@@ -143,6 +143,8 @@ pub struct App<D> {
     warned: Option<u8>,
     finger: Finger,
     held: Option<Held>,
+    /// Whether the reader touched the screen since it last changed.
+    is_touched: bool,
     /// What is on the screen, and what answers there.
     seen: Canvas,
     /// The last page that was whole, without what is over it.
@@ -234,6 +236,7 @@ impl<D: Device> App<D> {
             warned: None,
             finger: Finger::new(FAR * i32::from(size.0) / DRAWN_FOR),
             held: None,
+            is_touched: false,
             seen: Canvas::new(size.0, size.1),
             page: Canvas::new(size.0, size.1),
             places: Places::default(),
@@ -423,6 +426,7 @@ impl<D: Device> App<D> {
             return;
         }
         self.device.stay_awake();
+        self.is_touched = true;
         let action = self.places.at(touch.x, touch.y);
         if touch.phase == Phase::Down {
             self.held = action.and_then(|(place, action)| match action {
@@ -632,6 +636,9 @@ impl<D: Device> App<D> {
             let refresh = self.refresh(area, was_read);
             self.device.show(&canvas, area, refresh)?;
             (self.seen, self.is_lost) = (canvas, false);
+            if mem::take(&mut self.is_touched) {
+                self.device.has_answered();
+            }
         }
         Ok(())
     }

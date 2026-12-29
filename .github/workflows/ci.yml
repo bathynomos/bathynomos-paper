@@ -79,7 +79,7 @@ jobs:
       - uses: ./.github/actions/packages
         with:
           packages: qemu-user-static shellcheck zip
-      - run: shellcheck --exclude=SC1091 kindle/package/*.sh kindle/package/extension/*.sh
+      - run: shellcheck --exclude=SC1091 kindle/package/*.sh kindle/package/extension/*.sh kindle/package/extension/startup/*.sh
       - uses: ./.github/actions/toolchain
       - run: rustup target add "$TARGET"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -106,6 +106,15 @@ jobs:
         with:
           name: kindle
           path: ${{ env.FILE }}*
+
+  startup:
+    name: Start of a Kindle
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: kindle/package/check-startup.sh
 
   dependencies:
     name: Dependency policy

@@ -1,0 +1,3 @@
+#!/bin/sh
+# A minute takes a second.
+exec /bin/sleep $(($1 / 60))

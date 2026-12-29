@@ -1,11 +1,16 @@
 #!/bin/sh
 # Gives the screen to BathynomOS Paper, and then back to the system of the Kindle.
+# Usage: start.sh [<drive of the books> <directory to empty once Paper answers>]
 
-extension=$(cd "$(dirname "$0")" && pwd)
-storage=${extension%/extensions/*}
+programs=$(cd "$(dirname "$0")" && pwd)
+storage=${1:-${programs%/extensions/*}}
+extension=$storage/extensions/bathynomos-paper
+starts=$2
 running=/var/tmp/bathynomos-paper
 screen=$running/screen
-services="stored webreader kfxreader kfxview todo tmd rcm archive scanner otav3 otaupd"
+# Without tmd, the storage of a Kindle was reported to fill up within days (KOReader issue
+# 16630): it stays.
+services="stored webreader kfxreader kfxview todo rcm archive scanner otav3 otaupd"
 [ -e /etc/upstart/statusbar.conf ] && services="$services statusbar"
 
 # It takes a moment to come: a second touch on it does nothing. What a run that was
@@ -35,8 +40,18 @@ give_back() {
   lipc-set-prop com.lab126.appmgrd start app://com.lab126.booklet.home
   rm -rf "$running"
 }
+# The Kindle turns off, unless the usual interface is still there: nothing is to start
+# again, nor to stay frozen.
+end() {
+  initctl status framework | grep -q start/running && exit 1
+  trap - EXIT
+  killall -CONT volumd awesome
+  rm -rf "$running"
+  exit 1
+}
 trap give_back EXIT
-trap 'exit 1' HUP INT TERM
+trap 'exit 1' HUP INT
+trap end TERM
 
 # The menu that started this has closed.
 sleep 1
@@ -51,4 +66,5 @@ done
 killall -STOP volumd
 
 mkdir -p "$storage/books" "$extension/kept"
-"$extension/bathynomos-paper-kindle" --kept "$extension/kept" "$storage/books" 2> "$extension/log.txt"
+"$programs/bathynomos-paper-kindle" --kept "$extension/kept" ${starts:+--starts "$starts"} \
+  "$storage/books" 2> "$extension/log.txt"
