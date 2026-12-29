@@ -181,7 +181,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-kit"
 version = "0.4.5"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=59003feb1f6d4101ba8a434556330064a5d06f1f#59003feb1f6d4101ba8a434556330064a5d06f1f"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=86eba9605558bf5a9c7d7429c3475692297122c9#86eba9605558bf5a9c7d7429c3475692297122c9"
 dependencies = [
  "bathynomos-controller",
  "fs4",
@@ -216,11 +216,12 @@ dependencies = [
 [[package]]
 name = "bathynomos-novel"
 version = "0.4.5"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=59003feb1f6d4101ba8a434556330064a5d06f1f#59003feb1f6d4101ba8a434556330064a5d06f1f"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=86eba9605558bf5a9c7d7429c3475692297122c9#86eba9605558bf5a9c7d7429c3475692297122c9"
 dependencies = [
  "hypher",
  "image",
  "quick-xml",
+ "serde",
  "swash",
  "thiserror",
  "unicode-linebreak",
@@ -267,7 +268,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-reader-core"
 version = "0.4.5"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=59003feb1f6d4101ba8a434556330064a5d06f1f#59003feb1f6d4101ba8a434556330064a5d06f1f"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=86eba9605558bf5a9c7d7429c3475692297122c9#86eba9605558bf5a9c7d7429c3475692297122c9"
 dependencies = [
  "base64 0.22.1",
  "bathynomos-controller",
@@ -295,7 +296,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-reader-pdf"
 version = "0.4.5"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=59003feb1f6d4101ba8a434556330064a5d06f1f#59003feb1f6d4101ba8a434556330064a5d06f1f"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=86eba9605558bf5a9c7d7429c3475692297122c9#86eba9605558bf5a9c7d7429c3475692297122c9"
 dependencies = [
  "anyhow",
  "hayro",
