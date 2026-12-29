@@ -28,6 +28,7 @@ use bathynomos_reader_core::worker::Kept;
 use jiff::Zoned;
 
 use crate::action::{Action, Side};
+use crate::books::Books;
 use crate::device::{Device, Event, Light, Network, Refresh};
 use crate::paint::{DRAWN_FOR, Painter, share_at};
 use crate::pictures::{Came, Pictures};
@@ -129,11 +130,18 @@ enum Held {
     Slider(Rect, Action),
 }
 
+/// What was kept by the last run.
+pub struct Opened {
+    session: Session,
+    drives: Arc<Drives>,
+}
+
 pub struct App<D> {
     device: D,
     words: &'static Words,
     writer: Writer,
     session: Session,
+    books: Books,
     pictures: Pictures,
     now: Now,
     lists: Lists,
@@ -164,7 +172,7 @@ pub struct App<D> {
 }
 
 /// What was kept in this directory by the last run.
-pub fn open(kept: &Path, locale: &str) -> anyhow::Result<Session> {
+pub fn open(kept: &Path, locale: &str) -> anyhow::Result<Opened> {
     let store = Store::new(kept.join("downloads"));
     let covers = files::covers(kept.join("covers"));
     let of_drives = files::covers_of_drives(kept.join("covers-of-drives"));
@@ -173,7 +181,7 @@ pub fn open(kept: &Path, locale: &str) -> anyhow::Result<Session> {
         .places()
         .context("cannot read where the books were left")?;
     let drives = Arc::new(Drives::new(DRIVES, places).keeping(of_drives));
-    let library = Library::open(&kept, store, covers, drives);
+    let library = Library::open(&kept, store, covers, Arc::clone(&drives));
     let library = library.context("cannot read what was kept")?;
     let mut text = Text::default();
     text.theme = Theme::Light;
@@ -186,7 +194,7 @@ pub fn open(kept: &Path, locale: &str) -> anyhow::Result<Session> {
     let session = Session::open(kept, library, preferences);
     let mut session = session.context("cannot read what was kept")?;
     session.state.ask_for_whole_words();
-    Ok(session)
+    Ok(Opened { session, drives })
 }
 
 /// The time that the reader reads on a clock.
@@ -199,15 +207,24 @@ impl<D: Device> App<D> {
     pub fn start(
         device: D,
         words: &'static Words,
-        mut session: Session,
+        opened: Opened,
         directories: Vec<PathBuf>,
         happen: &Sender<Happening>,
     ) -> anyhow::Result<Self> {
         let writer = Writer::new([MANROPE.into()]);
         let writer = writer.context("the typeface of the interface cannot be read")?;
+        let Opened {
+            mut session,
+            drives,
+        } = opened;
         let news = happen.clone();
         let learn = Arc::new(move |it| news.send(Happening::News(it)).is_ok());
-        let gallery = session.start(directories, LIMITS, learn)?;
+        let gallery = session.start(directories.clone(), LIMITS, learn)?;
+        let found = happen.clone();
+        let books = Books::follow(drives, directories, move || {
+            let news = News::Drives { is_plugged: true };
+            found.send(Happening::News(news)).ok();
+        })?;
         let pictures = happen.clone();
         // Once the application has ended, nobody waits for them any more.
         let tell = Arc::new(move |came| {
@@ -229,6 +246,7 @@ impl<D: Device> App<D> {
             words,
             writer,
             session,
+            books,
             pictures: Pictures::new(gallery, tell),
             lists: Lists::default(),
             strip: Strip::default(),
@@ -321,6 +339,9 @@ impl<D: Device> App<D> {
                 self.look_at_status();
                 self.draw_in(Duration::ZERO);
             }
+            Happening::Device(Event::Copying) if self.is_asleep => {}
+            Happening::Device(Event::Copying) => self.device.stay_awake(),
+            Happening::Device(Event::Books) => self.books.look_again(),
             Happening::News(news) => self.learn(news),
             Happening::Came(came) => {
                 if self.pictures.take(came) {

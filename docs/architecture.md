@@ -4,6 +4,7 @@
 |---|---|---|
 | `ink/` | Drawing for electronic ink, and what a finger means | Pixels |
 | `paper/` | The screens, the words, and what each touch does | `device::Device`, a device whatever its maker |
+| `mtp/` | The files of a drive, shown to a computer through a USB cable | The FunctionFS of Linux |
 | `kindle/` | A Kindle: its screen, finger, light, battery, Wi-Fi and sleep; the program, and its package | The system of a Kindle |
 | `xtask/` | Developer tasks | |
 

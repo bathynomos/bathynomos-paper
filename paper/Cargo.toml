@@ -14,7 +14,7 @@ bathynomos-ink.workspace = true
 bathynomos-kit.workspace = true
 bathynomos-reader-core.workspace = true
 fast_image_resize = "5"
-jiff = { version = "0.2", default-features = false, features = ["std", "tz-system"] }
+jiff.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

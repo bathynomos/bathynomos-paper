@@ -50,6 +50,10 @@ pub enum Event {
     Asleep,
     /// The screen is the application's again.
     Awake,
+    /// A computer copies a file to the device: told about once a second meanwhile.
+    Copying,
+    /// The books of the device may not be what they were.
+    Books,
     /// The application can do nothing more for the reader, and is to end.
     Quit,
 }

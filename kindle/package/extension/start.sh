@@ -42,6 +42,7 @@ can_start() {
 give_back() {
   trap '' HUP INT TERM
   trap - EXIT
+  "$programs/usb.sh" give "$running"
   killall -CONT awesome volumd
   while read -r service; do
     is_turning_off && break
@@ -54,6 +55,8 @@ give_back() {
 trap give_back EXIT
 trap 'exit 1' HUP INT TERM
 
+# A computer would take the books away while they are read: Paper shows them to it itself.
+killall -STOP volumd
 # The menu that started this has closed.
 sleep 1
 # The window manager would put other windows above Paper.
@@ -61,9 +64,9 @@ killall -STOP awesome
 for service in $services; do
   stop "$service" && echo "$service" >> "$stopped"
 done
-# A computer would take the books away while they are read.
-killall -STOP volumd
+shown=
+"$programs/usb.sh" take "$running" && shown=$running/usb
 
 mkdir -p "$storage/books" "$extension/kept"
 "$programs/bathynomos-paper-kindle" --kept "$extension/kept" ${starts:+--starts "$starts"} \
-  "$storage/books" 2> "$extension/log.txt"
+  ${shown:+--usb "$shown" --drive "$storage"} "$storage/books" 2> "$extension/log.txt"

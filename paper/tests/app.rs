@@ -89,9 +89,9 @@ impl Run {
             has_answered: Arc::clone(&has_answered),
         };
         let app = thread::spawn(move || {
-            let session = app::open(&kept, "en")?;
+            let opened = app::open(&kept, "en")?;
             let words = Language::English.words();
-            App::start(screen, words, session, books, &tell)?.run(&happenings)?;
+            App::start(screen, words, opened, books, &tell)?.run(&happenings)?;
             Ok(())
         });
         Self {
@@ -188,4 +188,18 @@ fn a_comic_is_read_and_opens_again_where_it_was_left() -> anyhow::Result<()> {
     run.wait_for(MIDDLE, 102)?;
     run.quit()?;
     Ok(())
+}
+
+#[test]
+fn a_book_that_a_computer_brings_is_there_at_once() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    fs::create_dir_all(&books)?;
+    let run = Run::start(&kept, &books);
+    run.wait_for(MIDDLE, 255)?;
+    comic(&books.join("Harbour T01.cbz"), &[51, 102])?;
+    run.happen.send(Happening::Device(Event::Copying))?;
+    run.happen.send(Happening::Device(Event::Books))?;
+    run.wait_for((180, 500), 51)?;
+    run.quit()
 }
