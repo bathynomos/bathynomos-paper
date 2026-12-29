@@ -65,6 +65,14 @@ impl Language {
         }
     }
 
+    /// The time zone of most of those who read it, if there is one.
+    pub const fn likely_zone(self) -> Option<&'static str> {
+        match self {
+            Self::English => None,
+            Self::French => Some("Europe/Paris"),
+        }
+    }
+
     pub const fn words(self) -> &'static Words {
         match self {
             Self::English => &ENGLISH,
@@ -135,10 +143,6 @@ words! {
     close: "Close", "Fermer";
     back: "Back", "Retour";
     cancel: "Cancel", "Annuler";
-    previous: "Previous", "Précédent";
-    next: "Next", "Suivant";
-    previous_volume: "Previous volume", "Volume précédent";
-    next_volume: "Next volume", "Volume suivant";
     read: "Read", "Lire";
     finished: "Finished", "Lu";
     loading: "Loading…", "Chargement…";
@@ -159,6 +163,10 @@ words! {
     network_time_detail: "Over Wi-Fi, once connected.", "Par le Wi-Fi, une fois connecté.";
     time_zone: "Time zone", "Fuseau horaire";
     zone_of_device: "That of the device", "Celui de l’appareil";
+    zone_question: "Which time zone are you in?", "Quel est votre fuseau horaire\u{a0}?";
+    zone_detail: "The time is set by the network, which does not tell where you are.",
+        "L’heure est réglée par le réseau, qui ne dit pas où vous êtes.";
+    choose_zone: "Choose a city", "Choisir une ville";
     time: "Time", "Heure";
     day_and_month: "Day and month", "Jour et mois";
     year: "Year", "Année";
@@ -171,7 +179,7 @@ words! {
         "Laissez vide si le réseau n’en a pas.";
     asleep: "Asleep", "En veille";
     contents: "Contents", "Sommaire";
-    text: "Text", "Texte";
+    text: "Font and size", "Police et taille";
     typeface: "Typeface", "Police";
     size: "Size", "Taille";
     margins: "Margins", "Marges";
@@ -186,8 +194,6 @@ words! {
     light: "Light", "Clair";
     dark: "Dark", "Sombre";
     page_number: "Page number", "Numéro de page";
-    shown: "Shown", "Affiché";
-    hidden: "Hidden", "Masqué";
     one_page: "One page", "Une page";
     two_pages: "Two pages", "Deux pages";
     strip: "Strip", "Défilement";
@@ -273,8 +279,6 @@ words! {
     printed: "Pages of the printed book", "Pages du livre imprimé";
     printed_detail: "The numbers of the paper edition, or an estimate.",
         "Les numéros de l’édition papier, ou une estimation.";
-    previous_chapter: "Previous chapter", "Chapitre précédent";
-    next_chapter: "Next chapter", "Chapitre suivant";
     server_detail: "Komga, Kavita, Jellyfin or OPDS, on a computer of your home or elsewhere. Several can be linked.",
         "Komga, Kavita, Jellyfin ou OPDS, sur un ordinateur chez vous ou ailleurs. Vous pouvez en relier plusieurs.";
     link: "Link", "Relier";

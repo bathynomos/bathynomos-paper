@@ -391,9 +391,20 @@ fn the_panel_opens_over_a_page_and_leads_to_the_settings() -> anyhow::Result<()>
     run.swipe((70, 820), 300)?;
     run.wait_for(wifi, 51)?;
 
-    // The same come with a touch in the middle, and the light is one of them.
-    run.tap(MIDDLE)?;
-    run.wait_for(wifi, 0)?;
+    // The same come with a finger that goes down from the middle, or a touch there or
+    // at the top, and the light is one of them.
+    for way in 0..3 {
+        match way {
+            0 => run.swipe(MIDDLE, 1400)?,
+            1 => run.tap((1200, 60))?,
+            _ => run.tap(MIDDLE)?,
+        }
+        run.wait_for(wifi, 0)?;
+        if way < 2 {
+            run.tap(MIDDLE)?;
+            run.wait_for(wifi, 51)?;
+        }
+    }
     let (more, first_block) = ((1068, 290), (260, 290));
     run.tap(more)?;
     run.wait_for(first_block, 0)?;

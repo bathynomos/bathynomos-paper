@@ -9,15 +9,12 @@ use crate::paint::{BETWEEN, BUTTON, FADED, Painter, Pill, SIDE, Size, icon_only}
 use crate::screen::sheet;
 use crate::words::Words;
 
-/// What is under this is not the line at the top any more. A finger that goes down from
-/// above it opens the panel.
-pub const UNDER: i32 = 104;
+/// What is under this is not the line at the top any more.
+const UNDER: i32 = 104;
 /// The top of the buttons under the line.
 pub const BUTTONS: i32 = 124;
 
 const ICON: i32 = 48;
-/// The mark of what a finger pulls.
-const HANDLE: (i32, i32) = (120, 8);
 
 /// The controls: the top of the first light, and from one to the next.
 const LIGHT: i32 = BUTTONS + BUTTON + 28;
@@ -104,18 +101,10 @@ fn state(
     left
 }
 
-fn handle(paint: &mut Painter<'_, Action>, top: i32) {
-    let (width, height) = (paint.px(HANDLE.0), paint.px(HANDLE.1));
-    let left = (paint.canvas.bounds().width - width) / 2;
-    let place = Rect::new(left, top, width, height);
-    paint.canvas.round(place, height / 2, BLACK);
-}
-
 /// At the top of the pages that are not those of a book.
 pub fn line(paint: &mut Painter<'_, Action>, now: &Now, words: &Words) {
     let (width, side) = (paint.canvas.bounds().width, paint.px(SIDE));
     let (top, height) = (paint.px(26), paint.px(80));
-    handle(paint, paint.px(14));
     let time = Rect::new(side, top, paint.width(&now.time, Size::Body), height);
     paint.middle_line(&now.time, Size::Body, BLACK, time);
     let left = time.right() + paint.px(24);
@@ -170,7 +159,7 @@ fn light(
 /// The time, the battery, the network and the light, at the top of the screen, over a
 /// page or over that of a book. What is at the left of its buttons is the caller's.
 pub fn controls(paint: &mut Painter<'_, Action>, now: &Now, words: &Words) {
-    let gauges = [("sun", Gauge::Brightness), ("moon", Gauge::Warmth)];
+    let gauges = [("sun", Gauge::Brightness), ("thermometer", Gauge::Warmth)];
     let gauges = gauges.map(|(icon, gauge)| now.light.step(gauge).map(|step| (icon, gauge, step)));
     let gauges = gauges.into_iter().flatten();
     let screen = paint.canvas.bounds();
@@ -185,7 +174,7 @@ pub fn controls(paint: &mut Painter<'_, Action>, now: &Now, words: &Words) {
             Action::Wifi,
         ),
         ("airplane", network == Network::Airplane, Action::Airplane),
-        ("power", false, Action::Sleep),
+        ("moon", false, Action::Sleep),
         ("gear-six", false, Action::Tab(Tab::Settings)),
     ];
     let step = paint.px(BUTTON + BETWEEN);

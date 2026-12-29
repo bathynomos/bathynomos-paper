@@ -41,7 +41,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     let zone = scene.time.time_zone().iana_name();
     let zone = zone.map_or(words.zone_of_device, |it| zones::name(it, words.language()));
     let told = (words.time_zone, zone);
-    let change = (Answer::Button(words.change), Action::Leaf(Leaf::Regions));
+    let change = (Answer::Open, Action::Leaf(Leaf::Regions));
     let top = entry(paint, top, told, change);
     if !options.is_on_network_time {
         turned(paint, scene, top);

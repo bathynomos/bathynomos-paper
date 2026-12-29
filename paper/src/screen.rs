@@ -17,7 +17,7 @@ mod settings;
 pub mod sleep;
 mod wifi;
 
-pub use parts::sheet;
+pub use parts::{sheet, top};
 
 use bathynomos_ink::canvas::{BLACK, Canvas, Rect};
 use bathynomos_ink::text::Align;
@@ -61,6 +61,8 @@ pub struct Scene<'a> {
     pub typing: Option<&'a Typing>,
     /// The network that a question is about.
     pub network: Option<&'a Found>,
+    /// The time zone is asked.
+    pub is_zone_asked: bool,
     /// The one that the library is to go to.
     pub letter: &'a mut Option<char>,
     /// The last page that was whole, without what is over it.

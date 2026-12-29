@@ -363,7 +363,10 @@ fn turns(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, initials: &[char]) 
     if let Some((first, last)) = range {
         let range = words.from_to(&first.to_string(), &last.to_string());
         let text = format!("{range}  ·  {place}");
-        let pill = label(&text, false);
+        let pill = Pill {
+            icon: Some("caret-up"),
+            ..label(&text, false)
+        };
         let left = (screen - paint.pill_width(pill)) / 2;
         paint.pill((left, top), pill, Action::Card(Card::Letters));
     } else {

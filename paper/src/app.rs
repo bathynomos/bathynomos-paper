@@ -261,6 +261,8 @@ pub struct App<D> {
     /// Whether the network is to be asked for the time.
     is_time_due: bool,
     is_time_asked: bool,
+    /// The network set the time, and where the reader is was never told.
+    is_zone_due: bool,
     happen: Sender<Happening>,
 }
 
@@ -387,6 +389,7 @@ impl<D: Device> App<D> {
             zone,
             is_time_due: true,
             is_time_asked: false,
+            is_zone_due: false,
             happen: happen.clone(),
             device,
         };
@@ -697,11 +700,15 @@ impl<D: Device> App<D> {
         self.is_time_asked = false;
         match told.map(|it| it.behind()) {
             None => self.is_time_due = true,
-            Some(behind) if self.chosen.options.is_on_network_time && behind.abs() >= NEAR => {
-                match Timestamp::now().checked_add(behind) {
-                    Ok(time) => self.set_time(time),
-                    Err(error) => warn!(%error, "the network tells no time"),
+            Some(behind) if self.chosen.options.is_on_network_time => {
+                self.is_zone_due = self.chosen.options.zone.is_none();
+                if behind.abs() >= NEAR {
+                    match Timestamp::now().checked_add(behind) {
+                        Ok(time) => self.set_time(time),
+                        Err(error) => warn!(%error, "the network tells no time"),
+                    }
                 }
+                self.draw_in(Duration::ZERO);
             }
             Some(_) => {}
         }
@@ -744,6 +751,7 @@ impl<D: Device> App<D> {
             self.is_time_due = true;
             self.act(State::reconnect);
         }
+        self.follow_network_time();
         self.tell_time();
         if self.held.is_none() {
             self.now.light = self.device.light();
@@ -956,8 +964,17 @@ impl<D: Device> App<D> {
     fn is_covered(&self) -> bool {
         let state = &self.session.state;
         let is_over = self.now.is_open || self.has_card() || self.resume.is_some();
-        let is_asked = self.network.is_some() || self.typing.is_some();
+        let is_asked = self.network.is_some() || self.typing.is_some() || self.asks_zone();
         is_over || is_asked || state.dialog().is_some() || self.is_entering()
+    }
+
+    /// Whether it is time to ask where the reader is: not over a book, nor while they do
+    /// something else.
+    fn asks_zone(&self) -> bool {
+        let state = &self.session.state;
+        let is_busy = self.typing.is_some() || self.network.is_some() || self.is_at_leaf();
+        let is_page = !matches!(state.page(), Page::Reading | Page::Asking);
+        self.is_zone_due && is_page && !is_busy && state.dialog().is_none()
     }
 
     /// Whether a book is awaited, and not only one of its pages.
@@ -967,7 +984,8 @@ impl<D: Device> App<D> {
     }
 
     /// A finger that goes to the left, or up, brings what follows. From the top of the
-    /// screen, it brings the panel.
+    /// screen, it brings the panel; over a book, which only goes down in a strip, from
+    /// anywhere.
     fn swipe(&mut self, way: Way, from: i32) {
         if (self.now.is_open || self.has_controls()) && way == Way::Up {
             return self.toggle_panel();
@@ -978,20 +996,18 @@ impl<D: Device> App<D> {
         if self.is_covered() {
             return;
         }
-        let edge = status::UNDER * i32::from(self.device.size().0) / DRAWN_FOR;
-        if way == Way::Down && from < edge {
+        if way == Way::Down && from < screen::top(self.device.size().1.into()) {
             return self.toggle_panel();
         }
+        let reading = self.session.state.reading();
+        let is_strip = reading.is_some_and(|it| it.display() == Display::Strip);
         match (self.listed(), way) {
+            (Listed::Reading, Way::Down) if self.is_bare() && !is_strip => self.toggle_panel(),
             (Listed::Reading, Way::Left) => self.aside(Side::Right),
             (Listed::Reading, Way::Right) => self.aside(Side::Left),
-            (Listed::Reading, Way::Up | Way::Down) if self.is_bare() => self.act(|state| {
-                state.with_pictures(|reading| {
-                    if reading.display() == Display::Strip {
-                        reading.go(way == Way::Up);
-                    }
-                });
-            }),
+            (Listed::Reading, Way::Up | Way::Down) if self.is_bare() && is_strip => {
+                self.act(|state| state.with_pictures(|reading| reading.go(way == Way::Up)));
+            }
             (Listed::Reading, _) => {}
             _ => self.go_through_list(matches!(way, Way::Left | Way::Up)),
         }
@@ -1201,12 +1217,25 @@ impl<D: Device> App<D> {
             Action::Zone(zone) => {
                 let kept = self.chosen.change(|it| it.zone = Some(zone.to_owned()));
                 self.zone = clock::zone(Some(zone));
-                self.leaf = Some(Leaf::Clock);
+                self.is_zone_due = false;
+                if self.is_at_leaf() {
+                    self.leaf = Some(Leaf::Clock);
+                }
                 self.tell_time();
                 self.has_chosen(kept);
             }
-            Action::Patience => {
-                let kept = self.chosen.change(|it| it.patience = it.next_patience());
+            Action::Zones => {
+                self.is_zone_due = false;
+                self.go_to(Tab::Settings);
+                self.leaf = Some(Leaf::Regions);
+                self.draw_in(Duration::ZERO);
+            }
+            Action::Patience(is_longer) => {
+                let beside = self.chosen.options.patience_beside()[usize::from(is_longer)];
+                let Some(patience) = beside else {
+                    return;
+                };
+                let kept = self.chosen.change(|it| it.patience = patience);
                 self.has_chosen(kept);
             }
             Action::Chapter(entry) => self.act(|state| {
@@ -1224,6 +1253,10 @@ impl<D: Device> App<D> {
                     novel.set_text(text);
                 });
             }),
+            Action::Dismiss if self.asks_zone() => {
+                self.is_zone_due = false;
+                self.draw_in(Duration::ZERO);
+            }
             Action::Dismiss if self.network.is_some() => {
                 self.network = None;
                 self.draw_in(Duration::ZERO);
@@ -1286,6 +1319,7 @@ impl<D: Device> App<D> {
         let listed = self.listed();
         let is_bare = self.is_bare();
         let is_entering = self.is_entering();
+        let is_zone_asked = self.asks_zone();
         let mut scene = Scene {
             state: &self.session.state,
             pictures: &mut self.pictures,
@@ -1300,6 +1334,7 @@ impl<D: Device> App<D> {
             leaf: self.leaf,
             typing: self.typing.as_ref(),
             network: self.network.as_ref(),
+            is_zone_asked,
             letter: &mut self.letter,
             page: &mut self.page,
             is_told_to_wait: self.is_told_to_wait,

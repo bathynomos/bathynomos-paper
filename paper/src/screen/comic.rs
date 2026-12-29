@@ -216,10 +216,10 @@ fn controls(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, reading: &Readin
         .buttons()
         .into_iter()
         .enumerate()
-        .map(|(column, control)| {
+        .filter_map(|(column, control)| {
             let text = match control {
-                Control::Previous => words.previous,
-                Control::Next => words.next,
+                // The end of a volume leads to the next, and its series to all.
+                Control::Previous | Control::Next => return None,
                 Control::Shift => words.shift,
                 Control::RightToLeft if reading.is_right_to_left() => words.right_to_left,
                 Control::RightToLeft => words.left_to_right,
@@ -229,12 +229,12 @@ fn controls(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, reading: &Readin
                     Display::Strip => words.strip,
                 },
             };
-            (label(text, false), Action::Choose(0, column))
+            Some((label(text, false), Action::Choose(0, column)))
         })
         .collect();
     let title = title_of(&reading.book, words);
     let place = words.place(reading.page() + 1, reading.page_count());
-    let row = reading_foot(paint, (&title, &place), &buttons);
+    let row = reading_foot(paint, (&title, &place), None, &buttons);
     let last = reading.spread_count().saturating_sub(1).max(1);
     let share = reading.spread() as f64 / last as f64;
     let from = if reading.goes_left() {

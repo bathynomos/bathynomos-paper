@@ -181,14 +181,23 @@ pub fn row_of_pills(paint: &mut Painter<'_, Action>, mut top: i32, pills: &[(Pil
     }
 }
 
-/// The sides of a page turn it, and its middle shows the controls.
+/// The part of a screen of this height, at its top, that leads to the time, the light
+/// and the controls of a book.
+pub const fn top(height: i32) -> i32 {
+    height / 8
+}
+
+/// The sides of a page turn it, but for their top, which shows the controls as the
+/// middle does.
 pub fn turns(paint: &mut Painter<'_, Action>) {
     let screen = paint.canvas.bounds();
     let side = screen.width * 3 / 10;
     paint.answer(screen, Action::Controls);
-    let left = Rect::new(0, 0, side, screen.height);
+    let top = top(screen.height);
+    let height = screen.height - top;
+    let left = Rect::new(0, top, side, height);
     paint.answer(left, Action::Aside(Side::Left));
-    let right = Rect::new(screen.width - side, 0, side, screen.height);
+    let right = Rect::new(screen.width - side, top, side, height);
     paint.answer(right, Action::Aside(Side::Right));
 }
 
@@ -205,16 +214,18 @@ pub fn reading_head(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
 }
 
 /// What is read, where the reader is in it, and what else the book has, at the bottom.
-/// Tells where the line that goes through the pages is to be.
+/// Tells where the line that goes through the pages is to be, between two buttons when
+/// there is something at its ends.
 pub fn reading_foot(
     paint: &mut Painter<'_, Action>,
     (title, place): (&str, &str),
+    ends: Option<[(&str, Option<Action>); 2]>,
     buttons: &[(Pill<'_>, Action)],
 ) -> Rect {
     let screen = paint.canvas.bounds();
     let side = paint.px(SIDE);
     let line = paint.look(Size::Body, BLACK).line;
-    let (padding, above, under) = (paint.px(36), paint.px(40), paint.px(46));
+    let (padding, above, under) = (paint.px(36), paint.px(56), paint.px(62));
     let buttons_height = height_of_pills(paint, buttons);
     let height = padding + 2 * line + above + paint.px(BAR) + under + buttons_height;
     let height = height + paint.px(48);
@@ -226,7 +237,20 @@ pub fn reading_foot(
     paint.line(place, Size::Body, FADED, row, Align::Middle);
     row = Rect::new(side, row.bottom() + above, row.width, paint.px(BAR));
     row_of_pills(paint, row.bottom() + under, buttons);
-    row
+    let Some(ends) = ends else {
+        return row;
+    };
+    let button = paint.px(BUTTON);
+    let top = row.y + (row.height - button) / 2;
+    for ((icon, action), left) in ends.into_iter().zip([row.x, row.right() - button]) {
+        let pill = Pill {
+            is_off: action.is_none(),
+            ..icon_only(icon)
+        };
+        paint.pill((left, top), pill, action.unwrap_or(Action::Nothing));
+    }
+    let inside = button + paint.px(48);
+    Rect::new(row.x + inside, row.y, row.width - 2 * inside, row.height)
 }
 
 pub fn title_of(book: &Book, words: &Words) -> String {
@@ -507,6 +531,11 @@ pub fn trouble(notice: Notice, server: Option<&str>, words: &Words) -> Trouble {
 pub enum Answer<'a> {
     Button(&'a str),
     Switch(bool),
+    /// It has a page of its own.
+    Open,
+    /// It goes from step to step: what comes before, as the action does, and whether
+    /// there is any on both sides.
+    Steps(Action, [bool; 2]),
 }
 
 /// Something that can be chosen between two rules, with what is told of it.
@@ -523,6 +552,8 @@ pub fn entry(
     let taken = match answer {
         Answer::Button(text) => paint.pill_width(label(text, false)),
         Answer::Switch(_) => paint.px(SWITCH.0),
+        Answer::Open => paint.px(BUTTON),
+        Answer::Steps(..) => paint.px(2 * BUTTON + BETWEEN),
     };
     let right = side + width - taken;
     let line = paint.look(Size::Body, BLACK).line;
@@ -543,6 +574,26 @@ pub fn entry(
             let place = (right, middle(paint.px(SWITCH.1)));
             paint.toggle(place, is_on);
             paint.answer(Rect::new(side, top, width, bottom - top), action);
+        }
+        Answer::Open => {
+            let place = (right, middle(paint.px(BUTTON)));
+            paint.pill(place, icon_only("caret-right"), action);
+            paint.answer(Rect::new(side, top, width, bottom - top), action);
+        }
+        Answer::Steps(less, are_there) => {
+            let mut left = right;
+            for (sign, action, is_there) in [
+                ("minus", less, are_there[0]),
+                ("plus", action, are_there[1]),
+            ] {
+                let pill = Pill {
+                    is_off: !is_there,
+                    ..icon_only(sign)
+                };
+                let action = if is_there { action } else { Action::Nothing };
+                let place = (left, middle(paint.px(BUTTON)));
+                left = paint.pill(place, pill, action).right() + paint.px(BETWEEN);
+            }
         }
     }
     paint.rule(Rect::new(side, bottom, width, 0));

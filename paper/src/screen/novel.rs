@@ -11,7 +11,7 @@ use super::parts::{
     self, bottom, end, label, read, reading_foot, reading_head, sheet, title_of, told, turns,
 };
 use crate::action::{Action, Side, TextAction};
-use crate::paint::{BAR, BUTTON, FADED, Painter, Pill, SIDE, Size, icon_only};
+use crate::paint::{BAR, BUTTON, FADED, Painter, Pill, SIDE, SWITCH, Size, icon_only};
 use crate::pictures::{Fit, Seen, Wanted};
 use crate::status;
 use crate::words::Words;
@@ -266,35 +266,29 @@ fn controls(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, novel: &Novel) {
     reading_head(paint, scene);
     // Both stay where they are, in the first and the last chapter too.
     let has_chapters = scene.options.chapters && !novel.contents().is_empty();
-    let names = [words.previous_chapter, words.next_chapter];
-    let chapters = names.into_iter().zip(beside(novel)).map(|(text, entry)| {
+    let ends = has_chapters.then(|| {
+        let [before, after] = beside(novel).map(|entry| entry.map(Action::Chapter));
+        [("skip-back", before), ("skip-forward", after)]
+    });
+    let buttons = novel.buttons().into_iter().filter_map(|control| {
+        let (icon, text, action) = match control {
+            Control::Contents => ("list-bullets", words.contents, Action::Contents),
+            Control::Text => ("text-aa", words.text, Action::Text),
+            // The end of a volume leads to the next, and its series to all.
+            Control::Previous | Control::Next | Control::Position => return None,
+        };
         let pill = Pill {
-            is_off: entry.is_none(),
+            icon: Some(icon),
             ..label(text, false)
         };
-        (pill, entry.map_or(Action::Nothing, Action::Chapter))
+        Some((pill, action))
     });
-    let chapters = chapters.filter(|_| has_chapters);
-    let buttons = novel
-        .buttons()
-        .into_iter()
-        .enumerate()
-        .filter_map(|(column, control)| {
-            let (text, action) = match control {
-                Control::Previous => (words.previous_volume, Action::Choose(0, column)),
-                Control::Next => (words.next_volume, Action::Choose(0, column)),
-                Control::Contents => (words.contents, Action::Contents),
-                Control::Text => (words.text, Action::Text),
-                Control::Position => return None,
-            };
-            Some((label(text, false), action))
-        });
-    let buttons: Vec<_> = chapters.chain(buttons).collect();
+    let buttons: Vec<_> = buttons.collect();
     let mut place = place(novel, words);
     if let Some(left) = novel.pages_left() {
         place = format!("{place}  ·  {}", words.left_in_chapter(left));
     }
-    let row = reading_foot(paint, (&heading(novel, words), &place), &buttons);
+    let row = reading_foot(paint, (&heading(novel, words), &place), ends, &buttons);
     match novel.spreads() {
         Some((spread, count)) => {
             let share = spread as f64 / count.saturating_sub(1).max(1) as f64;
@@ -409,14 +403,11 @@ fn text(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, text: &Text) {
         (words.light, !is_dark, TextAction::Theme(Theme::Light)),
         (words.dark, is_dark, TextAction::Theme(Theme::Dark)),
     ];
-    let numbers = [(words.shown, true), (words.hidden, false)]
-        .map(|(label, it)| (label, text.is_counted == it, TextAction::Count(it)));
-    let settings: [(&str, &[Choice<'_>]); 5] = [
+    let settings: [(&str, &[Choice<'_>]); 4] = [
         (words.typeface, &typefaces),
         (words.margins, &margins),
         (words.spacing, &spacings),
         (words.theme, &themes),
-        (words.page_number, &numbers),
     ];
     let height = paint.px(SETTING) * 6 + paint.px(60);
     let rect = Rect::new(0, screen.height - height, screen.width, height);
@@ -440,6 +431,14 @@ fn text(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, text: &Text) {
             right -= paint.px(14);
         }
     }
+    row.y += row.height;
+    paint.middle_line(words.page_number, Size::Body, BLACK, row);
+    let place = (
+        row.right() - paint.px(SWITCH.0),
+        row.y + (row.height - paint.px(SWITCH.1)) / 2,
+    );
+    paint.toggle(place, text.is_counted);
+    paint.answer(row, Action::Set(TextAction::Count(!text.is_counted)));
 }
 
 /// The size of the letters.
