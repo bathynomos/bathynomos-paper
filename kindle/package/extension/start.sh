@@ -27,17 +27,28 @@ if [ -r /var/local/system/locale ]; then
   export LANG
 fi
 
+is_turning_off() {
+  initctl status shutdown | grep -q start/
+}
+# Those that have windows come back with the interface when it is gone: one that starts
+# without it fails, and the Kindle restarts after a few failures.
+can_start() {
+  case $1 in
+    stored | webreader | kfxreader | kfxview | scanner)
+      initctl status x | grep -q start/running && initctl status framework | grep -q start/running
+      ;;
+  esac
+}
 give_back() {
   trap '' HUP INT TERM
   trap - EXIT
   killall -CONT awesome volumd
   while read -r service; do
-    # When the Kindle turns off, nothing is to start again.
-    initctl status shutdown | grep -q start/ && break
-    start "$service"
+    is_turning_off && break
+    can_start "$service" && start "$service"
   done < "$stopped"
   # As the home button of the Kindles that have one.
-  lipc-set-prop com.lab126.appmgrd startdefault 0
+  is_turning_off || lipc-set-prop com.lab126.appmgrd startdefault 0
   rm -rf "$running"
 }
 trap give_back EXIT

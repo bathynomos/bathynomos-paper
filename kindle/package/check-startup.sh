@@ -48,7 +48,9 @@ nothing_is_frozen() {
 is_given_back() {
   until_true "Paper is over" is_over
   is_there framework || fail "the interface is gone"
-  is_there stored || fail "a service is not back"
+  for service in stored rcm; do
+    is_there "$service" || fail "$service is not back"
+  done
   ! is_there scanner || fail "a service that was not there has started"
   nothing_is_frozen
   [ "$(calls 'startdefault')" -eq "$(calls 'killall -STOP awesome')" ] || fail "its home is not back"
@@ -68,6 +70,7 @@ turn_off() {
   run initctl "$@"
   until_true "Paper is over" is_over
   ! is_there stored || fail "a service starts again as the Kindle turns off"
+  [ "$(calls 'startdefault')" -eq 0 ] || fail "the home comes as the Kindle turns off"
 }
 
 # `stays_closed <what it is if not>`
@@ -179,6 +182,16 @@ cut_power
 until_true "Paper opens" is_open
 run initctl stop bathynomos-paper > /dev/null
 is_given_back
+
+echo "Its windows are gone: only the services without one are started by Paper."
+cut_power
+until_true "Paper opens" is_open
+run initctl stop x > /dev/null
+run initctl stop bathynomos-paper > /dev/null
+until_true "Paper is over" is_over
+is_there rcm || fail "a service is not back"
+! is_there stored || fail "a service has started without its windows"
+nothing_is_frozen
 
 echo "A file on the drive, or a code to type, leaves the start to the usual interface."
 script install

@@ -14,9 +14,12 @@ qemu-arm-static "$extension/bathynomos-paper-kindle" --version
 python3 -m json.tool "$extension/menu.json" > "$work/menu.json"
 
 mkdir "$work/commands"
-for command in initctl killall lipc-set-prop sleep start stop; do
+for command in killall lipc-set-prop sleep start stop; do
   printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\n' "$command" "$work" > "$work/commands/$command"
 done
+# All its jobs run, but the one that turns it off.
+# shellcheck disable=SC2016 # They are for that command.
+printf '#!/bin/sh\n[ "$2" = shutdown ] || echo "$2 start/running"\n' > "$work/commands/initctl"
 mv "$extension/bathynomos-paper-kindle" "$work/program"
 
 calls() { grep --count --line-regexp "$1" "$work/calls" || true; }
