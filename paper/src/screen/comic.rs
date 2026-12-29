@@ -146,9 +146,9 @@ fn spread(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, reading: &Read
         seen.collect::<Vec<_>>()
     };
     let seen = get(reading.spread());
-    let is_there = !seen.iter().any(|(_, seen)| matches!(seen, Seen::Awaited));
+    let is_there = |(_, seen): &(Rect, Seen)| !matches!(seen, Seen::Awaited | Seen::Away);
     // The next one is ready when the reader is, and does not hold this one up.
-    if is_there {
+    if seen.iter().all(is_there) {
         get(reading.spread() + 1);
     }
     for (rect, seen) in seen {

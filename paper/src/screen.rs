@@ -63,19 +63,14 @@ pub struct Scene<'a> {
     pub page: &'a mut Canvas,
     /// Whether the reader is told that the next one is awaited.
     pub is_told_to_wait: bool,
-    /// Whether the last page that was whole is in a book.
-    pub is_in_book: bool,
+    /// Whether a book is awaited, and not only one of its pages.
+    pub is_entering: bool,
 }
 
 impl Scene<'_> {
     /// Whether the page is under the library of the device.
     fn is_from_library(&self) -> bool {
         *self.state.home.menu.page() == LIBRARY
-    }
-
-    /// Whether a book is awaited, and not one of its pages.
-    fn is_entering(&self) -> bool {
-        self.state.is_opening() || !self.is_in_book
     }
 
     /// The page is drawn, and what is over it comes next. The last one stays until
@@ -86,7 +81,7 @@ impl Scene<'_> {
             return;
         }
         paint.canvas.clone_from(self.page);
-        if self.is_told_to_wait && !self.is_entering() {
+        if self.is_told_to_wait && !self.is_entering {
             loading(paint, self.words);
         }
     }
@@ -158,7 +153,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) -> bool {
             true
         }
     };
-    if !is_whole && scene.is_entering() {
+    if !is_whole && scene.is_entering {
         let screen = paint.canvas.bounds();
         paint.answer(screen, Action::Nothing);
         if scene.is_told_to_wait {

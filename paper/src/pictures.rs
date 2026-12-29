@@ -60,6 +60,8 @@ pub enum Seen {
 
 struct Held {
     seen: Seen,
+    /// Whether the gallery is asked for it now.
+    is_asked: bool,
     /// Whether the last screen shows it.
     is_used: bool,
     /// Tells the gallery that nobody waits any more.
@@ -167,6 +169,7 @@ impl Pictures {
         }
         let held = Held {
             seen: Seen::Awaited,
+            is_asked: true,
             is_used: true,
             is_given_up: self.ask(&wanted),
         };
@@ -200,7 +203,7 @@ impl Pictures {
         let Some(held) = self.held.get_mut(&came.wanted) else {
             return false;
         };
-        held.seen = came.seen;
+        (held.seen, held.is_asked) = (came.seen, false);
         if matches!(held.seen, Seen::Away) {
             self.again = Some(Instant::now() + AGAIN_AFTER);
         }
@@ -233,13 +236,13 @@ impl Pictures {
     pub fn retry(&mut self) {
         self.again = None;
         let away = self.held.iter();
-        let away = away.filter(|(_, held)| matches!(held.seen, Seen::Away));
+        let away = away.filter(|(_, held)| matches!(held.seen, Seen::Away) && !held.is_asked);
         let asked: Vec<_> = away
             .map(|(wanted, _)| (wanted.clone(), self.ask(wanted)))
             .collect();
         for (wanted, is_given_up) in asked {
             if let Some(held) = self.held.get_mut(&wanted) {
-                held.is_given_up = is_given_up;
+                (held.is_given_up, held.is_asked) = (is_given_up, true);
             }
         }
     }
