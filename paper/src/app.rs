@@ -27,17 +27,21 @@ use bathynomos_reader_core::state::{DRIVES, News, Page, Preferences, Sign, State
 use bathynomos_reader_core::worker::Kept;
 use jiff::Zoned;
 
-use crate::action::{Action, Gauge, Side};
+use crate::action::{Action, Gauge, Side, Tab};
 use crate::books::Books;
 use crate::device::{Device, Event, Light, Network, Refresh};
+use crate::library::Browse;
 use crate::paint::{DRAWN_FOR, Painter, share_at, share_of};
 use crate::pictures::{Came, Pictures};
-use crate::screen::{self, List, Scene, Strip, keyboard, sleep};
+use crate::screen::{self, LIBRARY, List, Scene, Strip, keyboard, sleep};
 use crate::status::{self, Now};
 use crate::words::Words;
 
 /// How far a finger goes before it is no tap any more.
 const FAR: i32 = 40;
+
+/// How long a finger stays to ask what can be done, and not for the usual.
+const HOLD: Duration = Duration::from_millis(500);
 
 /// The covers come one after the other: the ink moves once for several.
 const GATHER: Duration = Duration::from_millis(300);
@@ -77,6 +81,7 @@ pub enum Happening {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Listed {
     Home,
+    Library(Browse),
     Grid(Subject),
     Downloads(Option<String>),
     Series(Key),
@@ -90,12 +95,17 @@ enum Listed {
 struct Lists(Vec<(Listed, List)>);
 
 impl Listed {
-    fn of(state: &State) -> Self {
+    fn of(state: &State, browse: &Browse) -> Self {
         match state.page() {
             Page::Home => Self::Home,
-            Page::Grid => state
-                .grid()
-                .map_or(Self::Other, |it| Self::Grid(it.subject.clone())),
+            Page::Grid => match state.grid().map(|it| &it.subject) {
+                Some(Subject::Category(DRIVES, None)) => Self::Library(Browse {
+                    card: None,
+                    ..browse.clone()
+                }),
+                Some(subject) => Self::Grid(subject.clone()),
+                None => Self::Other,
+            },
             Page::Downloads => {
                 Self::Downloads(state.downloads().shelf().open_set().map(str::to_owned))
             }
@@ -161,10 +171,14 @@ pub struct App<D> {
     now: Now,
     lists: Lists,
     strip: Strip,
+    browse: Browse,
+    letter: Option<char>,
     /// What the reader is told of the battery, and the last level that was told.
     notice: Option<u8>,
     warned: Option<u8>,
     finger: Finger,
+    /// When it was put on the screen.
+    pressed: Instant,
     held: Option<Held>,
     /// Whether the reader touched the screen since it last changed.
     is_touched: bool,
@@ -195,7 +209,9 @@ pub fn open(kept: &Path, locale: &str) -> anyhow::Result<Opened> {
     let places = kept
         .places()
         .context("cannot read where the books were left")?;
-    let drives = Arc::new(Drives::new(DRIVES, places).keeping(of_drives));
+    let insides = kept.insides().context("cannot read what the books told")?;
+    let drives = Drives::new(DRIVES, places).keeping(of_drives);
+    let drives = Arc::new(drives.reading_inside(insides));
     let library = Library::open(&kept, store, covers, Arc::clone(&drives));
     let library = library.context("cannot read what was kept")?;
     let mut text = Text::default();
@@ -269,9 +285,12 @@ impl<D: Device> App<D> {
             pictures: Pictures::new(gallery, tell),
             lists: Lists::default(),
             strip: Strip::default(),
+            browse: Browse::default(),
+            letter: None,
             notice: None,
             warned: None,
             finger: Finger::new(FAR * i32::from(size.0) / DRAWN_FOR),
+            pressed: Instant::now(),
             held: None,
             is_touched: false,
             seen: Canvas::new(size.0, size.1),
@@ -481,6 +500,7 @@ impl<D: Device> App<D> {
         self.is_touched = true;
         let action = self.places.at(touch.x, touch.y);
         if touch.phase == Phase::Down {
+            self.pressed = Instant::now();
             self.held = action.and_then(|(place, action)| match action {
                 Action::Keyboard => Some(Held::Keyboard),
                 Action::Light(_) | Action::Seek => Some(Held::Slider(place, *action)),
@@ -495,7 +515,16 @@ impl<D: Device> App<D> {
         match self.finger.follow(touch) {
             Some(Gesture::Tap(x, y)) => {
                 if let Some((_, action)) = self.places.at(x, y) {
-                    self.answer(*action);
+                    let action = match *action {
+                        Action::Choose(1, book)
+                            if self.session.state.page() == Page::Series
+                                && self.pressed.elapsed() >= HOLD =>
+                        {
+                            Action::Options(book)
+                        }
+                        action => action,
+                    };
+                    self.answer(action);
                 }
             }
             Some(Gesture::Swipe(way, (_, y))) => self.swipe(way, y),
@@ -582,7 +611,7 @@ impl<D: Device> App<D> {
         if way == Way::Down && from < edge {
             return self.toggle_panel();
         }
-        match (Listed::of(&self.session.state), way) {
+        match (Listed::of(&self.session.state, &self.browse), way) {
             (Listed::Reading, Way::Left) => self.aside(Side::Right),
             (Listed::Reading, Way::Right) => self.aside(Side::Left),
             (Listed::Reading, Way::Up | Way::Down) if self.is_bare() => self.act(|state| {
@@ -604,8 +633,8 @@ impl<D: Device> App<D> {
         self.draw_in(Duration::ZERO);
     }
 
-    /// Whatever the reader was at is closed first: the settings are under no page.
-    fn open_settings(&mut self) {
+    /// Whatever the reader was at is closed first: these are under no page.
+    fn go_to(&mut self, tab: Tab) {
         self.now.is_open = false;
         self.change(State::dismiss);
         while self.session.state.above() > 0 {
@@ -615,15 +644,38 @@ impl<D: Device> App<D> {
                 self.change(close);
             }
         }
+        (self.browse.author, self.browse.card) = (None, None);
+        let top = match tab {
+            Tab::Home => Top::Home,
+            Tab::Library => LIBRARY,
+            Tab::Search => Top::Search,
+            Tab::Settings => Top::Settings,
+        };
         self.act(|state| {
-            if let Some(settings) = state.place_of(&Top::Settings) {
-                state.choose_top(settings);
+            if let Some(top) = state.place_of(&top) {
+                state.choose_top(top);
             }
         });
+        // A page that was open already goes back to its start.
+        let listed = Listed::of(&self.session.state, &self.browse);
+        *self.lists.open(listed) = List::default();
+    }
+
+    /// Looks at the library in another way.
+    fn browse(&mut self, change: impl FnOnce(&mut Browse)) {
+        self.browse.card = None;
+        change(&mut self.browse);
+        self.draw_in(Duration::ZERO);
+    }
+
+    /// Whether the series of an author are seen, and nothing over them.
+    fn is_at_author(&self) -> bool {
+        self.browse.author.is_some() && self.session.state.page() == Page::Grid
     }
 
     fn go_through_list(&mut self, forward: bool) {
-        self.lists.open(Listed::of(&self.session.state)).go(forward);
+        let listed = Listed::of(&self.session.state, &self.browse);
+        self.lists.open(listed).go(forward);
         self.draw_in(Duration::ZERO);
     }
 
@@ -653,7 +705,8 @@ impl<D: Device> App<D> {
             Action::Lighter(gauge) => self.step_light(gauge, true),
             Action::Dimmer(gauge) => self.step_light(gauge, false),
             Action::Panel => self.toggle_panel(),
-            Action::Settings => self.open_settings(),
+            Action::Settings => self.go_to(Tab::Settings),
+            Action::Tab(tab) => self.go_to(tab),
             Action::Sleep => {
                 // Asked for twice, it would wake the device.
                 self.places = Places::default();
@@ -676,6 +729,24 @@ impl<D: Device> App<D> {
             Action::Choose(row, column) => self.act(|state| state.choose(row, column)),
             Action::Top(top) => self.act(|state| state.choose_top(top)),
             Action::Options(book) => self.act(|state| state.choose_long(book)),
+            Action::Kind(kind) => self.browse(|browse| browse.kind = kind),
+            Action::Shown(shown) => self.browse(|browse| browse.shown = shown),
+            Action::Order(order) => self.browse(|browse| browse.order = order),
+            Action::Author(at) => {
+                let all = self.session.state.grid().map(|grid| &grid.series);
+                let authors = all.map(|all| self.browse.authors(all));
+                let author = authors.and_then(|all| all.into_iter().nth(at));
+                self.browse(|browse| browse.author = author.map(|it| it.name));
+            }
+            Action::Card(card) => {
+                self.browse.card = self.browse.card.xor(Some(card));
+                self.draw_in(Duration::ZERO);
+            }
+            Action::Letter(letter) => {
+                self.letter = Some(letter);
+                self.browse(|_| {});
+            }
+            Action::Back if self.is_at_author() => self.browse(|browse| browse.author = None),
             Action::Back => self.act(State::choose_back),
             Action::Quit => self.act(State::choose_quit),
             Action::Aside(side) => self.aside(side),
@@ -703,7 +774,7 @@ impl<D: Device> App<D> {
         if self.rest == Rest::Shown {
             return self.draw_asleep();
         }
-        let listed = Listed::of(&self.session.state);
+        let listed = Listed::of(&self.session.state, &self.browse);
         let is_bare = self.is_bare();
         let mut scene = Scene {
             state: &self.session.state,
@@ -712,6 +783,8 @@ impl<D: Device> App<D> {
             words: self.words,
             list: self.lists.open(listed.clone()),
             strip: &mut self.strip,
+            browse: &self.browse,
+            letter: &mut self.letter,
             page: &mut self.page,
             is_told_to_wait: self.is_told_to_wait,
         };

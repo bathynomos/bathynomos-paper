@@ -6,6 +6,7 @@ pub mod app;
 mod books;
 pub mod device;
 pub mod icons;
+pub mod library;
 pub mod paint;
 pub mod picture;
 pub mod pictures;

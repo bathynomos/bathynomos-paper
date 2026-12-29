@@ -7,10 +7,10 @@ use bathynomos_reader_core::gallery::Subject;
 use bathynomos_reader_core::naming::Name;
 use bathynomos_reader_core::reading::Beside;
 use bathynomos_reader_core::shelf::{Book, Cover, Key, Series};
-use bathynomos_reader_core::state::{Notice, State};
+use bathynomos_reader_core::state::{Notice, State, Subject as Of, Top};
 
 use super::{List, Scene};
-use crate::action::{Action, Side};
+use crate::action::{Action, Side, Tab};
 use crate::paint::{BUTTON, EDGE, FADED, Painter, Pill, SIDE, Size};
 use crate::pictures::{Fit, Seen, Wanted};
 use crate::status;
@@ -18,11 +18,14 @@ use crate::words::Words;
 
 /// How far from the bottom of the screen the last buttons are.
 const FOOT: i32 = 44;
+/// The height of the tabs, and what is between them and the buttons over them.
+const TABS: i32 = 192;
+const OVER_TABS: i32 = 14;
 /// How many cards are side by side.
 pub const COLUMNS: usize = 4;
 /// The size of their covers, and the space between them.
-const COVER: (i32, i32) = (258, 366);
-const GAP: i32 = 31;
+pub const COVER: (i32, i32) = (258, 372);
+const GAP: i32 = 30;
 
 /// A white sheet over a part of a page, with a line where it ends.
 pub fn sheet(paint: &mut Painter<'_, Action>, rect: Rect) {
@@ -39,17 +42,81 @@ pub fn sheet(paint: &mut Painter<'_, Action>, rect: Rect) {
     paint.answer(rect, Action::Nothing);
 }
 
-/// Where the parts of a list start, over [`pages`].
-pub fn foot(paint: &Painter<'_, Action>) -> i32 {
+/// Where the buttons of a list are, at the bottom of a page without tabs.
+pub fn bottom(paint: &Painter<'_, Action>) -> i32 {
     paint.canvas.bounds().bottom() - paint.px(FOOT + BUTTON)
 }
 
-/// What goes through a list that does not fit on the screen.
-pub fn pages(paint: &mut Painter<'_, Action>, list: List, words: &Words) {
+/// The same, over the tabs.
+pub fn foot(paint: &Painter<'_, Action>) -> i32 {
+    paint.canvas.bounds().bottom() - paint.px(TABS + OVER_TABS + BUTTON)
+}
+
+/// The pages that are always one touch away, at the bottom.
+pub fn tabs(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
+    let words = scene.words;
+    let screen = paint.canvas.bounds();
+    let top = screen.bottom() - paint.px(TABS);
+    paint.rule(Rect::new(0, top, screen.width, 0));
+    let edge = paint.px(24);
+    let width = (screen.width - 2 * edge) / 4;
+    let here = here(scene.state);
+    let (round, height) = (paint.px(140), paint.px(76));
+    let line = paint.look(Size::Caption, BLACK).line;
+    for (at, (tab, icon, label)) in [
+        (Tab::Home, "house", words.home),
+        (Tab::Library, "squares-four", words.library),
+        (Tab::Search, "magnifying-glass", words.find),
+        (Tab::Settings, "gear-six", words.settings),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let left = edge + at as i32 * width;
+        let place = Rect::new(left, top + paint.px(24), width, height);
+        let mut shade = BLACK;
+        if tab == here {
+            let middle = Rect::new(left + (width - round) / 2, place.y, round, height);
+            paint.canvas.round(middle, height / 2, BLACK);
+            shade = WHITE;
+        }
+        paint.icon(icon, paint.px(52), shade, place);
+        let under = Rect::new(left, top + paint.px(112), width, line);
+        paint.line(label, Size::Caption, BLACK, under, Align::Middle);
+        let whole = Rect::new(left, top, width, screen.bottom() - top);
+        paint.answer(whole, Action::Tab(tab));
+    }
+}
+
+/// The tab of the page that is seen, or of the one under it.
+fn here(state: &State) -> Tab {
+    if let Some(Of::Search(_)) = state.grid().map(|it| &it.subject) {
+        return Tab::Search;
+    }
+    match state.home.menu.page() {
+        Top::Home => Tab::Home,
+        Top::Search => Tab::Search,
+        Top::Settings => Tab::Settings,
+        Top::Category(..) | Top::Downloads => Tab::Library,
+    }
+}
+
+/// What goes through a list that does not fit on the screen, from this height down.
+pub fn pages(paint: &mut Painter<'_, Action>, top: i32, list: List, words: &Words) {
     if list.parts < 2 {
         return;
     }
-    let (top, screen) = (foot(paint), paint.canvas.bounds());
+    let text = words.place(list.at + 1, list.parts);
+    arrows(paint, top, list);
+    let line = paint.look(Size::Caption, FADED).line;
+    let top = top + (paint.px(BUTTON) - line) / 2;
+    let place = Rect::new(0, top, paint.canvas.bounds().width, line);
+    paint.line(&text, Size::Caption, FADED, place, Align::Middle);
+}
+
+/// The buttons on both sides of what tells where one is in a list.
+pub fn arrows(paint: &mut Painter<'_, Action>, top: i32, list: List) {
+    let screen = paint.canvas.bounds();
     let icon = |name| Pill {
         icon: Some(name),
         ..Pill::default()
@@ -62,11 +129,6 @@ pub fn pages(paint: &mut Painter<'_, Action>, list: List, words: &Words) {
         let left = screen.right() - paint.px(SIDE + BUTTON);
         paint.pill((left, top), icon("caret-right"), Action::ListNext);
     }
-    let line = paint.look(Size::Caption, FADED).line;
-    let top = top + (paint.px(BUTTON) - line) / 2;
-    let place = Rect::new(0, top, screen.width, line);
-    let text = words.place(list.at + 1, list.parts);
-    paint.line(&text, Size::Caption, FADED, place, Align::Middle);
 }
 
 pub const fn label(label: &str, is_on: bool) -> Pill<'_> {
@@ -209,25 +271,30 @@ pub fn end(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, name: &Name) 
     row_of_pills(paint, top, &buttons);
 }
 
-/// The way back and the status, over a page that is not the home screen. Tells
+/// The status, the way back where the page is under another, and its title. Tells
 /// where the page starts.
 pub fn head(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, title: &str) -> i32 {
     status::line(paint, scene.now, scene.words);
-    let back = Pill {
-        icon: Some("caret-left"),
-        label: Some(scene.words.back),
-        is_on: false,
-    };
-    let top = paint.px(status::BUTTONS);
-    let left = paint.px(SIDE);
-    let pill = paint.pill((left, top), back, Action::Back);
-    if title.is_empty() {
-        return pill.bottom() + paint.px(44);
+    let mut top = paint.px(status::BUTTONS);
+    if scene.state.above() > 0 {
+        top = back(paint, scene.words.back) + paint.px(36);
     }
+    let left = paint.px(SIDE);
     let width = paint.canvas.bounds().width - 2 * left;
-    let place = Rect::new(left, pill.bottom() + paint.px(36), width, paint.px(76));
+    let place = Rect::new(left, top, width, paint.px(76));
     paint.line(title, Size::Title, BLACK, place, Align::Left);
     place.bottom() + paint.px(28)
+}
+
+/// The button that leads to the page under this one. Tells where it ends.
+pub fn back(paint: &mut Painter<'_, Action>, label: &str) -> i32 {
+    let pill = Pill {
+        icon: Some("caret-left"),
+        label: Some(label),
+        is_on: false,
+    };
+    let place = (paint.px(SIDE), paint.px(status::BUTTONS));
+    paint.pill(place, pill, Action::Back).bottom()
 }
 
 /// A line in the middle of the screen, in place of what is not there.
@@ -240,7 +307,7 @@ pub fn alone(paint: &mut Painter<'_, Action>, text: &str) {
 
 pub fn cover_of(scene: &mut Scene<'_>, key: &Key, cover: Cover, place: Rect) -> Seen {
     let subject = Subject::Cover(key.shelf, cover);
-    let fit = Fit::Within(place.width.max(1) as u32, place.height.max(1) as u32);
+    let fit = Fit::Filling(place.width.max(1) as u32, place.height.max(1) as u32);
     scene.pictures.get(Wanted { subject, fit })
 }
 
@@ -275,7 +342,6 @@ pub fn copied(state: &State, book: &Book, words: &Words) -> Option<String> {
 
 /// A cover and what is under it.
 pub enum Card<'a> {
-    Book(&'a Book),
     /// With what is told of it.
     Series(&'a Series, String),
     /// Opens all the others.
@@ -300,7 +366,7 @@ pub fn card(
 ) {
     let words = scene.words;
     let line = paint.look(Size::Caption, BLACK).line;
-    let mut top = place.bottom() + paint.px(12);
+    let top = place.bottom() + paint.px(12);
     let (title, detail) = match card {
         Card::More => {
             paint.cover(place, &Seen::Awaited);
@@ -313,15 +379,6 @@ pub fn card(
             paint.line(words.see_all, Size::Caption, BLACK, label, Align::Middle);
             paint.answer(place, action);
             return;
-        }
-        Card::Book(book) => {
-            let seen = cover_of(scene, &book.key, Cover::Book(book.key.id.clone()), place);
-            paint.cover(place, &seen);
-            if let Some(share) = read(book) {
-                paint.bar((place.x, place.bottom() + paint.px(14)), place.width, share);
-                top += paint.px(24);
-            }
-            (&book.series_title, words.volume(&book.name))
         }
         Card::Series(series, detail) => {
             let cover = Cover::Series(series.key.id.clone());
@@ -344,6 +401,21 @@ pub fn card(
     }
     let whole = Rect::new(place.x, place.y, place.width, room.bottom() - place.y);
     paint.answer(whole, action);
+}
+
+/// The mark of what is read, over the corner of a cover.
+pub fn done(paint: &mut Painter<'_, Action>, cover: Rect) {
+    let (size, inset) = (paint.px(54), paint.px(12));
+    let place = Rect::new(
+        cover.right() - size - inset,
+        cover.bottom() - size - inset,
+        size,
+        size,
+    );
+    let around = place.inset(-paint.px(4));
+    paint.canvas.round(around, around.height / 2, WHITE);
+    paint.canvas.round(place, size / 2, BLACK);
+    paint.icon("check", paint.px(32), WHITE, place);
 }
 
 /// What is wrong, and what the reader can do about it.

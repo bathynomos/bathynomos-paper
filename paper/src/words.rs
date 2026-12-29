@@ -98,6 +98,25 @@ words! {
     downloads: "Downloaded", "Téléchargés";
     on_device: "On this device", "Sur cet appareil";
     search: "Search for a series", "Rechercher une série";
+    library: "Library", "Bibliothèque";
+    find: "Search", "Rechercher";
+    recently_added: "Recently added", "Ajoutés récemment";
+    everything: "All", "Tout";
+    mangas: "Manga", "Mangas";
+    comics: "Comics", "Comics";
+    novels: "Novels", "Romans";
+    authors: "Authors", "Auteurs";
+    unknown_author: "Unknown author", "Auteur inconnu";
+    show: "Show", "Montrer";
+    under_way: "Started", "En cours";
+    unread: "Not read yet", "Pas encore lu";
+    all_read: "All read", "Tout lu";
+    sort_by: "Sort by", "Ranger par";
+    by_author: "Author", "Auteur";
+    by_title: "Title", "Titre";
+    by_arrival: "Date added", "Ajout";
+    by_reading: "Last read", "Dernière lecture";
+    go_to_letter: "Go to a letter", "Aller à une lettre";
     settings: "Settings", "Paramètres";
     close: "Close", "Fermer";
     back: "Back", "Retour";
@@ -342,12 +361,68 @@ impl Words {
 
     /// How many there are of what is read, in one word: a book, or its pages.
     pub fn books(&self, count: usize) -> String {
+        match self.language {
+            Language::English => self.counted(count, ["book", "books"]),
+            Language::French => self.counted(count, ["livre", "livres"]),
+        }
+    }
+
+    fn counted(&self, count: usize, [one, more]: [&str; 2]) -> String {
         let number = self.number(count);
-        match (self.language, count) {
-            (Language::English, 1) => "1 book".to_owned(),
-            (Language::English, _) => format!("{number} books"),
-            (Language::French, 0 | 1) => format!("{number} livre"),
-            (Language::French, _) => format!("{number} livres"),
+        let is_one = match self.language {
+            Language::English => count == 1,
+            Language::French => count < 2,
+        };
+        format!("{number} {}", if is_one { one } else { more })
+    }
+
+    pub fn volumes(&self, count: usize) -> String {
+        self.counted(count, ["volume", "volumes"])
+    }
+
+    pub fn series(&self, count: usize) -> String {
+        match self.language {
+            Language::English => self.counted(count, ["series", "series"]),
+            Language::French => self.counted(count, ["série", "séries"]),
+        }
+    }
+
+    pub fn titles(&self, count: usize) -> String {
+        match self.language {
+            Language::English => self.counted(count, ["title", "titles"]),
+            Language::French => self.counted(count, ["titre", "titres"]),
+        }
+    }
+
+    pub fn count_authors(&self, count: usize) -> String {
+        match self.language {
+            Language::English => self.counted(count, ["author", "authors"]),
+            Language::French => self.counted(count, ["auteur", "auteurs"]),
+        }
+    }
+
+    pub fn read_among(&self, read: usize, books: usize) -> String {
+        let (read, of) = (self.number(read), self.number(books));
+        match (self.language, read.as_str()) {
+            (Language::English, _) => format!("{read} of {of} read"),
+            (Language::French, "0" | "1") => format!("{read} lu sur {of}"),
+            (Language::French, _) => format!("{read} lus sur {of}"),
+        }
+    }
+
+    /// The first and the last of what is seen.
+    pub fn from_to(&self, first: &str, last: &str) -> String {
+        match self.language {
+            _ if first == last => first.to_owned(),
+            Language::English => format!("{first} to {last}"),
+            Language::French => format!("{first} à {last}"),
+        }
+    }
+
+    pub fn with(&self, people: &str) -> String {
+        match self.language {
+            Language::English => format!("With {people}"),
+            Language::French => format!("Avec {people}"),
         }
     }
 

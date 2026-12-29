@@ -4,7 +4,7 @@ use bathynomos_kit::servers::Account as _;
 use bathynomos_reader_core::state::Notice;
 
 use super::Scene;
-use super::parts::{entry, head, label, pages};
+use super::parts::{entry, foot, head, label, pages, tabs};
 use crate::action::Action;
 use crate::paint::{Painter, SIDE};
 
@@ -34,5 +34,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     let link = label(words.link_a_server, false);
     let place = (paint.px(SIDE), top + paint.px(48));
     paint.pill(place, link, Action::Choose(names.len(), 0));
-    pages(paint, *scene.list, words);
+    let foot = foot(paint);
+    pages(paint, foot, *scene.list, words);
+    tabs(paint, scene);
 }

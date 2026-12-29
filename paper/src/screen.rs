@@ -6,6 +6,7 @@ mod downloads;
 mod grid;
 mod home;
 pub mod keyboard;
+mod library;
 mod novel;
 mod parts;
 mod series;
@@ -15,9 +16,10 @@ pub mod sleep;
 
 use bathynomos_ink::canvas::{BLACK, Canvas, Rect};
 use bathynomos_ink::text::Align;
-use bathynomos_reader_core::state::{Page, State};
+use bathynomos_reader_core::state::{DRIVES, Page, State, Subject, Top};
 
 use crate::action::Action;
+use crate::library::Browse;
 use crate::paint::{BUTTON, Painter, Size};
 use crate::pictures::Pictures;
 use crate::status::{self, Now};
@@ -25,6 +27,9 @@ use crate::words::Words;
 
 pub use comic::Strip;
 pub use novel::FRAME;
+
+/// The books of the device, in the menu.
+pub const LIBRARY: Top = Top::Category(DRIVES, None);
 
 /// All that a screen shows.
 pub struct Scene<'a> {
@@ -35,6 +40,9 @@ pub struct Scene<'a> {
     /// Which part is seen of the list on this page.
     pub list: &'a mut List,
     pub strip: &'a mut Strip,
+    pub browse: &'a Browse,
+    /// The one that the library is to go to.
+    pub letter: &'a mut Option<char>,
     /// The last page that was whole, without what is over it.
     pub page: &'a mut Canvas,
     /// Whether the reader is told that the next one is awaited.
@@ -42,6 +50,11 @@ pub struct Scene<'a> {
 }
 
 impl Scene<'_> {
+    /// Whether the page is under the library of the device.
+    fn is_from_library(&self) -> bool {
+        *self.state.home.menu.page() == LIBRARY
+    }
+
     /// The page is drawn, and what is over it comes next. The last one stays until
     /// this one is whole.
     fn settle(&mut self, paint: &mut Painter<'_, Action>, is_whole: bool) {
@@ -96,7 +109,13 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) -> bool {
         page => {
             match page {
                 Page::Home | Page::Reading => home::draw(paint, scene),
-                Page::Grid | Page::Search => grid::draw(paint, scene),
+                Page::Grid | Page::Search => match scene.state.grid() {
+                    Some(grid) if grid.subject == Subject::Category(DRIVES, None) => {
+                        library::draw(paint, scene, grid);
+                    }
+                    Some(grid) => grid::draw(paint, scene, grid),
+                    None => {}
+                },
                 Page::Downloads => downloads::draw(paint, scene),
                 Page::Series => series::draw(paint, scene),
                 Page::Asking => keyboard::draw(paint, scene),

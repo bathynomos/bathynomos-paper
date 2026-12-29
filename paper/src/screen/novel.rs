@@ -8,7 +8,7 @@ use bathynomos_reader_core::novel::text::{Frame, Step, Text, Theme, Typeface};
 
 use super::Scene;
 use super::parts::{
-    self, end, foot, height_of_pills, label, read, reading_head, row_of_pills, sheet, title_of,
+    self, bottom, end, height_of_pills, label, read, reading_head, row_of_pills, sheet, title_of,
     turns,
 };
 use crate::action::{Action, Side, TextAction};
@@ -35,7 +35,7 @@ const HEAD: i32 = 158;
 
 /// How many lines of the contents are seen at once.
 fn entries_seen(paint: &Painter<'_, Action>) -> usize {
-    let room = foot(paint) - paint.px(HEAD);
+    let room = bottom(paint) - paint.px(HEAD);
     (room / paint.px(ENTRY)).max(1) as usize
 }
 
@@ -262,7 +262,8 @@ fn contents(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, novel: &Nove
         paint.answer(row, Action::Choose(0, index));
         top = row.bottom();
     }
-    parts::pages(paint, *scene.list, words);
+    let bottom = bottom(paint);
+    parts::pages(paint, bottom, *scene.list, words);
 }
 
 /// A choice of the settings, and whether it is the one that was made.

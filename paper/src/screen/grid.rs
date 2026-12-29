@@ -1,27 +1,25 @@
-//! All the series of a library, or those that a search found.
+//! All the series of a library of a server, or those that a search found.
 
 use bathynomos_reader_core::shelf::Series;
-use bathynomos_reader_core::state::Subject;
+use bathynomos_reader_core::state::{Grid, Subject};
 
 use super::Scene;
-use super::parts::{COLUMNS, Card, alone, card, card_place, foot, head, pages, trouble};
+use super::parts::{COLUMNS, Card, alone, card, card_place, foot, head, pages, tabs, trouble};
 use crate::action::Action;
 use crate::paint::Painter;
 
 /// How many rows are on the screen.
-const ROWS: usize = 3;
+const ROWS: usize = 2;
 
-pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
+pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, grid: &Grid) {
     let (state, words) = (scene.state, scene.words);
-    let Some(grid) = state.grid() else {
-        return;
-    };
     let title = match &grid.subject {
         Subject::Category(shelf, Some(category)) => state.category_name(*shelf, category),
         Subject::Category(_, None) => words.on_device.to_owned(),
         Subject::Search(text) => words.quoted(text),
     };
     let start = head(paint, scene, &title);
+    tabs(paint, scene);
     if grid.series.is_empty() {
         let is_search = matches!(grid.subject, Subject::Search(_));
         let text = match grid.trouble {
@@ -64,5 +62,6 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
         let one = Card::Series(series, told(series));
         card(paint, scene, place, &one, lines, Action::Choose(0, index));
     }
-    pages(paint, *scene.list, words);
+    let foot = foot(paint);
+    pages(paint, foot, *scene.list, words);
 }
