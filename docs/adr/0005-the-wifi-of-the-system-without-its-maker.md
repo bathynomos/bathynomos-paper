@@ -9,6 +9,7 @@ The clock follows the servers of Amazon, and the system has no table of the time
 
 ## Decision
 - **Paper drives `wifid`** by its properties, and replaces nothing of it.
+- **Off is asked of `cmd`**, by its `disableInterfaces`: with `wifid` alone, the system turns the Wi-Fi on again within seconds. As Paper ends, it leaves the airplane mode instead, which the system's own interface can end.
 - **No page of Amazon is asked**: `start.sh` puts a file, `WIFI_NO_NET_PROBE`, on the drive. The start file of `wifid` looks for it, and then takes a network as it is.
 - **A password is given to `wifid` alone**, with the setting that keeps it out of the account. Paper neither keeps nor logs it. That of a network that refused it is forgotten.
 - **The time comes from `time.cloudflare.com`**, as on BathynomOS, when a network is there and the reader left this on. Without it, or offline, the reader sets the clock by hand.

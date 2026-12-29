@@ -27,6 +27,8 @@ const WARMTH: Property = Property::new("com.lab126.powerd", "currentAmberLevel")
 /// Whatever it is set to, the time before the device sleeps starts again.
 const STAY_AWAKE: Property = Property::new("com.lab126.powerd", "touchScreenSaverTimeout");
 const WIRELESS: Property = Property::new("com.lab126.cmd", "wirelessEnable");
+/// The system turns the Wi-Fi on again by itself, unless it is kept from it here.
+const KEPT_OFF: Property = Property::new("com.lab126.cmd", "disableInterfaces");
 const WIFI: Property = Property::new("com.lab126.wifid", "enable");
 const CONNECTION: Property = Property::new("com.lab126.wifid", "cmState");
 const NETWORK: Property = Property::new("com.lab126.wifid", "currentEssid");
@@ -113,17 +115,16 @@ impl Radio {
     fn turn(self) {
         match self {
             Self::Airplane => {
-                WIFI.set(0);
                 WIRELESS.set(0);
+                keep_off(false);
             }
-            // Out of the airplane mode too.
             Self::Off => {
+                keep_off(true);
                 WIRELESS.set(1);
-                WIFI.set(0);
             }
             Self::On => {
+                keep_off(false);
                 WIRELESS.set(1);
-                WIFI.set(1);
             }
         }
     }
@@ -144,6 +145,11 @@ impl Radio {
             Self::On => Network::Away,
         }
     }
+}
+
+fn keep_off(is_off: bool) {
+    let wifi = Value::Number(is_off.into());
+    KEPT_OFF.send(&Table::default().with("wifi", wifi));
 }
 
 /// The radio takes a moment to turn, and tells where it was until then.
@@ -246,6 +252,13 @@ fn status() -> Status {
         } else {
             Wifi::default()
         },
+    }
+}
+
+/// The system knows no Wi-Fi that is off, but in airplane mode.
+fn leave() {
+    if status().network == Network::Off {
+        Radio::Airplane.turn();
     }
 }
 
@@ -379,7 +392,7 @@ impl Worker {
     fn follow(mut self) {
         while let Some(order) = self.next() {
             match order {
-                Order::Stop => return,
+                Order::Stop => return leave(),
                 order => self.obey(order),
             }
         }

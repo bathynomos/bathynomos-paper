@@ -1269,7 +1269,12 @@ impl<D: Device> App<D> {
                     novel.set_text(text);
                 });
             }),
-            Action::Dismiss if self.asks_zone() => self.answer_zone(None),
+            // Beside it: they did not answer.
+            Action::Dismiss if self.asks_zone() => {
+                self.is_zone_due = false;
+                self.draw_in(Duration::ZERO);
+            }
+            Action::NoZone => self.answer_zone(None),
             Action::Dismiss if self.network.is_some() => {
                 self.network = None;
                 self.draw_in(Duration::ZERO);

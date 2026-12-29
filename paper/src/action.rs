@@ -64,6 +64,8 @@ pub enum Action {
     Clock(Part, bool),
     /// By its name.
     Zone(&'static str),
+    /// That of the device is kept.
+    NoZone,
     /// Goes to where a zone is chosen.
     Zones,
     /// Has the device sleep after a longer time, or a shorter one.

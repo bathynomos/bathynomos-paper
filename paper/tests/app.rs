@@ -494,18 +494,17 @@ fn the_time_zone_is_asked_once() -> anyhow::Result<()> {
     run.tap(not_now)?;
     run.wait_for(choose, 255)?;
 
-    // Neither when the network tells the time again, nor at another start: the finger
-    // is for the tabs.
-    let (library, library_tab) = ((618, 1540), (563, 1518));
+    // Neither when the network tells the time again, nor at another start: the panel
+    // does not come over a question.
     run.happen.send(told())?;
-    run.tap(library)?;
-    run.wait_for(library_tab, 0)?;
+    run.swipe((70, 40), 700)?;
+    run.wait_for(button, 0)?;
     run.quit()?;
     let run = Run::start(&kept, &books);
     run.wait_for(home, 0)?;
     run.happen.send(told())?;
-    run.tap(library)?;
-    run.wait_for(library_tab, 0)?;
+    run.swipe((70, 40), 700)?;
+    run.wait_for(button, 0)?;
     run.quit()
 }
 

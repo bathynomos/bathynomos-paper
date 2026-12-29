@@ -132,7 +132,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
         let language = words.language();
         let likely = language.likely_zone();
         let likely = likely.map(|zone| (zones::name(zone, language), Action::Zone(zone)));
-        let mut answers = vec![(words.not_now, Action::Dismiss)];
+        let mut answers = vec![(words.not_now, Action::NoZone)];
         answers.extend(likely);
         answers.push((words.choose_zone, Action::Zones));
         let question = Question {
