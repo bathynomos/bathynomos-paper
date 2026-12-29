@@ -13,15 +13,22 @@ use anyhow::Context as _;
 use anyhow::anyhow;
 use bathynomos_ink::canvas::{Canvas, Rect, Shade};
 use bathynomos_ink::touch::{Phase, Touch};
+use bathynomos_kit::servers::Account as _;
 use bathynomos_paper::app::{self, App, Happening};
 use bathynomos_paper::device::{Device, Event, Found, Light, Network, Refresh, Status, Wifi};
 use bathynomos_paper::words::Language;
+use bathynomos_reader_core::copies::{Copies, Copy, Store};
+use bathynomos_reader_core::naming::{Kind, Name};
+use bathynomos_reader_core::server::Account;
+use bathynomos_reader_core::shelf::{Book, Details, Key, Progress, Series, ShelfId};
 use image::{ImageFormat, Luma, Pixel};
 use jiff::Timestamp;
 use zip::write::SimpleFileOptions;
 
 const SCREEN: (u16, u16) = (1236, 1648);
 const MIDDLE: (i32, i32) = (618, 1000);
+/// The first that is linked.
+const SERVER: ShelfId = 1;
 const PATIENCE: Duration = Duration::from_secs(20);
 
 type Joined = (String, Option<String>);
@@ -103,6 +110,8 @@ impl Device for Screen {
     }
 
     fn stay_awake(&mut self) {}
+
+    fn put_off_stop(&mut self, _: Duration) {}
 }
 
 struct Run {
@@ -428,4 +437,97 @@ fn a_network_is_joined_with_what_is_typed() -> anyhow::Result<()> {
         ("Harbour".to_owned(), typed)
     );
     run.quit()
+}
+
+fn account() -> serde_json::Value {
+    serde_json::json!({
+        "kind": "komga",
+        "address": "http://127.0.0.1:1",
+        "name": "reader",
+        "key": "none",
+    })
+}
+
+fn open_copies(kept: &Path) -> anyhow::Result<Copies> {
+    let owner = serde_json::from_value::<Account>(account())?.owner();
+    Ok(Store::new(kept.join("downloads")).open(&owner, SERVER)?)
+}
+
+/// Three volumes that a server which does not answer is to give.
+fn downloads_to_come(kept: &Path) -> anyhow::Result<Vec<Key>> {
+    fs::create_dir_all(kept)?;
+    let servers = serde_json::json!([{ "name": null, "account": account() }]);
+    fs::write(kept.join("servers.json"), servers.to_string())?;
+    let key = |id: String| Key { shelf: SERVER, id };
+    let series = Series {
+        key: key("orchard".to_owned()),
+        title: "Orchard".to_owned(),
+        authors: Vec::new(),
+        edition: None,
+        year: None,
+        unread: None,
+        books: Some(3),
+        kind: None,
+        added: None,
+        read: None,
+    };
+    let books = (1..=3).map(|number| Book {
+        key: key(format!("orchard-{number}")),
+        series: series.key.clone(),
+        series_title: series.title.clone(),
+        name: Name {
+            kind: Kind::Volume,
+            number: number.to_string(),
+            title: String::new(),
+        },
+        is_novel: false,
+        pages: 10,
+        progress: Progress::default(),
+        mark: None,
+        left_here: None,
+        series_read: None,
+    });
+    let details = Details {
+        books: books.collect(),
+        series,
+        authors: Vec::new(),
+        genres: Vec::new(),
+        summary: String::new(),
+        flow: None,
+    };
+    let keys: Vec<Key> = details.books.iter().map(|book| book.key.clone()).collect();
+    open_copies(kept)?.want(&details, &keys)?;
+    Ok(keys)
+}
+
+#[test]
+fn the_downloads_are_paused_moved_and_taken_away() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    fs::create_dir_all(&books)?;
+    let keys = downloads_to_come(&kept)?;
+    let run = Run::start(&kept, &books);
+    run.wait_for((115, 1518), 0)?;
+    run.tap((470, 1540))?;
+    // The button of the downloads, then the choice of those that are to come.
+    run.wait_for((418, 1518), 0)?;
+    run.tap((1030, 168))?;
+    run.wait_for((75, 400), 0)?;
+
+    // The last of the three, whose button is then that of a pause, goes up.
+    run.tap((1134, 996))?;
+    run.wait_for((1134, 996), 0)?;
+    run.tap((1030, 996))?;
+    run.wait_for((1134, 860), 0)?;
+    // The card of the one that is now the last, and its last line.
+    run.tap((400, 996))?;
+    run.wait_for((618, 714), 187)?;
+    run.tap((618, 1024))?;
+    run.wait_for((1134, 996), 255)?;
+    run.quit()?;
+
+    let copies = open_copies(&kept)?;
+    assert_eq!(copies.copied().queue, [keys[0].clone(), keys[2].clone()]);
+    assert!(matches!(copies.states()[&keys[2]], Copy::Paused(..)));
+    Ok(())
 }

@@ -157,13 +157,13 @@ pub fn button(paint: &mut Painter<'_, Action>, now: &Now, words: &Words) {
 fn light(
     paint: &mut Painter<'_, Action>,
     (icon, label, gauge): (&str, &str, Gauge),
-    share: f64,
+    (step, most): (u8, u8),
     (top, width): (i32, i32),
     words: &Words,
 ) {
     let row = Rect::new(paint.px(SIDE), top, width, paint.px(52));
     paint.labelled(icon, label, row);
-    let level = words.percent((share * 100.0).round() as u8);
+    let level = words.number(step.into());
     paint.line(&level, Size::Body, FADED, row, Align::Right);
     let icon = |name| Pill {
         icon: Some(name),
@@ -176,6 +176,7 @@ fn light(
     paint.pill((right, top), icon("plus"), Action::Lighter(gauge));
     let left = row.x + button + gap;
     let blocks = Rect::new(left, top, right - gap - left, button);
+    let share = f64::from(step) / f64::from(most);
     paint.blocks(blocks, share, Action::Light(gauge));
 }
 
@@ -243,8 +244,8 @@ pub fn panel(paint: &mut Painter<'_, Action>, now: &Now, words: &Words) {
     ];
     for (icon, label, gauge) in gauges {
         if let Some(step) = now.light.step(gauge) {
-            let share = f64::from(step) / f64::from(now.most_light);
-            light(paint, (icon, label, gauge), share, (top, width), words);
+            let steps = (step, now.most_light);
+            light(paint, (icon, label, gauge), steps, (top, width), words);
             top += paint.px(GAUGE);
         }
     }

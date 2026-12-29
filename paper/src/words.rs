@@ -97,7 +97,20 @@ words! {
     see_all: "See all", "Tout voir";
     resume: "Continue reading", "Reprendre";
     downloaded: "Downloaded", "Téléchargées";
-    downloads: "Downloaded", "Téléchargés";
+    downloads: "Downloads", "Téléchargements";
+    to_download: "To download", "À télécharger";
+    whole_downloads: "Downloaded", "Téléchargés";
+    nothing_to_download: "Nothing to download", "Rien à télécharger";
+    nothing_downloaded: "Nothing downloaded yet", "Rien n’est encore téléchargé";
+    under_way_now: "Under way", "En cours";
+    comes_next: "Next", "À suivre";
+    pause_all: "Pause all", "Tout mettre en pause";
+    go_on_with_all: "Resume all", "Tout reprendre";
+    paused: "Paused", "En pause";
+    do_first: "Do this one first", "Faire celui-ci d’abord";
+    pause: "Pause", "Mettre en pause";
+    go_on: "Resume", "Reprendre";
+    give_up: "Remove", "Retirer";
     on_device: "On this device", "Sur cet appareil";
     search: "Search for a series", "Rechercher une série";
     library: "Library", "Bibliothèque";
@@ -130,6 +143,7 @@ words! {
     read: "Read", "Lire";
     finished: "Finished", "Lu";
     loading: "Loading…", "Chargement…";
+    counting_pages: "Counting pages…", "Calcul des pages…";
     brightness: "Brightness", "Luminosité";
     warmth: "Warmth", "Chaleur";
     airplane: "Airplane mode", "Mode avion";
@@ -374,6 +388,37 @@ impl Words {
         written
     }
 
+    /// How much a file takes, or how much is free, in decimal units, as the devices
+    /// are sold.
+    pub fn size_of(&self, bytes: u64) -> String {
+        let [mega, giga] = match self.language {
+            Language::English => ["MB", "GB"],
+            Language::French => ["Mo", "Go"],
+        };
+        if bytes < 1_000_000_000 {
+            return format!("{}{NO_BREAK}{mega}", (bytes / 1_000_000).max(1));
+        }
+        let point = match self.language {
+            Language::English => '.',
+            Language::French => ',',
+        };
+        let tenths = bytes / 100_000_000;
+        format!("{}{point}{}{NO_BREAK}{giga}", tenths / 10, tenths % 10)
+    }
+
+    pub fn free(&self, bytes: u64) -> String {
+        let size = self.size_of(bytes);
+        match self.language {
+            Language::English => format!("{size} free"),
+            Language::French => format!("{size} libres"),
+        }
+    }
+
+    /// How many pages of a book there are already.
+    pub fn pages_among(&self, there: usize, pages: usize) -> String {
+        self.among(&self.pages(there), &self.number(pages))
+    }
+
     /// Where one is, from 1, and how many there are.
     pub fn place(&self, at: usize, of: usize) -> String {
         self.among(&self.number(at), &self.number(of))
@@ -473,7 +518,7 @@ impl Words {
     }
 
     pub fn pages(&self, count: usize) -> String {
-        format!("{} pages", self.number(count))
+        self.counted(count, ["page", "pages"])
     }
 
     /// What the first button of a series does with a book.
@@ -658,6 +703,10 @@ mod tests {
         assert_eq!(french.place(152, 1_234_078), "152 sur 1\u{a0}234\u{a0}078");
         assert_eq!(french.percent(8), "8\u{a0}%");
         assert_eq!(french.number(0), "0");
+        assert_eq!(french.size_of(310_400_000), "310\u{a0}Mo");
+        assert_eq!(french.free(12_450_000_000), "12,4\u{a0}Go libres");
+        assert_eq!(english.size_of(1_000_000_000), "1.0\u{a0}GB");
+        assert_eq!(french.pages_among(1, 190), "1 page sur 190");
         assert_eq!(Language::of_locale("fr_FR.UTF-8"), Language::French);
         assert_eq!(Language::of_locale("en_GB.UTF-8"), Language::English);
         assert_eq!(Language::of_locale(""), Language::English);

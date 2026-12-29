@@ -2,6 +2,7 @@
 
 use std::io;
 use std::sync::Arc;
+use std::time::Duration;
 
 use bathynomos_ink::canvas::{Canvas, Rect};
 use bathynomos_ink::touch::Touch;
@@ -118,6 +119,8 @@ pub enum Event {
     Asleep {
         is_lent: bool,
     },
+    /// Asleep for a while, the device is about to stop all that runs.
+    Stopping,
     /// The screen is the application's again.
     Awake,
     /// A computer copies a file to the device: told about once a second meanwhile.
@@ -158,6 +161,8 @@ pub trait Device {
     fn has_answered(&mut self);
     /// The reader is there: the device is not to sleep yet.
     fn stay_awake(&mut self);
+    /// After [`Event::Stopping`], has the device go on for this long.
+    fn put_off_stop(&mut self, time: Duration);
 }
 
 /// Hears what happens on the device, from any thread.

@@ -59,6 +59,7 @@ pub enum Action {
     Leaf(Leaf),
     Switch(Switch),
     Networks(Networks),
+    Queue(Queued),
     /// Turns this part of the time, up or down.
     Clock(Part, bool),
     /// By its name.
@@ -110,6 +111,34 @@ impl Leaf {
             Self::Cities(_) => Some(Self::Regions),
         }
     }
+}
+
+/// What can be done with the downloads. A book is told by its place among those that
+/// are seen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Queued {
+    /// Shows those that are whole, or those that are to come.
+    Show(Sort),
+    PauseAll(bool),
+    /// Shows what can be done with this one.
+    Card(usize),
+    Up(usize),
+    First(usize),
+    Pause(usize, bool),
+    GiveUp(usize),
+    /// Opens the page of its series.
+    Series(usize),
+    /// These two are for one that is on the device: opens it, or all those of its
+    /// series, or takes it away.
+    Open(usize),
+    Remove(usize),
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Sort {
+    #[default]
+    Awaited,
+    Whole,
 }
 
 /// What can be done on the page of the Wi-Fi.

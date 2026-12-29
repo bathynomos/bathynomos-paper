@@ -5,14 +5,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
-use std::{io, mem, thread};
+use std::{io, mem, slice, thread};
 
 use anyhow::Context;
 use bathynomos_design::text_entry::{self, Arrangement, Input, Reply};
 use bathynomos_ink::canvas::{Canvas, Rect};
 use bathynomos_ink::text::Writer;
 use bathynomos_ink::touch::{Finger, Gesture, Phase, Places, Touch, Way};
-use bathynomos_reader_core::copies::Store;
+use bathynomos_kit::downloads::Progress as Going;
+use bathynomos_kit::shelf::Line;
+use bathynomos_reader_core::copies::{Copy, Store};
 use bathynomos_reader_core::drive::Drives;
 use bathynomos_reader_core::files;
 use bathynomos_reader_core::gallery::Limits;
@@ -29,16 +31,17 @@ use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp, Zoned};
 use tracing::{error, warn};
 
-use crate::action::{Action, Gauge, Leaf, Networks, Side, Switch, Tab};
+use crate::action::{Action, Gauge, Leaf, Networks, Queued, Side, Sort, Switch, Tab};
 use crate::books::Books;
 use crate::clock::{self, Told};
 use crate::device::{Device, Event, Found, Light, Network, Refresh};
+use crate::finishing::{Finishing, PUT_OFF};
 use crate::library::Browse;
 use crate::options::Chosen;
 use crate::paint::{DRAWN_FOR, Painter, share_at, share_of};
 use crate::pictures::{Came, Pictures};
 use crate::screen::resume::{self, Drawn};
-use crate::screen::{self, LIBRARY, List, Scene, Strip, keyboard, sleep};
+use crate::screen::{self, LIBRARY, List, Queue, Scene, Strip, keyboard, sleep};
 use crate::status::{self, Now};
 use crate::typing::{Question, Typing};
 use crate::vigil::{self, Vigil};
@@ -54,6 +57,8 @@ const HOLD: Duration = Duration::from_millis(500);
 const GATHER: Duration = Duration::from_millis(300);
 /// So does what the servers tell.
 const GATHER_NEWS: Duration = Duration::from_millis(50);
+/// How far a copy is is told less often than it changes.
+const GATHER_COPIED: Duration = Duration::from_secs(10);
 /// How long a page is awaited before the reader is told.
 const PATIENCE: Duration = Duration::from_secs(1);
 /// The same for the picture that is shown asleep, which nobody waits for: the ink moves
@@ -96,7 +101,7 @@ enum Listed {
     Home,
     Library(Browse),
     Grid(Subject),
-    Downloads(Option<String>),
+    Downloads(Sort, Option<String>),
     Series(Key),
     Reading,
     Contents,
@@ -109,7 +114,7 @@ enum Listed {
 struct Lists(Vec<(Listed, List)>);
 
 impl Listed {
-    fn of(state: &State, browse: &Browse, leaf: Option<Leaf>) -> Self {
+    fn of(state: &State, browse: &Browse, sort: Sort, leaf: Option<Leaf>) -> Self {
         match state.page() {
             Page::Home => Self::Home,
             Page::Grid => match state.grid().map(|it| &it.subject) {
@@ -121,7 +126,8 @@ impl Listed {
                 None => Self::Other,
             },
             Page::Downloads => {
-                Self::Downloads(state.downloads().shelf().open_set().map(str::to_owned))
+                let open = state.downloads().shelf().open_set();
+                Self::Downloads(sort, open.map(str::to_owned))
             }
             Page::Series => state
                 .series()
@@ -210,6 +216,7 @@ pub struct App<D> {
     lists: Lists,
     strip: Strip,
     browse: Browse,
+    queue: Queue,
     letter: Option<char>,
     chosen: Chosen,
     leaf: Option<Leaf>,
@@ -237,6 +244,7 @@ pub struct App<D> {
     listed: Listed,
     /// The book whose page it is, if any.
     entered: Option<Key>,
+    finishing: Finishing,
     awaited: Option<Instant>,
     is_told_to_wait: bool,
     pages: usize,
@@ -273,7 +281,7 @@ pub fn open(kept: &Path, locale: &str) -> anyhow::Result<Opened> {
     let library = Library::open(&kept, store, covers, Arc::clone(&drives));
     let library = library.context("cannot read what was kept")?;
     let mut text = Text::default();
-    text.theme = Theme::Light;
+    (text.theme, text.is_printed) = (Theme::Light, true);
     let preferences = Preferences {
         // The screen is as narrow as a page.
         pairs: false,
@@ -347,6 +355,7 @@ impl<D: Device> App<D> {
             lists: Lists::default(),
             strip: Strip::default(),
             browse: Browse::default(),
+            queue: Queue::default(),
             letter: None,
             chosen,
             leaf: None,
@@ -365,6 +374,7 @@ impl<D: Device> App<D> {
             places: Places::default(),
             listed: Listed::Home,
             entered: None,
+            finishing: Finishing::default(),
             awaited: None,
             is_told_to_wait: false,
             pages: 0,
@@ -412,7 +422,9 @@ impl<D: Device> App<D> {
     fn wait(&self) -> Duration {
         let now = Instant::now();
         if self.rest == Rest::Lent {
-            return self.minute.saturating_duration_since(now);
+            let next = self.finishing.next();
+            let next = next.map_or(self.minute, |next| next.min(self.minute));
+            return next.saturating_duration_since(now);
         }
         let patience = self.awaited.filter(|_| !self.is_told_to_wait);
         let typing = self.typing_deadline_ms().map(|deadline| {
@@ -432,6 +444,7 @@ impl<D: Device> App<D> {
             Some(self.minute),
             self.bedtime(),
             self.next_try(),
+            self.finishing.next(),
         ];
         let next = next.into_iter().flatten().min().unwrap_or(now);
         next.saturating_duration_since(now)
@@ -464,7 +477,9 @@ impl<D: Device> App<D> {
                 (self.is_lost, self.awaited, self.is_told_to_wait) = (true, None, false);
                 self.draw_in(Duration::ZERO);
             }
+            Happening::Device(Event::Stopping) => self.finishing.end_soon(Instant::now()),
             Happening::Device(Event::Awake) => {
+                self.finishing.wake();
                 (self.rest, self.is_lost) = (Rest::Awake, true);
                 self.vigil = Vigil::new(Instant::now());
                 (self.awaited, self.is_told_to_wait) = (None, false);
@@ -487,13 +502,33 @@ impl<D: Device> App<D> {
     }
 
     fn learn(&mut self, news: News) {
+        let copied = self.is_copied();
+        let is_only_copied = matches!(news, News::Copying(..));
         if matches!(news, News::Drives { .. }) {
             self.pictures.forget(DRIVES);
         }
         self.session.learn(news);
         self.change(|_| {});
         self.leave_what_is_gone();
-        self.draw_in(GATHER_NEWS);
+        self.draw_in(if is_only_copied && copied == self.is_copied() {
+            GATHER_COPIED
+        } else {
+            GATHER_NEWS
+        });
+    }
+
+    /// The books that are copied now.
+    fn is_copied(&self) -> Vec<Key> {
+        let state = &self.session.state;
+        let queue = state.queue().into_iter().map(|it| &it.book.key);
+        let is_part = |book: &&Key| matches!(state.copy(book), Some(Copy::Part(..)));
+        queue.filter(is_part).cloned().collect()
+    }
+
+    /// The list that is open.
+    fn listed(&self) -> Listed {
+        let sort = self.queue.sort;
+        Listed::of(&self.session.state, &self.browse, sort, self.leaf)
     }
 
     /// Does what the reader asks, and shows it at once.
@@ -580,6 +615,17 @@ impl<D: Device> App<D> {
             self.draw_in(Duration::ZERO);
         }
         self.wait_for_reader(now);
+        if self.finishing.is_due(now) {
+            let under_way = self.library.underway();
+            let is_copying = under_way.is_some_and(|it| matches!(it.progress, Going::Copying(_)));
+            let (battery, is_charging) = (self.now.status.battery, self.now.status.is_charging);
+            if self
+                .finishing
+                .goes_on(now, is_copying, battery, is_charging)
+            {
+                self.device.put_off_stop(PUT_OFF);
+            }
+        }
         if self.next_try().is_some_and(|again| now >= again) {
             self.pictures.retry();
         }
@@ -903,9 +949,13 @@ impl<D: Device> App<D> {
         }
     }
 
+    fn has_card(&self) -> bool {
+        self.browse.card.is_some() || self.queue.card.is_some()
+    }
+
     fn is_covered(&self) -> bool {
         let state = &self.session.state;
-        let is_over = self.now.is_open || self.browse.card.is_some() || self.resume.is_some();
+        let is_over = self.now.is_open || self.has_card() || self.resume.is_some();
         let is_asked = self.network.is_some() || self.typing.is_some();
         is_over || is_asked || state.dialog().is_some() || self.is_entering()
     }
@@ -932,10 +982,7 @@ impl<D: Device> App<D> {
         if way == Way::Down && from < edge {
             return self.toggle_panel();
         }
-        match (
-            Listed::of(&self.session.state, &self.browse, self.leaf),
-            way,
-        ) {
+        match (self.listed(), way) {
             (Listed::Reading, Way::Left) => self.aside(Side::Right),
             (Listed::Reading, Way::Right) => self.aside(Side::Left),
             (Listed::Reading, Way::Up | Way::Down) if self.is_bare() => self.act(|state| {
@@ -969,6 +1016,7 @@ impl<D: Device> App<D> {
             }
         }
         (self.browse.author, self.browse.card) = (None, None);
+        self.queue.card = None;
         (self.leaf, self.typing, self.network) = (None, None, None);
         let top = match tab {
             Tab::Home => Top::Home,
@@ -982,7 +1030,7 @@ impl<D: Device> App<D> {
             }
         });
         // A page that was open already goes back to its start.
-        let listed = Listed::of(&self.session.state, &self.browse, self.leaf);
+        let listed = self.listed();
         *self.lists.open(listed) = List::default();
     }
 
@@ -995,6 +1043,13 @@ impl<D: Device> App<D> {
 
     /// The books may tell another name than their directory, or be gone.
     fn leave_what_is_gone(&mut self) {
+        let state = &self.session.state;
+        let is_there = |card: &Key| {
+            state.page() == Page::Downloads && state.queue().iter().any(|it| it.book.key == *card)
+        };
+        if self.queue.card.as_ref().is_some_and(|card| !is_there(card)) {
+            self.queue.card = None;
+        }
         let drives = Subject::Category(DRIVES, None);
         let grid = self.session.state.grid();
         let Some(grid) = grid.filter(|it| it.subject == drives && !it.waiting) else {
@@ -1018,7 +1073,7 @@ impl<D: Device> App<D> {
     }
 
     fn go_through_list(&mut self, forward: bool) {
-        let listed = Listed::of(&self.session.state, &self.browse, self.leaf);
+        let listed = self.listed();
         self.lists.open(listed).go(forward);
         self.draw_in(Duration::ZERO);
     }
@@ -1076,7 +1131,11 @@ impl<D: Device> App<D> {
             }
             Action::Notice => self.draw_in(Duration::ZERO),
             Action::Choose(row, column) => self.act(|state| state.choose(row, column)),
-            Action::Top(top) => self.act(|state| state.choose_top(top)),
+            Action::Top(top) => {
+                self.queue.sort = Sort::first(&self.session.state);
+                self.act(|state| state.choose_top(top));
+            }
+            Action::Queue(action) => self.answer_for_queue(action),
             Action::Options(book) => self.act(|state| state.choose_long(book)),
             Action::Kind(kind) => self.browse(|browse| browse.kind = kind),
             Action::Shown(shown) => self.browse(|browse| browse.shown = shown),
@@ -1149,11 +1208,52 @@ impl<D: Device> App<D> {
                 self.network = None;
                 self.draw_in(Duration::ZERO);
             }
+            Action::Dismiss if self.queue.card.is_some() => {
+                self.queue.card = None;
+                self.draw_in(Duration::ZERO);
+            }
             Action::Dismiss => self.act(State::dismiss),
             Action::LastPage => self.act(|state| state.with_pages(|pages| pages.come_back())),
             Action::CancelTyping => self.type_in(Input::Cancel),
             Action::ListNext => self.go_through_list(true),
             Action::ListPrevious => self.go_through_list(false),
+        }
+    }
+
+    fn answer_for_queue(&mut self, action: Queued) {
+        let seen = |at| self.queue.seen(at);
+        let (book, change): (_, fn(&mut State, &Key)) = match action {
+            Queued::Show(sort) => {
+                self.queue.sort = sort;
+                return self.draw_in(Duration::ZERO);
+            }
+            Queued::Card(at) => {
+                self.queue.card = seen(at);
+                return self.draw_in(Duration::ZERO);
+            }
+            Queued::PauseAll(is_paused) => {
+                return self.act(|state| {
+                    let queue = state.queue().into_iter();
+                    let all: Vec<Key> = queue.map(|it| it.book.key.clone()).collect();
+                    state.pause(&all, is_paused);
+                });
+            }
+            Queued::Up(at) => (seen(at), State::move_up),
+            Queued::First(at) => (seen(at), State::put_first),
+            Queued::Pause(at, true) => (seen(at), |state, book| {
+                state.pause(slice::from_ref(book), true);
+            }),
+            Queued::Pause(at, false) => (seen(at), |state, book| {
+                state.pause(slice::from_ref(book), false);
+            }),
+            Queued::GiveUp(at) => (seen(at), State::give_up),
+            Queued::Series(at) => (seen(at), State::open_series_of_download),
+            Queued::Open(at) => (seen(at), |state, book| choose_download(state, book, 0)),
+            Queued::Remove(at) => (seen(at), |state, book| choose_download(state, book, 1)),
+        };
+        self.queue.card = None;
+        if let Some(book) = book {
+            self.act(|state| change(state, &book));
         }
     }
 
@@ -1163,7 +1263,7 @@ impl<D: Device> App<D> {
         if self.rest == Rest::Shown {
             return self.draw_asleep();
         }
-        let listed = Listed::of(&self.session.state, &self.browse, self.leaf);
+        let listed = self.listed();
         let is_bare = self.is_bare();
         let is_entering = self.is_entering();
         let mut scene = Scene {
@@ -1174,6 +1274,7 @@ impl<D: Device> App<D> {
             list: self.lists.open(listed.clone()),
             strip: &mut self.strip,
             browse: &self.browse,
+            queue: &mut self.queue,
             options: &self.chosen.options,
             time: &self.time,
             leaf: self.leaf,
@@ -1308,6 +1409,20 @@ impl<D: Device> App<D> {
             return Refresh::Clean;
         }
         Refresh::Page
+    }
+}
+
+/// Does what the state does with the line of this book among the downloads: opens it,
+/// or takes it away. A second touch may come before what the first one opened is seen.
+fn choose_download(state: &mut State, book: &Key, row: usize) {
+    if state.dialog().is_some() || state.page() != Page::Downloads {
+        return;
+    }
+    let downloads = state.downloads();
+    let mut lines = downloads.shelf().lines().iter();
+    let is_of_book = |line: &Line| downloads.of(line).iter().any(|it| it.book.key == *book);
+    if let Some(place) = lines.position(is_of_book) {
+        state.choose(row, place);
     }
 }
 

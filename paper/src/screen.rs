@@ -33,6 +33,7 @@ use crate::typing::Typing;
 use crate::words::Words;
 
 pub use comic::Strip;
+pub use downloads::Queue;
 pub use novel::FRAME;
 
 /// The books of the device, in the menu.
@@ -48,6 +49,7 @@ pub struct Scene<'a> {
     pub list: &'a mut List,
     pub strip: &'a mut Strip,
     pub browse: &'a Browse,
+    pub queue: &'a mut Queue,
     pub options: &'a Options,
     /// Where the reader is.
     pub time: &'a Zoned,
