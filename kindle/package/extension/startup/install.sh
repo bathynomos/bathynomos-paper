@@ -41,7 +41,7 @@ set -- $(df -kP /var/local | tail -n 1)
 say "Copying..."
 rm -rf "$place.new"
 mkdir -p "$place.new/startup"
-for file in bathynomos-paper-kindle bathynomos-reader-pdf start.sh startup/boot.sh; do
+for file in bathynomos-paper-kindle bathynomos-reader-pdf start.sh usb.sh startup/boot.sh; do
   if ! cp "$extension/$file" "$place.new/$file" || ! cmp -s "$extension/$file" "$place.new/$file"; then
     rm -rf "$place.new"
     give_up "The copy failed. Nothing was changed."

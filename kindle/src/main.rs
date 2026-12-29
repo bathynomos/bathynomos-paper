@@ -13,6 +13,8 @@ mod lipc;
 mod screen;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod system;
+#[cfg(all(target_os = "linux", target_arch = "arm"))]
+mod usb;
 
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod run {
@@ -21,6 +23,7 @@ mod run {
     use std::sync::{Arc, mpsc};
 
     use crate::device::Kindle;
+    use crate::usb;
     use anyhow::{Context, anyhow};
     use bathynomos_paper::app::{self, App, Happening};
     use bathynomos_paper::device::Tell;
@@ -37,6 +40,12 @@ mod run {
         /// that may have been no good.
         #[arg(long)]
         starts: Option<PathBuf>,
+        /// Shows the drive to computers through this directory, which `usb.sh` made.
+        #[arg(long, requires = "drive")]
+        usb: Option<PathBuf>,
+        /// The drive that computers see.
+        #[arg(long)]
+        drive: Option<PathBuf>,
         /// Shows the books of these directories.
         #[arg(value_name = "DIRECTORY", required = true)]
         directories: Vec<PathBuf>,
@@ -46,15 +55,18 @@ mod run {
         let cli = Cli::parse();
         let locale = env::var("LANG").unwrap_or_default();
         let (tell, happenings) = mpsc::channel();
-        let session = app::open(&cli.kept, &locale)?;
+        let opened = app::open(&cli.kept, &locale)?;
         let events = tell.clone();
         // Once the application has ended, nobody waits for them any more.
         let hear: Tell = Arc::new(move |event| {
             events.send(Happening::Device(event)).ok();
         });
         let device = Kindle::open(&hear, cli.starts).context("cannot take the screen")?;
+        if let Some((usb, drive)) = cli.usb.zip(cli.drive) {
+            usb::start(usb, drive, hear)?;
+        }
         let words = Language::of_locale(&locale).words();
-        App::start(device, words, session, cli.directories, &tell)?
+        App::start(device, words, opened, cli.directories, &tell)?
             .run(&happenings)
             .map_err(|error| anyhow!(error).context("the screen shows nothing any more"))
     }

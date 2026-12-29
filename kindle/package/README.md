@@ -4,6 +4,10 @@ For a jailbroken Kindle with a touch screen and firmware 5.12.4 or later. One ar
 
 To install it, extract the archive at the root of the Kindle's drive. BathynomOS Paper is then in KUAL, and among the books where the jailbreak opens scripts from there. It shows the comics and novels of the `books` folder, and those of a Komga, Kavita, Jellyfin or OPDS server. To remove it, first take back what follows, then delete `extensions/bathynomos-paper` and `documents/bathynomos-paper.sh`.
 
+## Copy books with a cable
+
+While Paper is open, a computer sees the Kindle as it sees a phone, and the books that it copies to `books` appear at once. Windows and most Linux desktops know how; a Mac needs an application for it. This is for the models whose own system shows a drive, without a code to unlock them: the others have their usual transfer once Paper is left. [ADR 0004](../../docs/adr/0004-the-drive-is-shown-as-that-of-a-phone.md) tells how.
+
 ## Open it as the Kindle starts
 
 > [!WARNING]

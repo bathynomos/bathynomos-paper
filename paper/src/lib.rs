@@ -3,6 +3,7 @@
 
 pub mod action;
 pub mod app;
+mod books;
 pub mod device;
 pub mod icons;
 pub mod paint;
