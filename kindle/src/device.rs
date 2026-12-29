@@ -33,7 +33,7 @@ impl Kindle {
     /// Empties `starts` once the reader was answered.
     pub fn open(tell: &Tell, starts: Option<PathBuf>) -> io::Result<Self> {
         let screen = Screen::open()?;
-        let cover = Cover::lay()?;
+        let cover = Cover::lay(Arc::clone(tell))?;
         let grip = finger::follow(screen.size(), Arc::clone(tell))?;
         Ok(Self {
             screen,

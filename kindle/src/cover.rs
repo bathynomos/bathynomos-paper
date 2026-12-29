@@ -4,6 +4,8 @@
 
 use std::error::Error;
 use std::io;
+use std::sync::Arc;
+use std::thread;
 
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{ConfigureWindowAux, ConnectionExt, CreateWindowAux, StackMode};
@@ -11,11 +13,13 @@ use x11rb::protocol::xproto::{Window, WindowClass};
 use x11rb::rust_connection::RustConnection;
 use x11rb::{COPY_DEPTH_FROM_PARENT, COPY_FROM_PARENT};
 
+use bathynomos_paper::device::{Event, Tell};
+
 const DISPLAY: &str = ":0";
 
 /// Above the other windows as long as it lives, unless it is lifted.
 pub struct Cover {
-    server: RustConnection,
+    server: Arc<RustConnection>,
     window: Window,
 }
 
@@ -24,7 +28,8 @@ fn failed(error: impl Error + Send + Sync + 'static) -> io::Error {
 }
 
 impl Cover {
-    pub fn lay() -> io::Result<Self> {
+    /// Has Paper quit if the windows start again, as the cover is then gone.
+    pub fn lay(tell: Tell) -> io::Result<Self> {
         let (server, screen) = RustConnection::connect(Some(DISPLAY)).map_err(failed)?;
         let window = server.generate_id().map_err(failed)?;
         let root = &server.setup().roots[screen];
@@ -48,8 +53,18 @@ impl Cover {
             .map_err(failed)?
             .check()
             .map_err(failed)?;
-        let cover = Self { server, window };
+        let server = Arc::new(server);
+        let cover = Self {
+            server: Arc::clone(&server),
+            window,
+        };
         cover.lay_again()?;
+        thread::Builder::new()
+            .name("windows".to_owned())
+            .spawn(move || {
+                while server.wait_for_event().is_ok() {}
+                tell(Event::Quit);
+            })?;
         Ok(cover)
     }
 

@@ -30,26 +30,18 @@ fi
 give_back() {
   trap '' HUP INT TERM
   trap - EXIT
-  killall -CONT volumd
+  killall -CONT awesome volumd
   while read -r service; do
+    # When the Kindle turns off, nothing is to start again.
+    initctl status shutdown | grep -q start/ && break
     start "$service"
   done < "$stopped"
-  killall -CONT awesome
   # As the home button of the Kindles that have one.
   lipc-set-prop com.lab126.appmgrd startdefault 0
   rm -rf "$running"
 }
-# When the Kindle turns off, nothing is to start again, nor to stay frozen.
-end() {
-  initctl status shutdown | grep -q start/ || exit 1
-  trap - EXIT
-  killall -CONT volumd awesome
-  rm -rf "$running"
-  exit 1
-}
 trap give_back EXIT
-trap 'exit 1' HUP INT
-trap end TERM
+trap 'exit 1' HUP INT TERM
 
 # The menu that started this has closed.
 sleep 1

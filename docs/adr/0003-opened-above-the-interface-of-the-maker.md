@@ -6,7 +6,7 @@ Status: accepted (2026-12-29), and tried that day on the firmware of a Kindle in
 Paper is to be what one finds on turning a Kindle on. A recent Kindle that no longer starts may have no way back: no recovery without opening it is known for some models. So the start of Paper must not be able to stop that of the Kindle, and a Paper that does not work must not have to be removed by hand.
 
 ## Decision
-- **The interface of the maker starts first**, as always, and Paper covers it. If Paper is missing, broken or refused, what is seen is the usual home. Paper waits for that home, however long the Kindle takes, and leaves it alone if it does not come.
+- **The interface of the maker starts first**, as always, and Paper covers it. If Paper is missing, broken or refused, what is seen is the usual home. Paper waits for that home, and leaves the Kindle alone if it has not come after about three minutes.
 - **A window of Paper is above those of the maker**, and draws nothing itself. The home goes on drawing beneath without reaching the screen, and draws itself again once the window is gone, which the end of the program is enough for, whatever ended it. The window manager is frozen meanwhile, so that it puts nothing above.
 - **One file is added to the system**, `/etc/upstart/bathynomos-paper.conf`, which only runs a script, so that it has no reason to change. No file of the maker is touched, nothing of the maker waits for it as the Kindle starts, and it does not start again by itself. The system is only opened for writing when that file is missing or differs, with the battery above 50%, and an end cut short closes it again. The file takes its name once it was written whole and read again.
 - **All the rest is in `/var/local`**, where the Kindle keeps its settings: the programs, copied from the drive, and the count of the starts. A computer that empties the drive, or a package copied by half, cannot break the start.
@@ -27,6 +27,7 @@ Paper is to be what one finds on turning a Kindle on. A recent Kindle that no lo
 - An update of the maker may remove the file: the Kindle is then as before.
 - A factory reset removes the programs, and leaves a file that starts nothing.
 - After two failures, Paper is asked for again from KUAL.
+- If the interface of the maker fails beneath Paper, it starts again without being seen. On a Kindle with a code, where Paper is opened from KUAL, it may fail again without its window manager: the Kindle then restarts by itself.
 
 `kindle/package/check-startup.sh` plays these cases under a real Upstart and the shell of BusyBox. Its power cuts keep what was not written to the disk yet.
 

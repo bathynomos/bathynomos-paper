@@ -63,8 +63,9 @@ cut_power() {
   docker kill "$kindle" > /dev/null
   turn_on
 }
+# `turn_off <what the Kindle does it by>`
 turn_off() {
-  run initctl emit --no-wait runlevel RUNLEVEL=0
+  run initctl "$@"
   until_true "Paper is over" is_over
   ! is_there stored || fail "a service starts again as the Kindle turns off"
 }
@@ -158,10 +159,15 @@ stays_closed "Paper opens after two failures"
 
 echo "It was never touched and the Kindle is turned off: the sixth start is left."
 script install
-for _ in 1 2 3 4 5; do
+for start in 1 2 3 4 5; do
   cut_power
   until_true "Paper opens" is_open
-  turn_off
+  # The maker also starts its job by itself, as when the battery is empty.
+  if [ "$start" -eq 1 ]; then
+    turn_off start --no-wait shutdown SHUTDOWN_MODE=critical_battery > /dev/null
+  else
+    turn_off emit --no-wait runlevel RUNLEVEL=0
+  fi
   nothing_is_frozen
 done
 cut_power

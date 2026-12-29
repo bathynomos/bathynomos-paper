@@ -61,7 +61,10 @@ while [ -z "$is_stopping" ]; do
   start=$starts/failed.$count
   : > "$start" || exit 1
   sync
-  [ -z "$is_stopping" ] || exit 0
+  if [ -n "$is_stopping" ]; then
+    stop
+    exit 0
+  fi
 
   "$programs/start.sh" "$storage" "$starts" &
   paper=$!
