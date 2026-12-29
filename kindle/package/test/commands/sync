@@ -1,0 +1,6 @@
+#!/bin/sh
+# Ends whoever calls it while the system is open, when the test says so.
+if [ -e /mnt/us/interrupts ] && grep -q "mntroot rw" /mnt/us/calls; then
+  kill -TERM "$PPID"
+fi
+exec /bin/sync

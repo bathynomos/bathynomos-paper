@@ -11,7 +11,8 @@ most_failed=2
 # The Kindle was turned off properly, and Paper may never have been touched.
 most_turned_off=5
 
-# The interface of the maker may start again: Paper opens once each time the Kindle does.
+# The interface of the maker may start again: Paper opens once each time the Kindle does,
+# which empties this directory (unverified).
 mkdir /var/tmp/bathynomos-paper-started 2> /dev/null || exit 0
 
 # The usual interface draws its home first, for a time that was only measured by others
@@ -29,6 +30,8 @@ for wish in "$storage"/paper-off*; do
 done
 # Only the usual interface asks for the code of the reader.
 [ -e /var/local/system/userpasswdenabled ] && exit 0
+# The reader was faster, and opened it.
+[ -e /var/tmp/bathynomos-paper ] && exit 0
 
 mkdir -p "$starts"
 # How many there are of this kind, in `count`.

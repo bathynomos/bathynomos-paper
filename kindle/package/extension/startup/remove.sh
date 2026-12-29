@@ -8,15 +8,22 @@ give_up() {
   exit 1
 }
 
+# The system is never left open, whatever ends this.
+close() {
+  trap '' HUP INT TERM
+  trap - EXIT
+  rm -f "$job.new"
+  sync
+  mntroot ro
+}
+
 if [ -e "$job" ] || [ -e "$job.new" ]; then
   trap 'exit 1' HUP INT TERM
-  trap 'sync; mntroot ro' EXIT
-  if ! mntroot rw || ! rm -f "$job" "$job.new"; then
+  trap close EXIT
+  if ! mntroot rw || ! rm -f "$job"; then
     give_up "The system of the Kindle cannot be changed."
   fi
-  trap - EXIT
-  sync
-  mntroot ro || give_up "Paper is removed. Restart the Kindle now."
+  close || give_up "Paper is removed. Restart the Kindle now."
 fi
 rm -rf /var/local/bathynomos-paper /var/local/bathynomos-paper.new \
   /var/local/bathynomos-paper-starts

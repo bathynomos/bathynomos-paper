@@ -18,6 +18,15 @@ give_up() {
   exit 1
 }
 
+# The system is never left open, whatever ends this.
+close() {
+  trap '' HUP INT TERM
+  trap - EXIT
+  rm -f "$job.new"
+  sync
+  mntroot ro
+}
+
 # Later models check that nothing changed in their system.
 if [ ! -d /etc/upstart ] || grep -q androidboot.veritymode /proc/cmdline; then
   give_up "Not possible on this Kindle."
@@ -46,7 +55,7 @@ fi
 
 if ! cmp -s "$extension/startup/bathynomos-paper.conf" "$job"; then
   trap 'exit 1' HUP INT TERM
-  trap 'rm -f "$job.new"; sync; mntroot ro' EXIT
+  trap close EXIT
   mntroot rw || give_up "The system of the Kindle cannot be changed."
   # It counts once it has its name, whole.
   if ! cp "$extension/startup/bathynomos-paper.conf" "$job.new" || ! sync \
@@ -59,8 +68,6 @@ if ! cmp -s "$extension/startup/bathynomos-paper.conf" "$job"; then
     rm -f "$job"
     give_up "This Kindle does not accept the start file."
   fi
-  trap - EXIT
-  sync
-  mntroot ro || give_up "Paper is installed. Restart the Kindle now."
+  close || give_up "Paper is installed. Restart the Kindle now."
 fi
 say "Paper opens at the next restart."

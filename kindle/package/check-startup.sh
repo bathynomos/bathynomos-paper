@@ -118,6 +118,16 @@ sleep 1
 # What was called before is no longer there.
 has_read 0 || fail "Paper opens again"
 
+echo "The reader opens it before it opens by itself: that is no failure."
+does "shows nothing"
+script install
+docker kill "$kindle" > /dev/null
+docker start "$kindle" > /dev/null
+run mkdir /var/tmp/bathynomos-paper
+until_true "the start file has started" run test -e /var/tmp/bathynomos-paper-started
+until_true "the start file is done" is_over
+has_no_doubt || fail "a failure was counted"
+
 echo "It fails after it was used: it opens again."
 does "fails once used"
 cut_power
@@ -185,6 +195,16 @@ run sh -c 'echo ro > /mnt/us/refused'
 ! script install || fail "the installation says that all is well"
 ! script remove || fail "the removal says that all is well"
 run rm /mnt/us/refused
+
+echo "An end cut short closes the system all the same."
+for task in install remove; do
+  run sh -c 'rm -f /etc/upstart/bathynomos-paper.conf; : > /mnt/us/calls'
+  [ "$task" = install ] || script install
+  run touch /mnt/us/interrupts
+  script "$task" || true
+  run rm /mnt/us/interrupts
+  [ "$(run grep mntroot /mnt/us/calls | tail -n 1)" = "mntroot ro" ] || fail "it stays open"
+done
 
 echo "Nothing is left once it is removed."
 system() { run find /etc /var/local | sort; }
