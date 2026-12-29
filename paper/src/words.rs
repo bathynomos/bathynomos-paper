@@ -569,13 +569,6 @@ impl Words {
         }
     }
 
-    pub fn not_connected_to(&self, network: &str) -> String {
-        match self.language {
-            Language::English => format!("Could not connect to {network}"),
-            Language::French => format!("Connexion à {network} impossible"),
-        }
-    }
-
     pub fn connected_to(&self, network: &str) -> String {
         match self.language {
             Language::English => format!("Connected to {network}"),

@@ -70,7 +70,7 @@ pub fn connection(now: &Now, words: &Words) -> String {
 pub fn joining(now: &Now, words: &Words) -> String {
     match &now.status.wifi.joining {
         Some((name, Joining::UnderWay)) => words.connecting_to(name),
-        Some((name, Joining::Refused)) => words.not_connected_to(name),
+        Some((_, Joining::Refused)) => words.not_joined.to_owned(),
         None => connection(now, words),
     }
 }

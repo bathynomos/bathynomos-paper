@@ -31,7 +31,7 @@ use tracing::{error, warn};
 
 use crate::action::{Action, Gauge, Leaf, Networks, Side, Switch, Tab};
 use crate::books::Books;
-use crate::clock;
+use crate::clock::{self, Told};
 use crate::device::{Device, Event, Found, Light, Network, Refresh};
 use crate::library::Browse;
 use crate::options::Chosen;
@@ -84,8 +84,8 @@ const LIMITS: Limits = Limits {
 
 pub enum Happening {
     Device(Event),
-    /// How far the network says that the clock is behind, if it answered.
-    Time(Option<SignedDuration>),
+    /// That of the network, if it answered.
+    Time(Option<Told>),
     News(News),
     Came(Came),
 }
@@ -239,6 +239,7 @@ pub struct App<D> {
     zone: TimeZone,
     /// Whether the network is to be asked for the time.
     is_time_due: bool,
+    is_time_asked: bool,
     happen: Sender<Happening>,
 }
 
@@ -358,6 +359,7 @@ impl<D: Device> App<D> {
             time: Zoned::now(),
             zone,
             is_time_due: true,
+            is_time_asked: false,
             happen: happen.clone(),
             device,
         };
@@ -599,10 +601,14 @@ impl<D: Device> App<D> {
     /// Asks the network once each time it is there, and again until it answers.
     fn follow_network_time(&mut self) {
         let is_there = self.now.status.network == Network::Connected;
-        if !self.is_time_due || !is_there || !self.chosen.options.is_on_network_time {
+        if !self.is_time_due
+            || self.is_time_asked
+            || !is_there
+            || !self.chosen.options.is_on_network_time
+        {
             return;
         }
-        self.is_time_due = false;
+        (self.is_time_due, self.is_time_asked) = (false, true);
         let tell = self.happen.clone();
         let asked = thread::Builder::new()
             .name("time".to_owned())
@@ -615,12 +621,14 @@ impl<D: Device> App<D> {
                 tell.send(Happening::Time(time.ok())).ok();
             });
         if let Err(error) = asked {
+            self.is_time_asked = false;
             warn!(%error, "the network is not asked for the time");
         }
     }
 
-    fn learn_time(&mut self, behind: Option<SignedDuration>) {
-        match behind {
+    fn learn_time(&mut self, told: Option<Told>) {
+        self.is_time_asked = false;
+        match told.map(|it| it.behind()) {
             None => self.is_time_due = true,
             Some(behind) if self.chosen.options.is_on_network_time && behind.abs() >= NEAR => {
                 match Timestamp::now().checked_add(behind) {
@@ -815,6 +823,10 @@ impl<D: Device> App<D> {
             Networks::Forget => {
                 if let Some(network) = network {
                     self.device.forget_network(&network.name);
+                    let mut found = self.now.status.wifi.found.iter_mut();
+                    if let Some(found) = found.find(|it| it.name == network.name) {
+                        found.is_known = false;
+                    }
                 }
             }
         }

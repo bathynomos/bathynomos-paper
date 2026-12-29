@@ -77,8 +77,24 @@ pub fn turn(now: &Zoned, part: Part, is_up: bool) -> Option<Timestamp> {
     Some(turned.ok()?.timestamp())
 }
 
-/// How far the clock of a server of the network is ahead of that of the device.
-pub fn ask_network() -> io::Result<SignedDuration> {
+/// What a server of the network told, and when.
+#[derive(Debug, Clone, Copy)]
+pub struct Told {
+    time: Timestamp,
+    since: Instant,
+}
+
+impl Told {
+    /// How far the clock of the device is behind.
+    pub fn behind(&self) -> SignedDuration {
+        let there = self.time.saturating_add(self.since.elapsed());
+        there.map_or(SignedDuration::ZERO, |it| {
+            it.duration_since(Timestamp::now())
+        })
+    }
+}
+
+pub fn ask_network() -> io::Result<Told> {
     let socket = UdpSocket::bind(("0.0.0.0", 0))?;
     socket.set_read_timeout(Some(PATIENCE))?;
     socket.connect(SERVER)?;
@@ -92,9 +108,11 @@ pub fn ask_network() -> io::Result<SignedDuration> {
     let mut answer = [0; MESSAGE];
     let length = socket.recv(&mut answer)?;
     let sent = read(&answer[..length], mark).ok_or(io::ErrorKind::InvalidData)?;
-    let now = Timestamp::now();
-    let there = sent.checked_add(since.elapsed() / 2);
-    Ok(there.map_err(io::Error::other)?.duration_since(now))
+    let time = sent.checked_add(since.elapsed() / 2);
+    Ok(Told {
+        time: time.map_err(io::Error::other)?,
+        since: Instant::now(),
+    })
 }
 
 /// When this answer to that mark was sent, by the clock of the server.

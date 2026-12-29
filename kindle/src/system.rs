@@ -224,6 +224,16 @@ fn needed(orders: &[Order]) -> VecDeque<Order> {
     orders.map(|(_, order)| order.clone()).collect()
 }
 
+/// Where the Wi-Fi is while the reader wants a network.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// On another network.
+    Elsewhere,
+    /// About to join one.
+    Between,
+    Nowhere,
+}
+
 /// The network that the reader wants, until it is joined.
 struct Attempt {
     name: String,
@@ -259,14 +269,18 @@ impl Attempt {
         self.has_failed |= has_failed;
     }
 
-    /// Whether it is refused from now on, while the Wi-Fi is on another network or on
-    /// none. It may only have left the last one.
-    fn judge(&mut self, is_elsewhere: bool, now: Instant) -> bool {
+    /// Whether it is refused from now on. On no network, the Wi-Fi may only have left
+    /// the last one.
+    fn judge(&mut self, place: Place, now: Instant) -> bool {
         if self.due().is_none_or(|due| now < due) {
             return false;
         }
         self.settled = None;
-        self.is_refused = is_elsewhere || self.has_failed || now >= self.end;
+        self.is_refused = match place {
+            Place::Elsewhere => true,
+            Place::Between => now >= self.end,
+            Place::Nowhere => self.has_failed || now >= self.end,
+        };
         self.is_refused
     }
 }
@@ -456,9 +470,9 @@ impl Worker {
     }
 
     fn judge(&mut self) {
-        let network = self.look();
+        let place = self.look();
         if let Some(attempt) = &mut self.attempt
-            && attempt.judge(network == Network::Connected, Instant::now())
+            && attempt.judge(place, Instant::now())
         {
             if attempt.is_given {
                 FORGET.set_text(&attempt.name);
@@ -468,8 +482,8 @@ impl Worker {
         }
     }
 
-    /// Tells what the network then is, once a network that was wanted is joined.
-    fn look(&mut self) -> Network {
+    /// Tells where the Wi-Fi is, if not on the network that is wanted.
+    fn look(&mut self) -> Place {
         let (mut status, light) = (status(), light());
         self.attempt.take_if(|it| {
             let is_off = matches!(status.network, Network::Airplane | Network::Off);
@@ -483,7 +497,13 @@ impl Worker {
             };
             (it.name.clone(), joining)
         });
-        let network = status.network;
+        let place = if status.network_name.is_some() {
+            Place::Elsewhere
+        } else if CONNECTION.text().is_some_and(|it| it == "PENDING") {
+            Place::Between
+        } else {
+            Place::Nowhere
+        };
         let mut known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
         known.status = status;
         if known.light == self.light {
@@ -492,7 +512,7 @@ impl Worker {
         drop(known);
         self.light = light;
         (self.tell)(Event::Status);
-        network
+        place
     }
 }
 
@@ -544,7 +564,10 @@ impl System {
                 Some("cmConnectionFailed") => Order::Settled { has_failed: true },
                 Some(_) => Order::Look,
                 None => {
-                    warn!("the changes of the network are not told any more");
+                    // It also ends with the application.
+                    if order.send(Order::Look).is_ok() {
+                        warn!("the changes of the network are not told any more");
+                    }
                     return;
                 }
             };
@@ -683,20 +706,22 @@ mod tests {
         // Told of the last network, then nothing until the end.
         let mut slow = attempt();
         slow.settle(false, after(1));
-        assert!(!slow.judge(true, after(2)));
+        assert!(!slow.judge(Place::Elsewhere, after(2)));
         assert_eq!(slow.due(), Some(after(6)));
-        assert!(!slow.judge(false, after(6)));
+        assert!(!slow.judge(Place::Nowhere, after(6)));
         assert_eq!(slow.due(), Some(after(40)));
-        assert!(slow.judge(false, after(40)));
+        assert!(slow.judge(Place::Between, after(40)));
         assert_eq!(slow.due(), None);
 
         let mut elsewhere = attempt();
         elsewhere.settle(false, after(3));
-        assert!(elsewhere.judge(true, after(8)));
+        assert!(elsewhere.judge(Place::Elsewhere, after(8)));
 
         let mut wrong_password = attempt();
         wrong_password.settle(true, after(3));
-        assert!(wrong_password.judge(false, after(8)));
+        assert!(!wrong_password.judge(Place::Between, after(8)));
+        wrong_password.settle(true, after(9));
+        assert!(wrong_password.judge(Place::Nowhere, after(14)));
     }
 
     #[test]
