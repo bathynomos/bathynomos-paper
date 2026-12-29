@@ -8,12 +8,12 @@ use bathynomos_reader_core::novel::text::{Frame, Step, Text, Theme, Typeface};
 
 use super::Scene;
 use super::parts::{
-    self, bottom, end, height_of_pills, label, read, reading_head, row_of_pills, sheet, title_of,
-    told, turns,
+    self, bottom, end, label, read, reading_foot, reading_head, sheet, title_of, told, turns,
 };
 use crate::action::{Action, Side, TextAction};
-use crate::paint::{BAR, BUTTON, FADED, Painter, Pill, SIDE, Size};
+use crate::paint::{BAR, BUTTON, FADED, Painter, Pill, SIDE, Size, icon_only};
 use crate::pictures::{Fit, Seen, Wanted};
+use crate::status;
 use crate::words::Words;
 
 /// What is around the text: less than on a screen that shines, which is seen from
@@ -33,7 +33,9 @@ const SETTING: i32 = 112;
 /// More chapters than this along the line would only be a stain.
 const MOST_MARKS: usize = 100;
 /// Under the buttons at the top.
-const HEAD: i32 = 158;
+const HEAD: i32 = status::BUTTONS + BUTTON + 24;
+/// The steps from the smallest letters to the largest.
+const SIZES: i32 = 8;
 
 /// How many lines of the contents are seen at once.
 fn entries_seen(paint: &Painter<'_, Action>) -> usize {
@@ -203,7 +205,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) -> bool {
     // A touch on the page takes away what is over it.
     paint.answer(paint.canvas.bounds(), Action::Controls);
     if let Some(Over::Text(_)) = over {
-        text(paint, novel.text(), words);
+        text(paint, scene, novel.text());
     } else {
         controls(paint, scene, novel);
     }
@@ -261,8 +263,6 @@ fn around(starts: &[Option<usize>], here: Option<usize>) -> [Option<usize>; 2] {
 
 fn controls(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, novel: &Novel) {
     let words = scene.words;
-    let screen = paint.canvas.bounds();
-    let side = paint.px(SIDE);
     reading_head(paint, scene);
     // Both stay where they are, in the first and the last chapter too.
     let has_chapters = scene.options.chapters && !novel.contents().is_empty();
@@ -290,43 +290,34 @@ fn controls(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, novel: &Novel) {
             Some((label(text, false), action))
         });
     let buttons: Vec<_> = chapters.chain(buttons).collect();
-    let line = paint.look(Size::Body, BLACK).line;
-    let height = 3 * line + paint.px(36 + 40 + 44 + 30 + 48) + height_of_pills(paint, &buttons);
-    let rect = Rect::new(0, screen.height - height, screen.width, height);
-    sheet(paint, rect);
-    let mut row = Rect::new(side, rect.y + paint.px(36), screen.width - 2 * side, line);
-    let title = heading(novel, words);
-    paint.line(&title, Size::Body, BLACK, row, Align::Middle);
-    row.y += line;
+    let mut place = place(novel, words);
     if let Some(left) = novel.pages_left() {
-        let text = words.left_in_chapter(left);
-        paint.line(&text, Size::Body, FADED, row, Align::Middle);
+        place = format!("{place}  ·  {}", words.left_in_chapter(left));
     }
-    row.y += line + paint.px(40);
+    let row = reading_foot(paint, (&heading(novel, words), &place), &buttons);
     match novel.spreads() {
         Some((spread, count)) => {
             let share = spread as f64 / count.saturating_sub(1).max(1) as f64;
             if scene.options.chapters {
                 line_of_chapters(paint, novel, row, share);
             } else {
-                paint.slider((side, row.y), row.width, (share, Side::Left), Action::Seek);
+                paint.slider((row.x, row.y), row.width, (share, Side::Left), Action::Seek);
             }
         }
         None => {
             let share = read(&novel.book).unwrap_or_default();
-            paint.bar((side, row.y), row.width, share);
+            paint.bar((row.x, row.y), row.width, share);
         }
     }
-    row.y += paint.px(44);
-    paint.line(&place(novel, words), Size::Body, BLACK, row, Align::Middle);
-    row_of_pills(paint, row.bottom() + paint.px(30), &buttons);
 }
 
 /// The way back, and what leads from one of these to the other.
-fn head(paint: &mut Painter<'_, Action>, is_text: bool, words: &Words) {
+fn head(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, is_text: bool) {
+    let words = scene.words;
     let screen = paint.canvas.bounds();
-    let (side, top) = (paint.px(SIDE), paint.px(32));
+    let (side, top) = (paint.px(SIDE), paint.px(status::BUTTONS));
     sheet(paint, Rect::new(0, 0, screen.width, paint.px(HEAD)));
+    status::line(paint, scene.now, words);
     let back = Pill {
         icon: Some("caret-left"),
         label: Some(words.back),
@@ -351,7 +342,7 @@ fn contents(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, novel: &Nove
     let words = scene.words;
     let screen = paint.canvas.bounds();
     paint.answer(screen, Action::Nothing);
-    head(paint, false, words);
+    head(paint, scene, false);
     let seen = entries_seen(paint);
     scene.list.open_at(chapter / seen);
     scene.list.cut(novel.contents().len(), seen);
@@ -364,7 +355,8 @@ fn contents(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, novel: &Nove
         let row = Rect::new(0, top, screen.width, height);
         let is_here = index == chapter;
         let (shade, faded) = if is_here {
-            paint.canvas.fill(row, BLACK);
+            let around = Rect::new(side / 2, top, screen.width - side, height);
+            paint.canvas.round(around, height / 2, BLACK);
             (WHITE, WHITE)
         } else {
             paint.rule(Rect::new(0, row.bottom(), row.width, 0));
@@ -391,8 +383,9 @@ fn contents(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, novel: &Nove
 /// A choice of the settings, and whether it is the one that was made.
 type Choice<'a> = (&'a str, bool, TextAction);
 
-fn text(paint: &mut Painter<'_, Action>, text: &Text, words: &Words) {
-    head(paint, true, words);
+fn text(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, text: &Text) {
+    let words = scene.words;
+    head(paint, scene, true);
     let screen = paint.canvas.bounds();
     let typefaces = [
         ("Literata", Typeface::Literata),
@@ -455,23 +448,16 @@ fn letters(paint: &mut Painter<'_, Action>, row: Rect, text: &Text, words: &Word
     let (side, gap) = (paint.px(BUTTON), paint.px(24));
     let bar = paint.px(360);
     let top = row.y + (row.height - side) / 2;
-    let smaller = Rect::new(row.right() - bar - 2 * (side + gap), top, side, side);
-    let larger = Rect::new(row.right() - side, top, side, side);
-    for (rect, size, action) in [
-        (smaller, Size::Caption, TextAction::Smaller),
-        (larger, Size::Title, TextAction::Larger),
+    let larger = row.right() - side;
+    let blocks = Rect::new(larger - gap - bar, top, bar, side);
+    let smaller = blocks.x - gap - side;
+    for (left, sign, action) in [
+        (smaller, "minus", TextAction::Smaller),
+        (larger, "plus", TextAction::Larger),
     ] {
-        paint.frame(rect, false);
-        let line = paint.look(size, BLACK).line;
-        let place = Rect::new(rect.x, rect.y + (side - line) / 2, side, line);
-        paint.line("A", size, BLACK, place, Align::Middle);
-        paint.answer(rect, Action::Set(action));
+        paint.pill((left, top), icon_only(sign), Action::Set(action));
     }
-    let place = (
-        smaller.right() + gap,
-        row.y + (row.height - paint.px(10)) / 2,
-    );
-    paint.bar(place, bar, text.size());
+    paint.blocks(blocks, (text.size(), SIZES), Action::Nothing);
 }
 
 #[cfg(test)]

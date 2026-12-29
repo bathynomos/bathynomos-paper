@@ -969,7 +969,7 @@ impl<D: Device> App<D> {
     /// A finger that goes to the left, or up, brings what follows. From the top of the
     /// screen, it brings the panel.
     fn swipe(&mut self, way: Way, from: i32) {
-        if self.now.is_open && way == Way::Up {
+        if (self.now.is_open || self.has_controls()) && way == Way::Up {
             return self.toggle_panel();
         }
         if self.resume.is_some() {
@@ -997,11 +997,32 @@ impl<D: Device> App<D> {
         }
     }
 
+    /// The controls that are at the top of the screen: over the page of a book, those of
+    /// the book come with them.
     fn toggle_panel(&mut self) {
+        if self.is_bare() || self.has_controls() {
+            return self.toggle_controls();
+        }
         self.now.is_open = !self.now.is_open;
         self.device.look();
         self.tell_time();
         self.draw_in(Duration::ZERO);
+    }
+
+    fn toggle_controls(&mut self) {
+        self.device.look();
+        self.tell_time();
+        self.act(|state| state.with_pages(|pages| pages.toggle_controls()));
+    }
+
+    /// Whether the controls of a book are over its page.
+    fn has_controls(&self) -> bool {
+        let state = &self.session.state;
+        match (state.novel(), state.reading()) {
+            (Some(novel), _) => matches!(novel.over(), Some(Over::Controls(_))),
+            (_, Some(reading)) => reading.control().is_some(),
+            _ => false,
+        }
     }
 
     /// Whatever the reader was at is closed first: these are under no page.
@@ -1021,7 +1042,6 @@ impl<D: Device> App<D> {
         let top = match tab {
             Tab::Home => Top::Home,
             Tab::Library => LIBRARY,
-            Tab::Search => Top::Search,
             Tab::Settings => Top::Settings,
         };
         self.act(|state| {
@@ -1107,6 +1127,7 @@ impl<D: Device> App<D> {
             Action::Lighter(gauge) => self.step_light(gauge, true),
             Action::Dimmer(gauge) => self.step_light(gauge, false),
             Action::Panel => self.toggle_panel(),
+            Action::Controls => self.toggle_controls(),
             Action::Tab(tab) => self.go_to(tab),
             Action::Sleep => {
                 // Asked for twice, it would wake the device.
@@ -1194,7 +1215,6 @@ impl<D: Device> App<D> {
             }),
             Action::Quit => self.act(State::choose_quit),
             Action::Aside(side) => self.aside(side),
-            Action::Controls => self.act(|state| state.with_pages(|pages| pages.toggle_controls())),
             Action::Contents => self.act(|state| open_over(state, Control::Contents)),
             Action::Text => self.act(|state| open_over(state, Control::Text)),
             Action::Set(change) => self.act(|state| {

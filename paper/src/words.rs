@@ -114,7 +114,6 @@ words! {
     on_device: "On this device", "Sur cet appareil";
     search: "Search for a series", "Rechercher une série";
     library: "Library", "Bibliothèque";
-    find: "Search", "Rechercher";
     recently_added: "Recently added", "Ajoutés récemment";
     everything: "All", "Tout";
     mangas: "Manga", "Mangas";
@@ -144,11 +143,7 @@ words! {
     finished: "Finished", "Lu";
     loading: "Loading…", "Chargement…";
     counting_pages: "Counting pages…", "Calcul des pages…";
-    brightness: "Brightness", "Luminosité";
-    warmth: "Warmth", "Chaleur";
-    airplane: "Airplane mode", "Mode avion";
     wifi: "Wi-Fi", "Wi-Fi";
-    is_on: "On", "Activé";
     is_off: "Off", "Désactivé";
     connected: "Connected", "Connecté";
     not_connected: "Not connected", "Pas connecté";
@@ -174,7 +169,6 @@ words! {
     ask_network: "What is the network called?", "Comment s’appelle le réseau\u{a0}?";
     password_or_none: "Leave it empty if the network has none.",
         "Laissez vide si le réseau n’en a pas.";
-    sleep: "Sleep", "Mettre en veille";
     asleep: "Asleep", "En veille";
     contents: "Contents", "Sommaire";
     text: "Text", "Texte";

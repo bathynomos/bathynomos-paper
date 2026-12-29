@@ -87,7 +87,6 @@ pub enum Action {
 pub enum Tab {
     Home,
     Library,
-    Search,
     Settings,
 }
 

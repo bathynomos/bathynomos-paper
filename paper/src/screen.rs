@@ -17,6 +17,8 @@ mod settings;
 pub mod sleep;
 mod wifi;
 
+pub use parts::sheet;
+
 use bathynomos_ink::canvas::{BLACK, Canvas, Rect};
 use bathynomos_ink::text::Align;
 use bathynomos_reader_core::state::{DRIVES, Page, State, Subject, Top};

@@ -9,7 +9,7 @@ use super::parts::{Answer, entry, foot, pages, tabs};
 use super::settings::leaf;
 use crate::action::{Action, Leaf, Switch};
 use crate::clock::Part;
-use crate::paint::{BUTTON, FADED, Painter, Pill, SIDE, Size};
+use crate::paint::{BUTTON, FADED, Painter, SIDE, Size, icon_only};
 use crate::zones::{self, Region};
 
 /// The middle of what turns, from the left of the screen, and what is between.
@@ -62,7 +62,7 @@ fn turned(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, top: i32) {
     let height = paint.px(NUMBER);
     for (part, middle) in TURNED {
         let left = paint.px(middle) - button / 2;
-        paint.pill((left, up), icon("plus"), Action::Clock(part, true));
+        paint.pill((left, up), icon_only("plus"), Action::Clock(part, true));
         let value = two_digits(time, part);
         centred(
             paint,
@@ -71,7 +71,7 @@ fn turned(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, top: i32) {
             (middle, number, height),
         );
         let down = (left, number + height);
-        paint.pill(down, icon("minus"), Action::Clock(part, false));
+        paint.pill(down, icon_only("minus"), Action::Clock(part, false));
     }
     for (text, middle) in BETWEEN {
         centred(paint, text, (Size::Title, BLACK), (middle, number, height));
@@ -92,14 +92,11 @@ fn turned(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, top: i32) {
         ("caret-right", 618 + BESIDE, true),
     ] {
         let left = paint.px(middle) - button / 2;
-        paint.pill((left, row), icon(name), Action::Clock(Part::Year, is_up));
-    }
-}
-
-fn icon(name: &'static str) -> Pill<'static> {
-    Pill {
-        icon: Some(name),
-        ..Pill::default()
+        paint.pill(
+            (left, row),
+            icon_only(name),
+            Action::Clock(Part::Year, is_up),
+        );
     }
 }
 

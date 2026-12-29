@@ -21,14 +21,14 @@ pub const LINE: Shade = 187;
 pub const SIDE: i32 = 56;
 /// The height of a button.
 pub const BUTTON: i32 = 92;
+/// The space between buttons that are side by side, or one over the other.
+pub const BETWEEN: i32 = 18;
 pub const SWITCH: (i32, i32) = (112, 60);
 pub const EDGE: i32 = 3;
 const ICON: i32 = 52;
 pub const BAR: i32 = 10;
 const KNOB: i32 = 52;
 const BLOCK: i32 = 56;
-/// As many as the steps of a light have, on most e-readers.
-const BLOCKS: i32 = 24;
 
 /// The sizes of the text: that of a title, of the heading of a row, of most of it,
 /// and of what is under a picture.
@@ -56,6 +56,15 @@ pub struct Pill<'a> {
     pub is_on: bool,
     /// Faded: it has nothing to do for now.
     pub is_off: bool,
+}
+
+pub const fn icon_only(name: &str) -> Pill<'_> {
+    Pill {
+        icon: Some(name),
+        label: None,
+        is_on: false,
+        is_off: false,
+    }
 }
 
 impl<'a, A> Painter<'a, A> {
@@ -254,9 +263,9 @@ impl<'a, A> Painter<'a, A> {
 
     /// How far something goes, in blocks: the ink does not follow a finger, and only
     /// those that change move. Answers over a height that a finger does not miss.
-    pub fn blocks(&mut self, rect: Rect, share: f64, action: A) {
+    pub fn blocks(&mut self, rect: Rect, (share, most): (f64, i32), action: A) {
         let gap = self.px(8);
-        let count = BLOCKS.min(rect.width / (2 * gap).max(1)).max(1);
+        let count = most.min(rect.width / (2 * gap).max(1)).max(1);
         let height = self.px(BLOCK);
         let top = rect.y + (rect.height - height) / 2;
         let done = (f64::from(count) * share).round() as i32;
@@ -266,7 +275,8 @@ impl<'a, A> Painter<'a, A> {
             let block = Rect::new(left, top, right - left, height);
             let inside = if at < done { BLACK } else { WHITE };
             let edge = self.px(EDGE).max(1);
-            self.canvas.framed(block, self.px(10), edge, inside);
+            let round = block.width.min(height) / 2;
+            self.canvas.framed(block, round, edge, inside);
         }
         self.answer(rect, action);
     }
