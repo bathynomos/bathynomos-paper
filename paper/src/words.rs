@@ -395,7 +395,7 @@ impl Words {
             Language::French => ["Mo", "Go"],
         };
         if bytes < 1_000_000_000 {
-            return format!("{}{NO_BREAK}{mega}", bytes / 1_000_000);
+            return format!("{}{NO_BREAK}{mega}", (bytes / 1_000_000).max(1));
         }
         let point = match self.language {
             Language::English => '.',

@@ -137,7 +137,7 @@ fn is_paused(state: &State, book: &Book) -> bool {
 /// How far the copy of a book is.
 fn told(state: &State, book: &Book, words: &Words) -> String {
     match state.copy(&book.key) {
-        Some(Copy::Paused(there, pages)) if there > 0 => {
+        Some(Copy::Paused(there, pages)) if there > 0 && pages > 0 => {
             format!("{}, {}", words.paused, words.pages_among(there, pages))
         }
         Some(Copy::Paused(..)) => words.paused.to_owned(),
@@ -256,8 +256,8 @@ fn under_way(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, book: &Book
     let width = button - paint.px(32) - left;
     lines(paint, scene, (left, top + paint.px(6), width), book);
     let share = match copy {
-        Some(Copy::Part(there, pages) | Copy::Paused(there, pages)) => {
-            there as f64 / pages.max(1) as f64
+        Some(Copy::Part(there, pages) | Copy::Paused(there, pages)) if pages > 0 => {
+            there as f64 / pages as f64
         }
         _ => 0.0,
     };

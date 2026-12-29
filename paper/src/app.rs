@@ -1413,8 +1413,11 @@ impl<D: Device> App<D> {
 }
 
 /// Does what the state does with the line of this book among the downloads: opens it,
-/// or takes it away.
+/// or takes it away. A second touch may come before what the first one opened is seen.
 fn choose_download(state: &mut State, book: &Key, row: usize) {
+    if state.dialog().is_some() || state.page() != Page::Downloads {
+        return;
+    }
     let downloads = state.downloads();
     let mut lines = downloads.shelf().lines().iter();
     let is_of_book = |line: &Line| downloads.of(line).iter().any(|it| it.book.key == *book);
