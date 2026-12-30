@@ -262,6 +262,34 @@ words! {
     rename: "Rename", "Renommer";
     change_account: "Change account", "Changer de compte";
     reconnect: "Sign in again", "Se reconnecter";
+    connected_at_home: "Connected at home", "Connecté à la maison";
+    connected_away: "Connected away from home", "Connecté loin de la maison";
+    connected_by_tailscale: "Connected through Tailscale", "Connecté par Tailscale";
+    address: "Address", "Adresse";
+    address_home: "Address at home", "Adresse à la maison";
+    address_away: "Address away from home", "Adresse loin de la maison";
+    address_away_detail: "To read your books when you are not at home, with Tailscale for example.",
+        "Pour lire vos livres quand vous n’êtes pas chez vous, par exemple avec Tailscale.";
+    tailscale_rests: "Tailscale is only on away from home.",
+        "Tailscale ne s’allume que loin de la maison.";
+    account: "Account", "Compte";
+    name: "Name", "Nom";
+    add: "Add", "Ajouter";
+    modify: "Edit", "Modifier";
+    change: "Change", "Changer";
+    ask_away: "What is the address of this server away from home?",
+        "Quelle est l’adresse de ce serveur loin de la maison\u{a0}?";
+    away_detail: "The one it has on Tailscale, for example. Leave it empty if there is none.",
+        "Celle qu’il a sur Tailscale, par exemple. Laissez vide s’il n’en a pas.";
+    another_server: "The server at this address doesn’t know your account.",
+        "Le serveur à cette adresse ne connaît pas votre compte.";
+    link_tailscale: "Link Tailscale", "Relier Tailscale";
+    link_tailscale_detail: "This address goes through Tailscale. Point your phone at this code, sign in, and accept this e-reader. You only do it once.",
+        "Cette adresse passe par Tailscale. Visez ce code avec votre téléphone, connectez-vous, et acceptez cette liseuse. C’est à faire une seule fois.";
+    or_open: "Or open this page:", "Ou ouvrez cette page\u{a0}:";
+    awaiting_you: "Waiting for you to accept…", "En attente de votre accord…";
+    tailscale_failed: "Tailscale could not be installed or linked. Check the Wi-Fi, then try again.",
+        "Tailscale n’a pas pu être installé ou relié. Vérifiez le Wi-Fi, puis réessayez.";
     not_answering: "Not answering", "Ne répond pas";
     in_trouble: "In trouble", "En difficulté";
     reading: "Reading", "Lecture";
@@ -616,6 +644,14 @@ impl Words {
         match self.language {
             Language::English => format!("Connected to {network}"),
             Language::French => format!("Connecté à {network}"),
+        }
+    }
+
+    pub fn fetching_tailscale(&self, share: u8) -> String {
+        let share = self.percent(share);
+        match self.language {
+            Language::English => format!("Installing Tailscale: {share}"),
+            Language::French => format!("Installation de Tailscale\u{a0}: {share}"),
         }
     }
 

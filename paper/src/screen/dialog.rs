@@ -3,7 +3,7 @@
 use bathynomos_ink::canvas::{BLACK, Rect};
 use bathynomos_ink::text::Align;
 use bathynomos_reader_core::copies::Copy;
-use bathynomos_reader_core::state::{Dialog, Notice, State, Unreadable};
+use bathynomos_reader_core::state::{Dialog, State, Unreadable};
 
 use super::Scene;
 use super::parts::label;
@@ -31,18 +31,8 @@ fn question(state: &State, dialog: Dialog, words: &Words) -> Option<Question> {
             words.quit_detail,
             &[words.cancel, words.quit],
         ),
-        Dialog::Server(server) => ask(
-            &state.server_name(server)?,
-            "",
-            &[
-                words.rename,
-                match state.trouble(server) {
-                    Some(Notice::SignInAgain) => words.reconnect,
-                    _ => words.change_account,
-                },
-                words.sign_out,
-            ],
-        ),
+        // It has a page of its own.
+        Dialog::Server(_) => return None,
         Dialog::SignOut(server) | Dialog::Replace(server) => {
             let is_told = state.account(server)?.kind.is_told_places();
             let detail = if is_told {

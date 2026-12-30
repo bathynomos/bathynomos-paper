@@ -8,6 +8,8 @@ extension=$storage/extensions/bathynomos-paper
 starts=$2
 running=/var/tmp/bathynomos-paper
 stopped=$running/stopped
+# Programs cannot run from the drive of the books.
+fetched=/var/local/bathynomos-paper
 # Without tmd, the storage of a Kindle was reported to fill up within days (KOReader issue
 # 16630): it stays.
 services="stored webreader kfxreader kfxview todo rcm archive scanner otav3 otaupd"
@@ -43,6 +45,15 @@ give_back() {
   trap '' HUP INT TERM
   trap - EXIT
   "$programs/usb.sh" give "$running"
+  # Paper ends what it started, unless it was cut short.
+  for program in /proc/[0-9]*/exe; do
+    case $(readlink "$program") in
+      "$fetched"/*)
+        started=${program%/exe}
+        kill -KILL "${started#/proc/}"
+        ;;
+    esac
+  done
   killall -CONT awesome volumd
   # The interface of the system cannot end a Wi-Fi that is kept off, but it can end the
   # airplane mode.
@@ -86,5 +97,5 @@ if [ ! -e "$storage/WIFI_NO_NET_PROBE" ]; then
 fi
 
 mkdir -p "$storage/books" "$extension/kept"
-"$programs/bathynomos-paper-kindle" --kept "$extension/kept" ${starts:+--starts "$starts"} \
+"$programs/bathynomos-paper-kindle" --kept "$extension/kept" --programs "$fetched" ${starts:+--starts "$starts"} \
   ${shown:+--usb "$shown" --drive "$storage"} "$storage/books" 2> "$extension/log.txt"

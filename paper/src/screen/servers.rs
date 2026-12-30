@@ -1,10 +1,10 @@
 //! The servers that the reader is signed in to.
 
 use bathynomos_kit::servers::Account as _;
-use bathynomos_reader_core::state::Notice;
 
 use super::Scene;
 use super::parts::{Answer, entry, foot, head, label, pages, tabs};
+use super::server::standing;
 use crate::action::Action;
 use crate::paint::{Painter, SIDE};
 
@@ -20,13 +20,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     for (at, ((shelf, linked), name)) in servers.skip(scene.list.at * SEEN).take(SEEN) {
         let account = &linked.account;
         let person = words.person_at(account.person(), account.host());
-        let standing = match state.trouble(*shelf) {
-            _ if state.is_awaited(*shelf) => words.connecting,
-            Some(Notice::Unreachable) => words.not_answering,
-            Some(Notice::SignInAgain) => words.reconnect,
-            Some(Notice::Failed) => words.in_trouble,
-            None => words.connected,
-        };
+        let standing = standing(scene, *shelf);
         let detail = format!("{standing}\n{person}");
         let choose = Action::Choose(at, 0);
         top = entry(paint, top, (name, &detail), (Answer::Open, choose));

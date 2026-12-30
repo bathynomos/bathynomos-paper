@@ -40,6 +40,9 @@ mod run {
         /// that may have been no good.
         #[arg(long)]
         starts: Option<PathBuf>,
+        /// Where programs that are fetched can be put, and run.
+        #[arg(long)]
+        programs: Option<PathBuf>,
         /// Shows the drive to computers through this directory, which `usb.sh` made.
         #[arg(long, requires = "drive")]
         usb: Option<PathBuf>,
@@ -55,7 +58,7 @@ mod run {
         let cli = Cli::parse();
         let locale = env::var("LANG").unwrap_or_default();
         let (tell, happenings) = mpsc::channel();
-        let opened = app::open(&cli.kept, &locale)?;
+        let opened = app::open(&cli.kept, cli.programs.as_deref(), &locale, &tell)?;
         let events = tell.clone();
         // Once the application has ended, nobody waits for them any more.
         let hear: Tell = Arc::new(move |event| {

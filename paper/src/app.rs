@@ -23,9 +23,12 @@ use bathynomos_reader_core::novel::MANROPE;
 use bathynomos_reader_core::novel::reading::{Control, Novel, Over};
 use bathynomos_reader_core::novel::text::{Text, Theme};
 use bathynomos_reader_core::reading::{Display, Paged};
+use bathynomos_reader_core::server::Tunnel;
 use bathynomos_reader_core::session::Session;
 use bathynomos_reader_core::shelf::Key;
-use bathynomos_reader_core::state::{DRIVES, News, Page, Preferences, Sign, State, Subject, Top};
+use bathynomos_reader_core::state::{
+    DRIVES, News, Page, Preferences, Question as Asked, Sign, State, Subject, Top,
+};
 use bathynomos_reader_core::worker::Kept;
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp, Zoned};
@@ -43,6 +46,7 @@ use crate::pictures::{Came, Pictures};
 use crate::screen::resume::{self, Drawn};
 use crate::screen::{self, LIBRARY, List, Queue, Scene, Strip, keyboard, sleep};
 use crate::status::{self, Now};
+use crate::tailscale::{self, Stage, Tailscale};
 use crate::typing::{Question, Typing};
 use crate::vigil::{self, Vigil};
 use crate::words::Words;
@@ -93,6 +97,8 @@ pub enum Happening {
     Time(Option<Told>),
     News(News),
     Came(Came),
+    /// What is awaited to go through Tailscale.
+    Tailscale(Stage),
 }
 
 /// The lists that are open, one over the other, each where the reader left it.
@@ -202,6 +208,7 @@ pub struct Opened {
     library: Arc<Library>,
     session: Session,
     drives: Arc<Drives>,
+    tailscale: Option<Arc<Tailscale>>,
 }
 
 pub struct App<D> {
@@ -210,6 +217,8 @@ pub struct App<D> {
     writer: Writer,
     library: Arc<Library>,
     session: Session,
+    tailscale: Option<Arc<Tailscale>>,
+    stage: Option<Stage>,
     books: Books,
     pictures: Pictures,
     now: Now,
@@ -266,8 +275,23 @@ pub struct App<D> {
     happen: Sender<Happening>,
 }
 
-/// What was kept in this directory by the last run.
-pub fn open(kept: &Path, locale: &str) -> anyhow::Result<Opened> {
+/// What was kept in this directory by the last run. Programs that are fetched are put in
+/// that of the `programs`, if there is one.
+pub fn open(
+    kept: &Path,
+    programs: Option<&Path>,
+    locale: &str,
+    happen: &Sender<Happening>,
+) -> anyhow::Result<Opened> {
+    let tailscale = programs.map(|programs| {
+        let tell = happen.clone();
+        // Once the application has ended, nobody waits for it any more.
+        let tell = move |stage| {
+            tell.send(Happening::Tailscale(stage)).ok();
+        };
+        Arc::new(Tailscale::new(programs.join("tailscale"), tell))
+    });
+    let tunnel = tailscale.clone().map(|it| it as Arc<dyn Tunnel>);
     let store = Store::new(kept.join("downloads"));
     let covers = files::covers(kept.join("covers"));
     let of_drives = files::covers_of_drives(kept.join("covers-of-drives"));
@@ -280,7 +304,7 @@ pub fn open(kept: &Path, locale: &str) -> anyhow::Result<Opened> {
     let insides = kept.insides().context("cannot read what the books told")?;
     let drives = Drives::new(DRIVES, places).keeping(of_drives);
     let drives = Arc::new(drives.reading_inside(insides));
-    let library = Library::open(&kept, store, covers, Arc::clone(&drives));
+    let library = Library::open(&kept, store, covers, tunnel, Arc::clone(&drives));
     let library = library.context("cannot read what was kept")?;
     let mut text = Text::default();
     (text.theme, text.is_printed) = (Theme::Light, true);
@@ -298,6 +322,7 @@ pub fn open(kept: &Path, locale: &str) -> anyhow::Result<Opened> {
         library,
         session,
         drives,
+        tailscale,
     })
 }
 
@@ -317,6 +342,7 @@ impl<D: Device> App<D> {
             library,
             mut session,
             drives,
+            tailscale,
         } = opened;
         let news = happen.clone();
         let learn = Arc::new(move |it| news.send(Happening::News(it)).is_ok());
@@ -352,6 +378,8 @@ impl<D: Device> App<D> {
             writer,
             library,
             session,
+            tailscale,
+            stage: None,
             books,
             pictures: Pictures::new(gallery, tell),
             lists: Lists::default(),
@@ -394,11 +422,21 @@ impl<D: Device> App<D> {
             device,
         };
         app.look_at_status();
+        app.forget_tailscale();
         Ok(app)
     }
 
     /// Until the reader leaves, or the system wants the screen back.
     pub fn run(mut self, happenings: &Receiver<Happening>) -> io::Result<()> {
+        let tailscale = self.tailscale.clone();
+        let end = self.go_on(happenings);
+        if let Some(tailscale) = tailscale {
+            tailscale.rest();
+        }
+        end
+    }
+
+    fn go_on(&mut self, happenings: &Receiver<Happening>) -> io::Result<()> {
         loop {
             let wait = self.wait();
             let first = match happenings.recv_timeout(wait) {
@@ -497,6 +535,10 @@ impl<D: Device> App<D> {
             Happening::Time(time) => self.learn_time(time),
             Happening::Device(Event::Books) => self.books.look_again(),
             Happening::News(news) => self.learn(news),
+            Happening::Tailscale(stage) => {
+                self.stage = Some(stage);
+                self.draw_in(Duration::ZERO);
+            }
             Happening::Came(came) => {
                 if self.pictures.take(came) {
                     let is_read = self.session.state.page() == Page::Reading;
@@ -513,8 +555,12 @@ impl<D: Device> App<D> {
         if matches!(news, News::Drives { .. }) {
             self.pictures.forget(DRIVES);
         }
+        let is_linked = matches!(news, News::Linked { .. });
         self.session.learn(news);
         self.change(|_| {});
+        if is_linked {
+            self.forget_tailscale();
+        }
         self.leave_what_is_gone();
         self.draw_in(if is_only_copied && copied == self.is_copied() {
             GATHER_COPIED
@@ -580,6 +626,26 @@ impl<D: Device> App<D> {
     fn show_page(&mut self) {
         self.resume = None;
         self.draw_in(Duration::ZERO);
+    }
+
+    /// Only while the reader waits for a server that they gave an address may they be
+    /// asked to let this device in.
+    fn follow_tailscale(&self, is_awaited: bool) {
+        if let Some(tailscale) = &self.tailscale {
+            tailscale.allow_asking(is_awaited);
+        }
+    }
+
+    /// Nothing of it stays once no server needs it.
+    fn forget_tailscale(&self) {
+        let mut servers = self.session.state.servers().iter();
+        let needs = |away: &String| tailscale::is_within(away);
+        let is_needed = servers.any(|(_, it)| it.account.away.as_ref().is_some_and(needs));
+        if let Some(tailscale) = self.tailscale.as_ref().filter(|_| !is_needed)
+            && let Err(error) = tailscale.remove()
+        {
+            warn!(%error, "Tailscale is left on the device");
+        }
     }
 
     /// Turns on what is off.
@@ -749,6 +815,11 @@ impl<D: Device> App<D> {
             self.now.status.wifi.keep_order(seen);
         }
         let is_connected = |network| network == Network::Connected;
+        if let Some(tailscale) = &self.tailscale
+            && !is_connected(self.now.status.network)
+        {
+            tailscale.rest();
+        }
         if is_connected(self.now.status.network) && !is_connected(network) {
             self.pictures.retry();
             self.library.reconnect();
@@ -855,7 +926,20 @@ impl<D: Device> App<D> {
                 Reply::Done(text) => self.typed(&text),
             }
         } else {
+            let away = |state: &State| {
+                let asking = state.asking().filter(|it| it.question == Asked::Away);
+                asking.map(|it| it.is_waiting())
+            };
+            let was_waiting = away(&self.session.state);
+            if was_waiting == Some(false) {
+                self.follow_tailscale(true);
+            }
             self.session.type_in(input);
+            let is_waiting = away(&self.session.state) == Some(true);
+            if was_waiting == Some(false) && is_waiting {
+                self.stage = None;
+            }
+            self.follow_tailscale(is_waiting);
         }
         self.draw_in(Duration::ZERO);
     }
@@ -1352,6 +1436,8 @@ impl<D: Device> App<D> {
             leaf: self.leaf,
             typing: self.typing.as_ref(),
             network: self.network.as_ref(),
+            stage: self.stage.as_ref(),
+            shelves: self.library.shelves(),
             is_zone_asked,
             letter: &mut self.letter,
             page: &mut self.page,

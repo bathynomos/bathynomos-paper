@@ -15,6 +15,7 @@ pub mod picture;
 pub mod pictures;
 pub mod screen;
 pub mod status;
+pub mod tailscale;
 pub mod typing;
 mod vigil;
 pub mod words;

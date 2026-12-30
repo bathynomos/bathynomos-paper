@@ -1,7 +1,8 @@
 //! A finger goes through the application, on a screen that is only in memory.
 
 use std::fs::{self, File};
-use std::io::{self, Cursor, Write};
+use std::io::{self, BufRead as _, BufReader, Cursor, Read as _, Write};
+use std::net::{Ipv4Addr, TcpListener};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -137,7 +138,7 @@ impl Run {
             has_answered: Arc::clone(&has_answered),
         };
         let app = thread::spawn(move || {
-            let opened = app::open(&kept, "en")?;
+            let opened = app::open(&kept, None, "en", &tell)?;
             let words = Language::English.words();
             App::start(screen, words, opened, books, &tell)?.run(&happenings)?;
             Ok(())
@@ -515,6 +516,88 @@ fn account() -> serde_json::Value {
         "name": "reader",
         "key": "none",
     })
+}
+
+/// A Komga without books, for as long as the test runs. Gives its port.
+fn empty_server() -> io::Result<u16> {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    let port = listener.local_addr()?.port();
+    thread::spawn(move || -> io::Result<()> {
+        loop {
+            let (mut stream, _) = listener.accept()?;
+            let mut request = BufReader::new(&stream);
+            let (mut asked, mut length) = (String::new(), 0);
+            request.read_line(&mut asked)?;
+            loop {
+                let mut header = String::new();
+                request.read_line(&mut header)?;
+                let header = header.trim().to_ascii_lowercase();
+                if header.is_empty() {
+                    break;
+                }
+                if let Some(it) = header.strip_prefix("content-length:") {
+                    length = it.trim().parse().unwrap_or_default();
+                }
+            }
+            // One that is not read would cut the answer.
+            io::copy(&mut request.take(length), &mut io::sink())?;
+            let answer = match asked.split(' ').nth(1) {
+                Some("/api/v1/claim") => r#"{"isClaimed":true}"#,
+                Some(path) if path.starts_with("/api/v1/libraries") => "[]",
+                _ => r#"{"content":[],"last":true}"#,
+            };
+            let length = answer.len();
+            write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{answer}"
+            )?;
+        }
+    });
+    Ok(port)
+}
+
+#[test]
+fn a_server_is_given_an_address_away_from_home() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    fs::create_dir_all(&books)?;
+    fs::create_dir_all(&kept)?;
+    let servers = kept.join("servers.json");
+    let linked = serde_json::json!([{ "name": null, "account": account() }]);
+    fs::write(&servers, linked.to_string())?;
+    let address = format!("127.0.0.1:{}", empty_server()?);
+
+    let run = Run::start(&kept, &books);
+    run.wait_for((167, 1518), 0)?;
+    run.tap((1014, 1540))?;
+    run.wait_for((959, 1518), 0)?;
+    run.tap((1134, 310))?;
+    // The button below the servers, the last one of a server, then the keyboard.
+    let link = (179, 613);
+    run.wait_for(link, 0)?;
+    run.tap((1134, 460))?;
+    run.wait_for((233, 1246), 0)?;
+    run.tap((1100, 676))?;
+    run.wait_for((118, 1430), 0)?;
+    for sign in address.chars() {
+        run.tap(match sign {
+            '.' => (1066, 1430),
+            ':' => (616, 1562),
+            '0' => (966, 1034),
+            _ => (
+                100 * sign.to_digit(10).context("a digit")? as i32 - 32,
+                1034,
+            ),
+        })?;
+    }
+    run.tap((1114, 1562))?;
+    run.wait_for(link, 0)?;
+    run.quit()?;
+
+    let kept: serde_json::Value = serde_json::from_slice(&fs::read(&servers)?)?;
+    assert_eq!(kept[0]["account"]["away"], format!("http://{address}"));
+    assert_eq!(kept[0]["account"]["address"], account()["address"]);
+    Ok(())
 }
 
 fn open_copies(kept: &Path) -> anyhow::Result<Copies> {
