@@ -34,8 +34,12 @@ pub struct Left {
 impl Pace {
     /// Looks at how far the books are.
     pub fn follow(&mut self, state: &State, now: Instant) {
+        let queue = state.queue();
+        if queue.is_empty() {
+            return *self = Self::default();
+        }
         let mut known = HashMap::new();
-        for download in state.queue() {
+        for download in queue {
             let book = &download.book;
             if let Some(Copy::Part(there, _)) = state.copy(&book.key)
                 && !book.is_novel
@@ -47,9 +51,6 @@ impl Pace {
     }
 
     fn learn(&mut self, known: HashMap<Key, usize>, now: Instant) {
-        if known.is_empty() {
-            return *self = Self::default();
-        }
         // What was there when a book went on did not come just now.
         let came = known.iter().map(|(book, there)| {
             let before = self.known.get(book).unwrap_or(there);
@@ -128,20 +129,20 @@ mod tests {
         let start = Instant::now();
         let at = |seconds| start + Duration::from_secs(seconds);
         let mut pace = Pace::default();
-        let mut learn = |book_id: &str, there, seconds| {
-            pace.learn(HashMap::from([(book(book_id), there)]), at(seconds));
+        let mut learn = |books: &[(&str, usize)], seconds| {
+            let known = books.iter().map(|(id, there)| (book(id), *there));
+            pace.learn(known.collect(), at(seconds));
             pace.time_for(60, at(seconds))
         };
         // Forty of them were there before.
-        assert_eq!(learn("a", 40, 0), None);
-        assert_eq!(learn("a", 49, 18), None);
-        assert_eq!(learn("a", 50, 20), Some(Duration::from_secs(120)));
-        // The next book goes on with the same pace.
-        assert_eq!(learn("b", 0, 22), Some(Duration::from_secs(120)));
-        assert!(learn("b", 5, 30).is_some());
+        assert_eq!(learn(&[("a", 40)], 0), None);
+        assert_eq!(learn(&[("a", 49)], 18), None);
+        assert_eq!(learn(&[("a", 50)], 20), Some(Duration::from_secs(120)));
+        // The next book goes on with the same pace, even if it has not started yet.
+        assert_eq!(learn(&[], 21), Some(Duration::from_secs(120)));
+        assert_eq!(learn(&[("b", 0)], 22), Some(Duration::from_secs(120)));
+        assert!(learn(&[("b", 5)], 30).is_some());
         assert_eq!(pace.time_for(60, at(61)), None);
-        pace.learn(HashMap::new(), at(62));
-        assert_eq!(pace.time_for(60, at(62)), None);
     }
 
     #[test]

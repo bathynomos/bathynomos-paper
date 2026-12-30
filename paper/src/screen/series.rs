@@ -154,16 +154,16 @@ fn about(
         paint.pill(place, more, Action::Options(at));
     }
     if page.has_copies() {
-        let (label, action) = match state.copies() {
+        let (icon, label, action) = match state.copies() {
             Copies::Missing if details.books.len() > 1 => {
-                (words.download, Action::Pick(Pick::Open))
+                ("download-simple", words.download, Action::Pick(Pick::Open))
             }
-            Copies::Missing => (words.download, Action::Choose(0, 1)),
-            Copies::Pending => (words.cancel_downloads, Action::Choose(0, 1)),
-            Copies::Whole => (words.remove_downloads, Action::Choose(0, 1)),
+            Copies::Missing => ("download-simple", words.download, Action::Choose(0, 1)),
+            Copies::Pending => ("trash", words.cancel_downloads, Action::Choose(0, 1)),
+            Copies::Whole => ("trash", words.remove_downloads, Action::Choose(0, 1)),
         };
         let pill = Pill {
-            icon: Some("download-simple"),
+            icon: Some(icon),
             label: Some(label),
             ..Pill::default()
         };

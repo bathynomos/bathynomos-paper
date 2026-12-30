@@ -169,9 +169,11 @@ fn awaited(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     if let Some(download) = queue.get(current) {
         under_way(paint, scene, &download.book);
     }
-    heading(paint, words.comes_next, NEXT);
     let after = queue.iter().enumerate().filter(|(at, _)| *at != current);
     let rows: Vec<&Book> = after.map(|(_, it)| &it.book).chain(failed).collect();
+    if !rows.is_empty() {
+        heading(paint, words.comes_next, NEXT);
+    }
     scene.list.cut(rows.len(), ROWS);
     let seen = rows.iter().skip(scene.list.at * ROWS).take(ROWS);
     for (at, book) in seen.enumerate() {
