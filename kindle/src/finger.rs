@@ -5,6 +5,7 @@ use std::io;
 use std::os::fd::AsFd;
 use std::sync::Arc;
 use std::thread;
+use std::time::Instant;
 
 use bathynomos_ink::touch::{Phase, Touch};
 use evdev::{AbsoluteAxisCode, Device, EventSummary, KeyCode, SynchronizationCode};
@@ -143,11 +144,12 @@ pub fn follow((width, height): (u16, u16), tell: Tell) -> io::Result<Grip> {
                     EventSummary::Key(_, KeyCode::BTN_TOUCH, 0) => fingers.lift(),
                     EventSummary::Synchronization(_, SynchronizationCode::SYN_REPORT, _) => {
                         for touch in fingers.report() {
-                            hear(Event::Touch(Touch {
+                            let touch = Touch {
                                 x: across.on_screen(touch.x),
                                 y: down.on_screen(touch.y),
                                 ..touch
-                            }));
+                            };
+                            hear(Event::Touch(touch, Instant::now()));
                         }
                     }
                     _ => {}

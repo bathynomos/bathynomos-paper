@@ -4,15 +4,16 @@ use std::fs::{self, File};
 use std::io::{self, BufRead as _, BufReader, Cursor, Read as _, Write};
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::Path;
+use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
 use anyhow::anyhow;
-use bathynomos_ink::canvas::{Canvas, Rect, Shade};
+use bathynomos_ink::canvas::{Canvas, Rect, Shade, WHITE};
 use bathynomos_ink::touch::{Phase, Touch};
 use bathynomos_kit::servers::Account as _;
 use bathynomos_paper::app::{self, App, Happening};
@@ -152,18 +153,20 @@ impl Run {
         }
     }
 
-    fn tap(&self, (x, y): (i32, i32)) -> anyhow::Result<()> {
-        for phase in [Phase::Down, Phase::Up] {
-            let touch = Event::Touch(Touch { phase, x, y });
-            self.happen.send(Happening::Device(touch))?;
-        }
+    fn tap(&self, at: (i32, i32)) -> anyhow::Result<()> {
+        self.touch(Phase::Down, at)?;
+        self.touch(Phase::Up, at)
+    }
+
+    fn touch(&self, phase: Phase, (x, y): (i32, i32)) -> anyhow::Result<()> {
+        let touch = Event::Touch(Touch { phase, x, y }, Instant::now());
+        self.happen.send(Happening::Device(touch))?;
         Ok(())
     }
 
     fn swipe(&self, (x, y): (i32, i32), to: i32) -> anyhow::Result<()> {
         for (phase, y) in [(Phase::Down, y), (Phase::Move, to), (Phase::Up, to)] {
-            let touch = Event::Touch(Touch { phase, x, y });
-            self.happen.send(Happening::Device(touch))?;
+            self.touch(phase, (x, y))?;
         }
         Ok(())
     }
@@ -186,16 +189,21 @@ impl Run {
     }
 }
 
+/// The file of a page of one grey.
+fn page(grey: Shade) -> anyhow::Result<Vec<u8>> {
+    let page = image::GrayImage::from_pixel(300, 400, *Luma::from_slice(&[grey]));
+    let mut file = Cursor::new(Vec::new());
+    page.write_to(&mut file, ImageFormat::Png)?;
+    Ok(file.into_inner())
+}
+
 /// A comic whose pages are each of one grey, which the screen has.
 fn comic(path: &Path, greys: &[Shade]) -> anyhow::Result<()> {
     let mut archive = zip::ZipWriter::new(File::create(path)?);
     for (number, grey) in greys.iter().enumerate() {
-        let page = image::GrayImage::from_pixel(300, 400, *Luma::from_slice(&[*grey]));
-        let mut file = Cursor::new(Vec::new());
-        page.write_to(&mut file, ImageFormat::Png)?;
         let options = SimpleFileOptions::default();
         archive.start_file(format!("{number}.png"), options)?;
-        archive.write_all(file.get_ref())?;
+        archive.write_all(&page(*grey)?)?;
     }
     archive.finish()?;
     Ok(())
@@ -260,6 +268,123 @@ fn a_comic_is_read_and_opens_again_where_it_was_left() -> anyhow::Result<()> {
 }
 
 #[test]
+fn a_page_that_is_late_has_its_number_and_the_reader_goes_on() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    let book = books.join("Harbour");
+    fs::create_dir_all(&book)?;
+    let greys = [51, 68, 85, 102, 119, 136, 153, 170];
+    for (number, grey) in greys.iter().enumerate() {
+        fs::write(book.join(format!("{number}.png")), page(*grey)?)?;
+    }
+    let run = Run::start(&kept, &books);
+    let first_card = (180, 500);
+    run.wait_for(first_card, 51)?;
+    run.tap(first_card)?;
+    let read = (380, 570);
+    run.wait_for(read, 0)?;
+    run.tap(read)?;
+    run.wait_for(MIDDLE, 51)?;
+
+    // The file of this page gives nothing until something is written to it.
+    let late = book.join("5.png");
+    fs::remove_file(&late)?;
+    let made = Command::new("mkfifo").arg(&late).status()?;
+    assert!(made.success());
+    let (left, right) = ((100, 1000), (1100, 1000));
+    for grey in &greys[1..5] {
+        run.tap(right)?;
+        // A page that is there comes alone.
+        assert_ne!(run.wait_for(MIDDLE, *grey)?, Refresh::Fast);
+    }
+    run.tap(right)?;
+    assert_eq!(run.wait_for(MIDDLE, WHITE)?, Refresh::Fast);
+    // The next number, and this one again.
+    for way in [right, left] {
+        run.tap(way)?;
+        assert_eq!(run.wait_for(MIDDLE, WHITE)?, Refresh::Fast);
+    }
+
+    // One that is there comes at once, and this one is awaited again.
+    run.tap(left)?;
+    run.wait_for(MIDDLE, 119)?;
+    run.tap(right)?;
+    assert_eq!(run.wait_for(MIDDLE, WHITE)?, Refresh::Fast);
+
+    let mut gate = File::options().write(true).open(&late)?;
+    let whole = place.path().join("page");
+    fs::write(&whole, page(136)?)?;
+    fs::rename(&whole, &late)?;
+    gate.write_all(&page(136)?)?;
+    drop(gate);
+    run.wait_for(MIDDLE, 136)?;
+    run.quit()
+}
+
+#[test]
+fn a_jump_in_a_comic_can_be_undone() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    fs::create_dir_all(&books)?;
+    comic(&books.join("Harbour.cbz"), &[51, 102, 153, 204])?;
+
+    let run = Run::start(&kept, &books);
+    let (first_card, read) = ((180, 500), (380, 570));
+    run.wait_for(first_card, 51)?;
+    run.tap(first_card)?;
+    run.wait_for(read, 0)?;
+    run.tap(read)?;
+    run.wait_for(MIDDLE, 51)?;
+
+    let (menu, end_of_line, undo) = ((618, 1300), (1170, 1440), (80, 1562));
+    run.tap(MIDDLE)?;
+    run.wait_for(menu, WHITE)?;
+    run.tap(end_of_line)?;
+    run.wait_for(MIDDLE, 204)?;
+    run.tap(MIDDLE)?;
+    run.wait_for(menu, 204)?;
+    run.tap(undo)?;
+    // The first page again, without the button.
+    run.wait_for(undo, 51)?;
+    run.quit()
+}
+
+#[test]
+fn the_cover_of_the_last_book_is_shown_asleep_without_it() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    fs::create_dir_all(&books)?;
+    let book = books.join("Harbour.cbz");
+    comic(&book, &[51, 102])?;
+    let run = Run::start(&kept, &books);
+    let (first_card, read) = ((180, 500), (380, 570));
+    run.wait_for(first_card, 51)?;
+    run.tap(first_card)?;
+    run.wait_for(read, 0)?;
+    run.tap(read)?;
+    run.wait_for(MIDDLE, 51)?;
+    run.tap((1100, 1000))?;
+    run.wait_for(MIDDLE, 102)?;
+    // Nothing on the screen tells that it is kept.
+    let start = Instant::now();
+    while !kept.join("last-cover").exists() {
+        assert!(start.elapsed() < PATIENCE);
+        thread::sleep(Duration::from_millis(20));
+    }
+    run.quit()?;
+    fs::remove_file(book)?;
+
+    let run = Run::start(&kept, &books);
+    // The home screen is there, under its tab.
+    run.wait_for((167, 1518), 0)?;
+    let is_lent = false;
+    run.happen
+        .send(Happening::Device(Event::Asleep { is_lent }))?;
+    assert_eq!(run.wait_for(MIDDLE, 51)?, Refresh::Clean);
+    run.quit()
+}
+
+#[test]
 fn a_book_that_a_computer_brings_is_there_at_once() -> anyhow::Result<()> {
     let place = tempfile::tempdir()?;
     let (kept, books) = (place.path().join("kept"), place.path().join("books"));
@@ -299,6 +424,13 @@ fn the_library_leads_from_an_author_to_a_series_and_its_volumes() -> anyhow::Res
     run.wait_for(harbour, 51)?;
     run.tap(harbour)?;
     let second = (380, 800);
+    run.wait_for(second, 102)?;
+    // What a long press opens is there before the finger leaves, which does nothing more.
+    run.touch(Phase::Down, second)?;
+    run.wait_for(second, 255)?;
+    run.touch(Phase::Up, second)?;
+    // Elsewhere, it closes.
+    run.tap((600, 100))?;
     run.wait_for(second, 102)?;
     run.tap(second)?;
     run.wait_for(MIDDLE, 102)?;

@@ -2,7 +2,7 @@
 
 use std::io;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use bathynomos_ink::canvas::{Canvas, Rect};
 use bathynomos_ink::touch::Touch;
@@ -13,6 +13,8 @@ use crate::action::Gauge;
 /// How the ink moves. The faster it is, the more it leaves of what was there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refresh {
+    /// What is only there until something else comes: black and white alone.
+    Fast,
     /// A part of the screen: a button, a menu.
     Part,
     /// Another page.
@@ -111,14 +113,13 @@ impl Light {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
-    Touch(Touch),
+    /// And when.
+    Touch(Touch, Instant),
     /// The battery, the charger or the network is not what it was.
     Status,
     /// The device sleeps from now on, and shows what is drawn in the next seconds. The
     /// screen is lent to its system where that one asks for a code.
-    Asleep {
-        is_lent: bool,
-    },
+    Asleep { is_lent: bool },
     /// Asleep for a while, the device is about to stop all that runs.
     Stopping,
     /// The screen is the application's again.

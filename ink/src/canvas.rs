@@ -119,6 +119,12 @@ impl Canvas {
         }
     }
 
+    /// Leaves only black and white, for ink that has no time for greys.
+    pub fn harden(&mut self) {
+        let nearest = |shade| if shade < WHITE / 2 { BLACK } else { WHITE };
+        self.pixels.iter_mut().for_each(|it| *it = nearest(*it));
+    }
+
     /// Black becomes white, for those who read in the dark.
     pub fn invert(&mut self, rect: Rect) {
         let rect = rect.within(self.bounds());

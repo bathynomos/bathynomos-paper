@@ -13,6 +13,7 @@ use bathynomos_ink::canvas::{Canvas, Rect};
 use bathynomos_ink::text::Writer;
 use bathynomos_ink::touch::{Finger, Gesture, Phase, Places, Touch, Way};
 use bathynomos_kit::downloads::Progress as Going;
+use bathynomos_kit::servers::Account as _;
 use bathynomos_kit::shelf::Line;
 use bathynomos_reader_core::copies::{Copy, Store};
 use bathynomos_reader_core::drive::Drives;
@@ -22,7 +23,8 @@ use bathynomos_reader_core::library::Library;
 use bathynomos_reader_core::novel::MANROPE;
 use bathynomos_reader_core::novel::reading::{Control, Novel, Over};
 use bathynomos_reader_core::novel::text::{Text, Theme};
-use bathynomos_reader_core::reading::{Display, Paged};
+use bathynomos_reader_core::picture::Tones;
+use bathynomos_reader_core::reading::{Display, Paged, Reading};
 use bathynomos_reader_core::server::Tunnel;
 use bathynomos_reader_core::session::Session;
 use bathynomos_reader_core::shelf::Key;
@@ -39,6 +41,7 @@ use crate::books::Books;
 use crate::clock::{self, Told};
 use crate::device::{Device, Event, Found, Light, Network, Refresh};
 use crate::finishing::{Finishing, PUT_OFF};
+use crate::last::{Last, Named};
 use crate::library::Browse;
 use crate::options::Chosen;
 use crate::paint::{DRAWN_FOR, Painter, share_at, share_of};
@@ -64,8 +67,13 @@ const GATHER: Duration = Duration::from_millis(300);
 const GATHER_NEWS: Duration = Duration::from_millis(50);
 /// How far a copy is is told less often than it changes.
 const GATHER_COPIED: Duration = Duration::from_secs(10);
-/// How long a page is awaited before the reader is told.
+/// How long what the reader opens is awaited before they are told.
 const PATIENCE: Duration = Duration::from_secs(1);
+/// The same for the next page of a comic, which is most often there by then: its number
+/// comes in its place, to go on from page to page.
+const PATIENCE_FOR_PAGE: Duration = Duration::from_millis(300);
+/// The same once a number is shown: what is ready comes within this, without its own.
+const PATIENCE_FOR_NUMBER: Duration = Duration::from_millis(100);
 /// The same for the picture that is shown asleep, which nobody waits for: the ink moves
 /// once, long before the device stops.
 const PATIENCE_ASLEEP: Duration = Duration::from_secs(10);
@@ -90,6 +98,7 @@ const LIMITS: Limits = Limits {
     fitted: 24 << 20,
     decoded: 48 << 20,
     largest: 96 << 20,
+    tones: Tones::Greys,
 };
 
 pub enum Happening {
@@ -190,6 +199,10 @@ enum Held {
     Keyboard,
     /// A slider, and its place.
     Slider(Rect, Action),
+    /// What else answers when the finger stays, and when it does.
+    Long(Action, Instant),
+    /// It has answered: nothing more comes of this touch.
+    Answered,
 }
 
 /// Whether the device sleeps, and what its screen then shows.
@@ -215,6 +228,7 @@ enum Resume {
 
 /// What was kept by the last run.
 pub struct Opened {
+    last: Last,
     chosen: Chosen,
     library: Arc<Library>,
     session: Session,
@@ -241,6 +255,7 @@ pub struct App<D> {
     end: End,
     books: Books,
     pictures: Pictures,
+    last: Last,
     now: Now,
     lists: Lists,
     strip: Strip,
@@ -259,23 +274,27 @@ pub struct App<D> {
     notice: Option<u8>,
     warned: Option<u8>,
     finger: Finger,
-    /// When it was put on the screen.
-    pressed: Instant,
+    /// What it was put on, when that does not wait for it to leave.
     held: Option<Held>,
     /// Whether the reader touched the screen since it last changed.
     is_touched: bool,
     /// What is on the screen, and what answers there.
     seen: Canvas,
-    /// The last page that was whole, without what is over it.
+    /// The last page that was whole, or its number, without what is over it.
     page: Canvas,
     places: Places<Action>,
-    /// Which one it is, and since when the next is awaited.
+    /// Which one it is.
     listed: Listed,
     /// The book whose page it is, if any.
     entered: Option<Key>,
     finishing: Finishing,
+    /// Until when the next page is awaited before the reader is told.
     awaited: Option<Instant>,
     is_told_to_wait: bool,
+    /// The one of a comic that is awaited.
+    awaited_page: Option<usize>,
+    /// Its number, or that of another, is in its place.
+    is_number_shown: bool,
     pages: usize,
     /// When it is to be drawn again.
     next: Option<Instant>,
@@ -310,12 +329,15 @@ pub fn open(
         let tell = move |stage| {
             tell.send(Happening::Tailscale(stage)).ok();
         };
-        Arc::new(Tailscale::new(programs.join("tailscale"), tell))
+        let tailscale = Tailscale::new(programs.join("tailscale"), tell);
+        tailscale.end_what_is_left();
+        Arc::new(tailscale)
     });
     let tunnel = tailscale.clone().map(|it| it as Arc<dyn Tunnel>);
     let store = Store::new(kept.join("downloads"));
     let covers = files::covers(kept.join("covers"));
     let of_drives = files::covers_of_drives(kept.join("covers-of-drives"));
+    let last = Last::open(kept.join("last-cover"));
     let chosen = Chosen::open(kept.join("options.json"));
     let chosen = chosen.context("cannot read what the reader chose")?;
     let kept = Kept::new(kept.to_owned());
@@ -341,6 +363,7 @@ pub fn open(
     session.state.ask_for_whole_words();
     Ok(Opened {
         chosen,
+        last,
         library,
         session,
         drives,
@@ -363,6 +386,7 @@ impl<D: Device> App<D> {
         let writer = writer.context("the typeface of the interface cannot be read")?;
         let Opened {
             chosen,
+            last,
             library,
             mut session,
             drives,
@@ -412,6 +436,7 @@ impl<D: Device> App<D> {
             end: End::Left,
             books,
             pictures: Pictures::new(gallery, tell),
+            last,
             lists: Lists::default(),
             strip: Strip::default(),
             browse: Browse::default(),
@@ -426,7 +451,6 @@ impl<D: Device> App<D> {
             notice: None,
             warned: None,
             finger: Finger::new(FAR * i32::from(size.0) / DRAWN_FOR),
-            pressed: Instant::now(),
             held: None,
             is_touched: false,
             seen: Canvas::new(size.0, size.1),
@@ -437,6 +461,8 @@ impl<D: Device> App<D> {
             finishing: Finishing::default(),
             awaited: None,
             is_told_to_wait: false,
+            awaited_page: None,
+            is_number_shown: false,
             pages: 0,
             next: Some(Instant::now()),
             is_lost: true,
@@ -513,8 +539,9 @@ impl<D: Device> App<D> {
         let next = [
             self.next,
             cover,
-            patience.map(|since| since + self.patience()),
+            patience,
             typing,
+            self.long_press().map(|(_, due)| due),
             Some(self.minute),
             self.bedtime(),
             self.next_try(),
@@ -527,8 +554,18 @@ impl<D: Device> App<D> {
     fn patience(&self) -> Duration {
         match self.rest {
             Rest::Shown => PATIENCE_ASLEEP,
+            Rest::Awake if self.is_comic_open() => PATIENCE_FOR_PAGE,
             Rest::Awake | Rest::Lent => PATIENCE,
         }
+    }
+
+    /// One of its pages was seen already.
+    fn is_comic_open(&self) -> bool {
+        self.comic_page().is_some() && !self.is_entering()
+    }
+
+    fn comic_page(&self) -> Option<usize> {
+        self.session.state.reading().map(Reading::page)
     }
 
     fn draw_in(&mut self, delay: Duration) {
@@ -543,7 +580,7 @@ impl<D: Device> App<D> {
                 self.end = End::Left;
                 return false;
             }
-            Happening::Device(Event::Touch(touch)) => self.touch(touch),
+            Happening::Device(Event::Touch(touch, at)) => self.touch(touch, at),
             Happening::Device(Event::Status) => {
                 self.look_at_status();
                 self.draw_in(Duration::ZERO);
@@ -650,14 +687,23 @@ impl<D: Device> App<D> {
                 Sign::Place(page) => self.strip.go_to(page),
                 Sign::Leap(down) => {
                     let strip = &mut self.strip;
+                    // There is only a number to go down from.
+                    let is_unseen = self.is_number_shown;
                     self.session.act(|state| {
-                        state.with_pictures(|reading| strip.leap(reading, down, screen));
+                        state.with_pictures(|reading| {
+                            if is_unseen {
+                                strip.pass(reading, down);
+                            } else {
+                                strip.leap(reading, down, screen);
+                            }
+                        });
                     });
                 }
                 Sign::Nudge(_) | Sign::Start => {}
             }
         }
         self.look_at_book();
+        self.forget_who_left();
     }
 
     /// A book that is under way is opened on its cover.
@@ -669,7 +715,28 @@ impl<D: Device> App<D> {
         }
         let is_resumed = book.is_some_and(|book| book.progress.is_started());
         self.resume = (is_resumed && self.chosen.options.cover).then_some(Resume::Awaited);
+        if let Some(key) = key {
+            let name = self.library.shelves().lasting_name(key);
+            let is_of_server = key.shelf != DRIVES;
+            self.last
+                .follow(name.map(|name| Named { name, is_of_server }));
+        }
         self.opened = key.cloned();
+    }
+
+    /// Nothing is left to see of a server once the reader has signed out of it.
+    fn forget_who_left(&mut self) {
+        let Some(book) = self.last.book().filter(|it| it.is_of_server) else {
+            return;
+        };
+        let mut servers = self.session.state.servers().iter();
+        let is_of = |owner: &str| {
+            let rest = book.name.strip_prefix(owner);
+            rest.is_some_and(|rest| rest.starts_with(' '))
+        };
+        if self.are_all_servers && !servers.any(|(_, it)| is_of(&it.account.owner())) {
+            self.last.follow(None);
+        }
     }
 
     fn show_page(&mut self) {
@@ -744,6 +811,10 @@ impl<D: Device> App<D> {
             self.draw_in(Duration::ZERO);
         }
         self.wait_for_reader(now);
+        if let Some((action, _)) = self.long_press().filter(|(_, due)| now >= *due) {
+            self.held = Some(Held::Answered);
+            self.answer(action);
+        }
         if self.finishing.is_due(now) {
             let under_way = self.library.underway();
             let is_copying = under_way.is_some_and(|it| matches!(it.progress, Going::Copying(_)));
@@ -770,9 +841,9 @@ impl<D: Device> App<D> {
         if deadline.is_some_and(|deadline| deadline <= self.session.now_ms()) {
             self.type_in(Input::Tick);
         }
-        if let Some(since) = self.awaited
+        if let Some(until) = self.awaited
             && !self.is_told_to_wait
-            && now >= since + self.patience()
+            && now >= until
         {
             self.is_told_to_wait = true;
             self.draw_in(Duration::ZERO);
@@ -911,7 +982,8 @@ impl<D: Device> App<D> {
 
     // The finger.
 
-    fn touch(&mut self, touch: Touch) {
+    /// It may come late, while the ink moves.
+    fn touch(&mut self, touch: Touch, at: Instant) {
         if self.rest != Rest::Awake {
             return;
         }
@@ -919,35 +991,49 @@ impl<D: Device> App<D> {
         self.is_touched = true;
         let action = self.places.at(touch.x, touch.y);
         if touch.phase == Phase::Down {
-            self.pressed = Instant::now();
+            let is_series = self.session.state.page() == Page::Series;
             self.held = action.and_then(|(place, action)| match action {
                 Action::Keyboard => Some(Held::Keyboard),
                 Action::Light(_) | Action::Seek => Some(Held::Slider(place, *action)),
+                Action::Choose(1, book) if is_series => {
+                    let due = at + HOLD;
+                    Some(Held::Long(Action::Options(*book), due))
+                }
                 _ => None,
             });
         }
         match self.held {
             Some(Held::Keyboard) => return self.press_key(touch),
             Some(Held::Slider(place, action)) => return self.slide(place, action, touch),
-            None => {}
+            Some(Held::Answered) => {
+                self.held.take_if(|_| touch.phase == Phase::Up);
+                return;
+            }
+            Some(Held::Long(..)) | None => {}
         }
-        match self.finger.follow(touch) {
+        let gesture = self.finger.follow(touch);
+        let long = self.long_press();
+        if !self.finger.is_still() {
+            self.held.take_if(|held| matches!(held, Held::Long(..)));
+        }
+        match gesture {
             Some(Gesture::Tap(x, y)) => {
-                if let Some((_, action)) = self.places.at(x, y) {
-                    let action = match *action {
-                        Action::Choose(1, book)
-                            if self.session.state.page() == Page::Series
-                                && self.pressed.elapsed() >= HOLD =>
-                        {
-                            Action::Options(book)
-                        }
-                        action => action,
-                    };
+                let under = self.places.at(x, y).map(|(_, action)| *action);
+                let long = long.filter(|(_, due)| at >= *due).map(|(action, _)| action);
+                if let Some(action) = long.or(under) {
                     self.answer(action);
                 }
             }
             Some(Gesture::Swipe(way, (_, y))) => self.swipe(way, y),
             None => {}
+        }
+    }
+
+    /// What a finger that stays asks for, and when.
+    fn long_press(&self) -> Option<(Action, Instant)> {
+        match self.held {
+            Some(Held::Long(action, due)) => Some((action, due)),
+            _ => None,
         }
     }
 
@@ -1443,6 +1529,7 @@ impl<D: Device> App<D> {
                 self.draw_in(Duration::ZERO);
             }
             Action::Dismiss => self.act(State::dismiss),
+            Action::UndoJump => self.act(|state| state.with_pages(|pages| pages.undo_jump())),
             Action::LastPage => self.act(|state| state.with_pages(|pages| pages.come_back())),
             Action::CancelTyping => self.type_in(Input::Cancel),
             Action::ListNext => self.go_through_list(true),
@@ -1493,7 +1580,12 @@ impl<D: Device> App<D> {
         if self.rest == Rest::Shown {
             return self.draw_asleep();
         }
+        if self.is_told_to_wait && self.is_comic_open() && self.awaited_page != self.comic_page() {
+            self.is_told_to_wait = false;
+            self.awaited = Some(Instant::now() + PATIENCE_FOR_NUMBER);
+        }
         let listed = self.listed();
+        let (patience, comic_page) = (self.patience(), self.comic_page());
         let is_bare = self.is_bare();
         let is_entering = self.is_entering();
         let is_zone_asked = self.asks_zone();
@@ -1523,17 +1615,27 @@ impl<D: Device> App<D> {
         };
         let mut paint = Painter::new(self.device.size(), &mut self.writer);
         let is_whole = screen::draw(&mut paint, &mut scene);
+        // It is asked for until it comes, whatever page is awaited meanwhile.
+        if let Some(book) = resume::book(&self.session.state)
+            && self.last.cover().is_none()
+        {
+            let screen = paint.canvas.bounds();
+            if let Some(cover) = sleep::best_cover(book, screen, &mut self.pictures) {
+                self.last.learn(cover);
+            }
+        }
         self.pictures.tidy();
         if is_whole {
             (self.awaited, self.is_told_to_wait) = (None, false);
         } else {
-            self.awaited.get_or_insert_with(Instant::now);
+            self.awaited.get_or_insert(Instant::now() + patience);
+            self.awaited_page = comic_page;
         }
         // Elsewhere the level is at the top of the screen.
         if let Some(level) = self.notice.filter(|_| is_bare) {
             status::low_battery(&mut paint, level, self.words);
         }
-        let (canvas, places) = paint.finish();
+        let (mut canvas, places) = paint.finish();
         // The page is made ready under its cover.
         if let Some(resume) = self.resume
             && self.draw_cover(resume, is_whole)?
@@ -1546,13 +1648,22 @@ impl<D: Device> App<D> {
             self.listed = listed;
             self.entered = read(&self.session.state).cloned();
         }
+        let is_number = !is_whole && self.is_told_to_wait && self.is_comic_open() && self.is_bare();
+        self.is_number_shown = !is_whole && (is_number || self.is_number_shown);
+        if is_number {
+            canvas.harden();
+        }
         let area = if self.is_lost {
             Some(canvas.bounds())
         } else {
             canvas.changed(&self.seen)
         };
         if let Some(area) = area {
-            let refresh = self.refresh(area, was_read);
+            let refresh = if is_number {
+                Refresh::Fast
+            } else {
+                self.refresh(area, was_read)
+            };
             // A part of the screen that turns black is seen more than all of it.
             let area = if refresh == Refresh::Clean {
                 canvas.bounds()
@@ -1564,6 +1675,9 @@ impl<D: Device> App<D> {
             if mem::take(&mut self.is_touched) {
                 self.device.has_answered();
             }
+        }
+        if is_whole {
+            self.last.keep();
         }
         Ok(())
     }
@@ -1608,9 +1722,16 @@ impl<D: Device> App<D> {
         let mut paint = Painter::new(self.device.size(), &mut self.writer);
         let state = &self.session.state;
         // Those of the page are kept, to show it at once when the device wakes.
-        let is_whole = sleep::draw(&mut paint, state, &mut self.pictures, self.words);
+        let is_whole = sleep::draw(
+            &mut paint,
+            state,
+            &mut self.pictures,
+            &self.last,
+            self.words,
+        );
         if !is_whole && !self.is_told_to_wait {
-            self.awaited.get_or_insert_with(Instant::now);
+            let until = Instant::now() + self.patience();
+            self.awaited.get_or_insert(until);
             return Ok(());
         }
         self.awaited = None;

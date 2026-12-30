@@ -78,7 +78,7 @@ pub struct Scene<'a> {
     pub is_zone_asked: bool,
     /// The one that the library is to go to.
     pub letter: &'a mut Option<char>,
-    /// The last page that was whole, without what is over it.
+    /// The last page that was whole, or its number, without what is over it.
     pub page: &'a mut Canvas,
     /// Whether the reader is told that the next one is awaited.
     pub is_told_to_wait: bool,
@@ -117,6 +117,16 @@ impl Scene<'_> {
     /// this one is whole.
     fn settle(&mut self, paint: &mut Painter<'_, Action>, is_whole: bool) {
         if is_whole {
+            self.page.clone_from(&paint.canvas);
+            return;
+        }
+        if self.is_told_to_wait
+            && !self.is_entering
+            && let Some(reading) = self.state.reading()
+        {
+            comic::number(paint, reading);
+            // As the ink shows it.
+            paint.canvas.harden();
             self.page.clone_from(&paint.canvas);
             return;
         }

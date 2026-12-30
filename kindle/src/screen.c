@@ -42,7 +42,7 @@ int bathynomos_screen_start(int fd, struct bathynomos_screen* screen)
 /* The numbers are those of `Refresh`, in Rust. */
 int bathynomos_screen_refresh(int fd, uint32_t left, uint32_t top, uint32_t width, uint32_t height, int refresh)
 {
-	static const WFM_MODE_INDEX_T modes[] = { WFM_GL16, WFM_REAGL, WFM_GC16 };
+	static const WFM_MODE_INDEX_T modes[] = { WFM_DU, WFM_GL16, WFM_REAGL, WFM_GC16 };
 	if (refresh < 0 || refresh >= (int) (sizeof(modes) / sizeof(modes[0]))) {
 		return -(EINVAL);
 	}
