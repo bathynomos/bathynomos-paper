@@ -256,7 +256,7 @@ impl Tailscale {
                 (self.tell)(Stage::Asking(standing.page.clone()));
                 last = Some(standing.page);
             }
-            let within = if is_asked {
+            let within = if is_asked && self.need() == Need::Asked {
                 LET_IN_WITHIN
             } else {
                 CONNECTS_WITHIN

@@ -209,6 +209,7 @@ pub struct Opened {
     session: Session,
     drives: Arc<Drives>,
     tailscale: Option<Arc<Tailscale>>,
+    are_all_servers: bool,
 }
 
 pub struct App<D> {
@@ -223,6 +224,9 @@ pub struct App<D> {
     is_unknown: bool,
     /// The second address that the reader gave is right, and is about to be kept.
     is_linking: bool,
+    /// None of the servers was lost with a damaged file: one of those may still need
+    /// what Tailscale keeps.
+    are_all_servers: bool,
     books: Books,
     pictures: Pictures,
     now: Now,
@@ -318,6 +322,7 @@ pub fn open(
         arrangement: Arrangement::of_locale(locale),
         text,
     };
+    let are_all_servers = kept.servers().are_all();
     let session = Session::open(kept, Arc::clone(&library), preferences);
     let mut session = session.context("cannot read what was kept")?;
     session.state.ask_for_whole_words();
@@ -327,6 +332,7 @@ pub fn open(
         session,
         drives,
         tailscale,
+        are_all_servers,
     })
 }
 
@@ -347,6 +353,7 @@ impl<D: Device> App<D> {
             mut session,
             drives,
             tailscale,
+            are_all_servers,
         } = opened;
         let news = happen.clone();
         let learn = Arc::new(move |it| news.send(Happening::News(it)).is_ok());
@@ -386,6 +393,7 @@ impl<D: Device> App<D> {
             stage: None,
             is_unknown: false,
             is_linking: false,
+            are_all_servers,
             books,
             pictures: Pictures::new(gallery, tell),
             lists: Lists::default(),
@@ -569,12 +577,16 @@ impl<D: Device> App<D> {
         if matches!(news, News::Drives { .. }) {
             self.pictures.forget(DRIVES);
         }
-        match news {
-            News::SignedIn(_, Ok(_)) => self.is_linking = self.is_asked_away(),
-            News::Linked { .. } => self.is_linking = false,
-            _ => {}
-        }
+        let is_right = matches!(news, News::SignedIn(_, Ok(_)));
+        let is_kept = matches!(news, News::Linked { .. });
+        let was_asked = self.is_asked_away();
         self.session.learn(news);
+        // The answer to one that the reader gave up leaves the question there.
+        if is_right && was_asked && !self.is_asked_away() {
+            self.is_linking = true;
+        } else if is_kept {
+            self.is_linking = false;
+        }
         self.change(|_| {});
         self.leave_what_is_gone();
         self.draw_in(if is_only_copied && copied == self.is_copied() {
@@ -662,7 +674,7 @@ impl<D: Device> App<D> {
         let has_one = servers.any(|(_, it)| it.account.away.as_ref().is_some_and(leads_through));
         tailscale.follow(if is_asked {
             Need::Asked
-        } else if has_one || self.is_linking {
+        } else if has_one || self.is_linking || !self.are_all_servers {
             Need::Kept
         } else {
             Need::Nothing

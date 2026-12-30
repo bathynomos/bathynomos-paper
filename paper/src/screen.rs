@@ -23,7 +23,7 @@ pub use parts::{sheet, top};
 use bathynomos_ink::canvas::{BLACK, Canvas, Rect};
 use bathynomos_ink::text::Align;
 use bathynomos_reader_core::shelves::Shelves;
-use bathynomos_reader_core::state::{DRIVES, Dialog, Page, Question, State, Subject, Top};
+use bathynomos_reader_core::state::{Asking, DRIVES, Dialog, Page, Question, State, Subject, Top};
 use jiff::Zoned;
 
 use crate::action::{Action, Leaf};
@@ -87,12 +87,17 @@ impl Scene<'_> {
         *self.state.home.menu.page() == LIBRARY
     }
 
-    /// What the reader waits for to have the address that they gave.
-    fn awaited_stage(&self) -> Option<&Stage> {
+    /// Whether a server is to answer what the reader typed.
+    fn is_waiting(&self) -> bool {
+        self.state.asking().is_some_and(Asking::is_waiting)
+    }
+
+    /// How far Tailscale is from the address that the reader gives.
+    fn stage_of_away(&self) -> Option<&Stage> {
         let asking = self.state.asking()?;
         let is_through = tailscale::is_within(&asking.entry.text());
-        let is_awaited = asking.question == Question::Away && asking.is_waiting();
-        self.stage.filter(|_| is_awaited && is_through)
+        let is_away = asking.question == Question::Away;
+        self.stage.filter(|_| is_away && is_through)
     }
 
     /// The page is drawn, and what is over it comes next. The last one stays until
@@ -167,7 +172,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) -> bool {
                 },
                 Page::Downloads => downloads::draw(paint, scene),
                 Page::Series => series::draw(paint, scene),
-                Page::Asking => match scene.awaited_stage() {
+                Page::Asking => match scene.stage_of_away().filter(|_| scene.is_waiting()) {
                     Some(Stage::Fetching(share)) => server::fetching(paint, scene, *share),
                     Some(Stage::Asking(page)) => server::link(paint, scene, page),
                     _ => keyboard::draw(paint, scene),

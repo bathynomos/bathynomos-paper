@@ -25,4 +25,4 @@ A server at home has a second address, for when the reader is elsewhere: the cor
 - A server is first signed in to at home: an address of Tailscale can only be its second one.
 
 ## What was tried
-In [eink-emulator](https://github.com/katadelos/eink-emulator), with a control server of our own, [Headscale](https://github.com/juanfont/headscale): letting the device in, reading a comic from elsewhere, a server that comes back home or goes silent between two pages, a network that is cut, Paper that is killed. It takes about 33 MB of memory. Its effect on a real battery was not measured, nor a real sleep.
+In [eink-emulator](https://github.com/katadelos/eink-emulator), with a control server of our own, [Headscale](https://github.com/juanfont/headscale): letting the device in, reading a comic from elsewhere, a server that comes back home or goes silent between two pages, a network that is cut, Paper that is killed. It takes about 33 MB of memory. Unverified: its effect on a real battery, a real sleep, and a device without the room for it, where a fetch fails and removes what it wrote.
