@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks under a real Upstart that Paper opens as the Kindle starts, and that the usual
-# interface stays there whatever becomes of Paper. The power is cut between two starts.
+# interface starts whatever becomes of Paper. The power is cut between two starts.
 # Usage: check-startup.sh
 set -euo pipefail
 
@@ -31,9 +31,10 @@ until_true() {
   fail "$what"
 }
 
-is_open() { run pgrep --full 'sleep 1000$' > /dev/null; }
-is_over() { run initctl status bathynomos-paper | grep --quiet stop/waiting; }
 is_there() { run initctl status "$1" | grep --quiet start/running; }
+# In place of the usual interface, which waits.
+is_open() { run pgrep --full 'sleep 1000$' > /dev/null && ! is_there framework; }
+is_over() { run initctl status bathynomos-paper | grep --quiet stop/waiting; }
 has_read() { [ "$(calls '^read')" -eq "$1" ]; }
 has_no_doubt() { ! run sh -c 'ls /var/local/bathynomos-paper-starts/*' > /dev/null 2>&1; }
 
@@ -44,21 +45,19 @@ nothing_is_frozen() {
   done
 }
 
-# The usual interface has all that it had.
+# The usual interface has all that it needs.
 is_given_back() {
   until_true "Paper is over" is_over
-  is_there framework || fail "the interface is gone"
-  for service in stored rcm; do
-    is_there "$service" || fail "$service is not back"
+  for service in framework stored rcm; do
+    until_true "$service is there" is_there "$service"
   done
-  ! is_there scanner || fail "a service that was not there has started"
+  ! is_there scanner || fail "a service that is not used has started"
   nothing_is_frozen
-  [ "$(calls 'startdefault')" -eq "$(calls 'killall -STOP awesome')" ] || fail "its home is not back"
 }
 
 turn_on() {
   docker start "$kindle" > /dev/null
-  until_true "the interface starts" is_there framework
+  until_true "the Kindle starts" is_there x
 }
 # What was not written to the disk yet is kept, unlike on a Kindle.
 cut_power() {
@@ -69,8 +68,10 @@ cut_power() {
 turn_off() {
   run initctl "$@"
   until_true "Paper is over" is_over
-  ! is_there stored || fail "a service starts again as the Kindle turns off"
-  [ "$(calls 'startdefault')" -eq 0 ] || fail "the home comes as the Kindle turns off"
+  [ "$(calls '^ends Paper')" -eq 0 ] || fail "Paper leaves the screen before the windows do"
+  sleep 1
+  ! is_there framework || fail "the interface starts as the Kindle turns off"
+  ! is_there rcm || fail "a service starts again as the Kindle turns off"
 }
 
 # `stays_closed <what it is if not>`
@@ -118,21 +119,19 @@ does "is left"
 cut_power
 until_true "Paper is run" has_read 1
 is_given_back
-run initctl restart framework > /dev/null
+run initctl restart lab126_gui > /dev/null
 sleep 1
-# What was called before is no longer there.
-has_read 0 || fail "Paper opens again"
+has_read 1 || fail "Paper opens again"
 
-echo "The reader opens it before it opens by itself: that is no failure."
-does "shows nothing"
+echo "The reader opens it again above the usual interface, which has its home back after."
 script install
-run touch /mnt/us/has-no-home
-cut_power
-until_true "the start file has started" run test -e /var/tmp/bathynomos-paper-started
-run mkdir /var/tmp/bathynomos-paper
-run rm /mnt/us/has-no-home
-until_true "the start file is done" is_over
-has_no_doubt || fail "a failure was counted"
+run rm -rf /var/tmp/bathynomos-paper-started
+does "is left"
+run sh -c ': > /mnt/us/calls'
+run /mnt/us/extensions/bathynomos-paper/start.sh
+until_true "Paper is run" has_read 1
+is_given_back
+[ "$(calls startdefault)" -eq 1 ] || fail "its home is not back"
 
 echo "It fails after it was used: it opens again."
 does "fails once used"
@@ -299,15 +298,19 @@ is_given_back
 
 does "is used"
 script install
-echo "Its windows are gone: only the services without one are started by Paper."
+echo "The windows of the usual interface fail under Paper: its services wait for them."
+does "is left"
 cut_power
-until_true "Paper opens" is_open
+is_given_back
+does "is used"
+run sh -c '/mnt/us/extensions/bathynomos-paper/start.sh > /dev/null 2>&1 &'
+until_true "Paper opens" run sh -c 'pgrep --full "sleep 1000$" > /dev/null'
 run initctl stop x > /dev/null
-run initctl stop bathynomos-paper > /dev/null
-until_true "Paper is over" is_over
-is_there rcm || fail "a service is not back"
+until_true "a service is back" is_there rcm
 ! is_there stored || fail "a service has started without its windows"
 nothing_is_frozen
+does "is used"
+script install
 
 echo "A file on the drive, or a code to type, leaves the start to the usual interface."
 script install
@@ -318,13 +321,6 @@ for file in /mnt/us/paper-off.txt /var/local/system/userpasswdenabled; do
   stays_closed "Paper opens in spite of $file"
   run rm "$file"
 done
-
-echo "The home of the usual interface never comes: it is left alone."
-run touch /mnt/us/has-no-home
-cut_power
-stays_closed "Paper opens before the home"
-has_no_doubt || fail "a failure was counted"
-run rm /mnt/us/has-no-home
 
 echo "Nothing is written with an empty battery."
 new

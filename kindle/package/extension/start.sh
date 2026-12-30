@@ -122,13 +122,14 @@ fi
 is_turning_off() {
   initctl status shutdown | grep -q start/
 }
+has_interface() {
+  initctl status x | grep -q start/running && initctl status framework | grep -q start/running
+}
 # Those that have windows come back with the interface when it is gone: one that starts
 # without it fails, and the Kindle restarts after a few failures.
 can_start() {
   case $1 in
-    stored | webreader | kfxreader | kfxview | scanner)
-      initctl status x | grep -q start/running && initctl status framework | grep -q start/running
-      ;;
+    stored | webreader | kfxreader | kfxview | scanner) has_interface ;;
   esac
 }
 # Paper ends the programs that it fetched, unless it was cut short.
@@ -157,7 +158,7 @@ give_back() {
     can_start "$service" && start "$service"
   done < "$stopped"
   # As the home button of the Kindles that have one.
-  is_turning_off || lipc-set-prop com.lab126.appmgrd startdefault 0
+  is_turning_off || ! has_interface || lipc-set-prop com.lab126.appmgrd startdefault 0
   rm -rf "$running"
 }
 trap give_back EXIT

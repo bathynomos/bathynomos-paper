@@ -1,5 +1,12 @@
 # What is new
 
+## 0.6.0
+
+### Paper
+
+- When it opens as the e-reader starts, Paper comes in place of the original interface, not above it: sooner, and with less memory. This stays a choice to make in KUAL.
+- An empty battery is told on the screen before the e-reader turns off.
+
 ## 0.5.0
 
 ### Paper

@@ -15,6 +15,7 @@ use tracing::warn;
 
 use crate::cover::Cover;
 use crate::finger;
+use crate::framework;
 use crate::screen::Screen;
 use crate::system::{self, MOST_LIGHT, System};
 use bathynomos_paper::device::{Device, Light, Refresh, Status, Tell};
@@ -42,6 +43,9 @@ impl Kindle {
     /// version does.
     pub fn open(tell: &Tell, starts: Vec<PathBuf>, package: Option<PathBuf>) -> io::Result<Self> {
         let screen = Screen::open()?;
+        if let Err(error) = framework::stand_in() {
+            warn!(%error, "the interface of the maker has no stand-in");
+        }
         let cover = Cover::lay(Arc::clone(tell))?;
         let grip = finger::follow(screen.size(), Arc::clone(tell))?;
         Ok(Self {

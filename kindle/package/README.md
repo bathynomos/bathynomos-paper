@@ -17,7 +17,7 @@ A computer sees the Kindle as a drive, also while Paper is open. Copy the books 
 > [!WARNING]
 > Only tried in an emulator yet. This adds a file to its system, and a Kindle that does not start may be impossible to repair.
 
-"Open Paper as the Kindle starts", in KUAL, installs it, and "No longer open Paper as the Kindle starts" takes everything back. After a new package, choose the first one again. The Kindle goes back to its usual interface when Paper is left, after two starts where Paper never answered, and for as long as the drive has a file named `paper-off`. [ADR 0003](../../docs/adr/0003-opened-above-the-interface-of-the-maker.md) tells how.
+"Open Paper as the Kindle starts", in KUAL, installs it, and "No longer open Paper as the Kindle starts" takes everything back. After a new package, choose the first one again. The usual interface of the Kindle then only starts when Paper is left, after two starts where Paper never answered, and for as long as the drive has a file named `paper-off`. [ADR 0009](../../docs/adr/0009-started-in-place-of-the-interface-of-the-maker.md) tells how.
 
 ## Build
 

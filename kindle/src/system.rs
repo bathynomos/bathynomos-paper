@@ -58,10 +58,9 @@ pub const MOST_LIGHT: u8 = 24;
 /// is awake.
 const CODE: &str = "/var/local/system/userpasswdenabled";
 
-/// Unverified: that a real button that is held gives the last of these, as
-/// `powerd_test -h` does.
-const POWER_EVENTS: &str =
-    "goingToScreenSaver,readyToSuspend,outOfScreenSaver,charging,notCharging,PowerButtonHeld";
+/// Unverified: that a real button that is held gives `PowerButtonHeld`, as
+/// `powerd_test -h` does, and an empty battery `battLevelCrit`.
+const POWER_EVENTS: &str = "goingToScreenSaver,readyToSuspend,outOfScreenSaver,charging,notCharging,PowerButtonHeld,battLevelCrit";
 const NETWORK_EVENTS: &str = "cmStateChange,cmConnected,cmConnectionFailed,scanComplete";
 /// How long a network has to let the device in: some never answer.
 const JOINING: Duration = Duration::from_secs(40);
@@ -671,6 +670,7 @@ impl System {
             let what = match event {
                 Some("goingToScreenSaver") => Order::Asleep,
                 Some("PowerButtonHeld") => return tell_power(Event::Held),
+                Some("battLevelCrit") => return tell_power(Event::Emptied),
                 Some("readyToSuspend") => return tell_power(Event::Stopping),
                 Some("outOfScreenSaver") => Order::Awake,
                 Some(_) => Order::Look,

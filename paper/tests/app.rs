@@ -746,6 +746,21 @@ fn the_reader_chooses_a_language_and_restarts_the_device() -> anyhow::Result<()>
 }
 
 #[test]
+fn an_empty_battery_is_told_until_the_reader_goes_on() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    fs::create_dir_all(&books)?;
+    let run = Run::start(&kept, &books);
+    let home = (167, 1518);
+    run.wait_for(home, 0)?;
+    run.happen.send(Happening::Device(Event::Emptied))?;
+    assert_eq!(run.wait_for(home, WHITE)?, Refresh::Clean);
+    run.tap(MIDDLE)?;
+    assert_eq!(run.wait_for(home, 0)?, Refresh::Clean);
+    run.quit()
+}
+
+#[test]
 fn the_wifi_is_offered_when_it_is_needed() -> anyhow::Result<()> {
     let place = tempfile::tempdir()?;
     let (kept, books) = (place.path().join("kept"), place.path().join("books"));
