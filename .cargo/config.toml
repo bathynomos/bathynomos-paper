@@ -1,2 +1,7 @@
 [alias]
 xtask = "run --package xtask --"
+
+[env]
+# The slowest processor with NEON that an e-reader has. The decoder of WebP uses it, and
+# the target of Rust leaves it out.
+CFLAGS_armv7_unknown_linux_musleabihf = "-mcpu=cortex_a9"

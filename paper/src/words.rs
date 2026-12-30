@@ -503,6 +503,16 @@ impl Words {
         self.among(&self.pages(there), &self.number(pages))
     }
 
+    /// Leads back to this page, when its number is known.
+    pub fn back_to(&self, page: Option<&str>) -> String {
+        match (self.language, page) {
+            (Language::English, Some(page)) => format!("Back to page {page}"),
+            (Language::English, None) => "Undo the jump".to_owned(),
+            (Language::French, Some(page)) => format!("Retour page {page}"),
+            (Language::French, None) => "Annuler le saut".to_owned(),
+        }
+    }
+
     /// Where one is, from 1, and how many there are.
     pub fn place(&self, at: usize, of: usize) -> String {
         self.among(&self.number(at), &self.number(of))

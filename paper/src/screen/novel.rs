@@ -9,6 +9,7 @@ use bathynomos_reader_core::novel::text::{Frame, Step, Text, Theme, Typeface};
 use super::Scene;
 use super::parts::{
     self, bottom, end, label, read, reading_foot, reading_head, sheet, title_of, told, turns,
+    undo_jump,
 };
 use crate::action::{Action, Side, TextAction};
 use crate::paint::{BAR, BUTTON, FADED, Painter, Pill, SIDE, SWITCH, Size, icon_only};
@@ -52,6 +53,12 @@ pub fn place(novel: &Novel, words: &Words) -> String {
         Some((page, _, count)) => words.place(page, count),
         None => words.counting_pages.to_owned(),
     }
+}
+
+/// The number of the page that a jump left, as [`place`] tells that of this one.
+fn page_before_jump(novel: &Novel, words: &Words) -> Option<String> {
+    let printed = novel.printed_page_before_jump();
+    printed.or_else(|| Some(words.number(novel.page_before_jump()?)))
 }
 
 /// The title of the chapter that is read, or that of the book outside of them.
@@ -200,6 +207,12 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) -> bool {
     scene.settle(paint, is_whole);
     if over.is_none() {
         turns(paint);
+        if novel.has_jumped() {
+            undo_jump(
+                paint,
+                &words.back_to(page_before_jump(novel, words).as_deref()),
+            );
+        }
         return is_whole;
     }
     // A touch on the page takes away what is over it.

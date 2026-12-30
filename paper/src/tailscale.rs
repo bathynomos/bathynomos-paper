@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 
 use bathynomos_reader_core::server::{Account, Passage, Side, Tunnel};
 use flate2::read::GzDecoder;
+use rustix::process::{Pid, Signal, kill_process};
 use serde::Deserialize;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -36,6 +37,7 @@ const NAME: &str = "bathynomos-paper";
 /// How long it may take to connect a device that was let in, and to let one in.
 const CONNECTS_WITHIN: Duration = Duration::from_secs(20);
 const LET_IN_WITHIN: Duration = Duration::from_secs(10 * 60);
+const ENDS_WITHIN: Duration = Duration::from_secs(2);
 const LOOK_AGAIN: Duration = Duration::from_millis(300);
 
 /// What it is there for.
@@ -225,6 +227,41 @@ impl Tailscale {
         drop(last);
         self.connect(&open, &Local(socket))?;
         Ok(open)
+    }
+
+    /// One outlives a Paper that was cut short, and holds the socket.
+    pub fn end_what_is_left(&self) {
+        let started = Instant::now();
+        loop {
+            let left = self.running();
+            if left.is_empty() {
+                return;
+            }
+            if started.elapsed() >= ENDS_WITHIN {
+                warn!(?left, "an older Tailscale is still running");
+                return;
+            }
+            for process in left {
+                // It may have ended by itself.
+                kill_process(process, Signal::KILL).ok();
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// The processes whose program is here.
+    fn running(&self) -> Vec<Pid> {
+        let (Ok(directory), Ok(processes)) = (self.directory.canonicalize(), fs::read_dir("/proc"))
+        else {
+            return Vec::new();
+        };
+        let is_here = |process: &fs::DirEntry| {
+            let program = fs::read_link(process.path().join("exe"));
+            program.is_ok_and(|program| program.starts_with(&directory))
+        };
+        let number = |process: fs::DirEntry| process.file_name().to_str()?.parse().ok();
+        let processes = processes.flatten().filter(is_here).filter_map(number);
+        processes.filter_map(Pid::from_raw).collect()
     }
 
     /// Waits until this device is among those of the reader.
@@ -444,6 +481,7 @@ pub fn is_within(address: &str) -> bool {
 mod tests {
     use std::io::{BufRead as _, BufReader};
     use std::os::unix::net::UnixListener;
+    use std::os::unix::process::ExitStatusExt as _;
     use std::sync::mpsc::{self, Receiver};
 
     use anyhow::Context as _;
@@ -550,6 +588,17 @@ mod tests {
         assert!(fake.tailscale.open("100.64.0.2").is_err());
         assert_eq!(fake.told.recv_timeout(PATIENCE)?, Stage::Unknown);
         assert!(fake.asked.try_recv().is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn what_an_older_paper_left_is_ended() -> anyhow::Result<()> {
+        let fake = fake(RUNNING)?;
+        let program = fake.directory.path().join("tailscale/tailscaled-0");
+        fs::copy("/bin/sleep", &program)?;
+        let mut left = Command::new(&program).arg("60").spawn()?;
+        fake.tailscale.end_what_is_left();
+        assert_eq!(left.wait()?.signal(), Some(Signal::KILL.as_raw()));
         Ok(())
     }
 

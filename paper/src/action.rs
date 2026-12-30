@@ -82,6 +82,8 @@ pub enum Action {
     Dismiss,
     /// Goes back to the last page from the end of the book.
     LastPage,
+    /// Goes back to the page that a jump left.
+    UndoJump,
     /// The keyboard, which follows the finger by itself.
     Keyboard,
     CancelTyping,

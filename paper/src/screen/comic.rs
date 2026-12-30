@@ -1,14 +1,15 @@
 //! The pages of a comic, and what a touch in its middle shows over them.
 
-use bathynomos_ink::canvas::Rect;
+use bathynomos_ink::canvas::{BLACK, Rect, WHITE};
+use bathynomos_ink::text::Align;
 use bathynomos_reader_core::gallery::Subject;
 use bathynomos_reader_core::reading::{Control, Display, Reading};
 use bathynomos_reader_core::spread::USUAL;
 
 use super::Scene;
-use super::parts::{end, label, reading_foot, reading_head, title_of, told, turns};
+use super::parts::{end, label, reading_foot, reading_head, title_of, told, turns, undo_jump};
 use crate::action::{Action, Side};
-use crate::paint::Painter;
+use crate::paint::{Painter, Size};
 use crate::pictures::{Fit, Seen, Wanted};
 
 /// How much of the screen is new after a leap.
@@ -36,6 +37,24 @@ fn height_of(reading: &Reading, page: usize) -> i32 {
 impl Strip {
     pub fn go_to(&mut self, page: usize) {
         (self.page, self.above) = (page, 0);
+    }
+
+    /// Goes to the next page, or the one before, from one that is not there to be seen.
+    pub fn pass(&mut self, reading: &mut Reading, down: bool) {
+        let page = reading.page();
+        let next = if down {
+            Some(page + 1)
+        } else {
+            page.checked_sub(1)
+        };
+        match next {
+            Some(next) if next < reading.page_count() => {
+                self.go_to(next);
+                reading.see(next);
+            }
+            Some(_) => reading.end(),
+            None => {}
+        }
     }
 
     /// The pages on a screen of this height, each with the place of its top.
@@ -119,10 +138,27 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) -> bool {
     };
     scene.settle(paint, is_whole);
     match reading.control() {
-        None => turns(paint),
+        None => {
+            turns(paint);
+            if let Some(page) = reading.page_before_jump() {
+                let page = scene.words.number(page + 1);
+                undo_jump(paint, &scene.words.back_to(Some(&page)));
+            }
+        }
         Some(_) => controls(paint, scene, reading),
     }
     is_whole
+}
+
+/// Alone on the page while its picture is awaited: the reader can go on, and knows where
+/// they are.
+pub fn number(paint: &mut Painter<'_, Action>, reading: &Reading) {
+    let screen = paint.canvas.bounds();
+    paint.canvas.fill(screen, WHITE);
+    let line = paint.look(Size::Title, BLACK).line;
+    let row = Rect::new(0, (screen.height - line) / 2, screen.width, line);
+    let place = format!("{} / {}", reading.page() + 1, reading.page_count());
+    paint.line(&place, Size::Title, BLACK, row, Align::Middle);
 }
 
 fn spread(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, reading: &Reading) -> bool {
@@ -306,6 +342,21 @@ mod tests {
         assert_eq!(reached, 3296 + 824 + 3296);
         assert_eq!(reading.page(), 2);
         assert!(reading.book.progress.finished);
+    }
+
+    #[test]
+    fn a_strip_goes_from_page_to_page_while_they_are_awaited() {
+        let mut reading = webtoon(&[3296, 824, 3296]);
+        let mut strip = Strip::default();
+        let mut go = |down| {
+            strip.pass(&mut reading, down);
+            (strip.page, reading.page(), reading.has_ended())
+        };
+        assert_eq!(go(true), (1, 1, false));
+        assert_eq!(go(false), (0, 0, false));
+        assert_eq!(go(false), (0, 0, false));
+        assert_eq!([go(true), go(true)], [(1, 1, false), (2, 2, false)]);
+        assert_eq!(go(true), (2, 2, true));
     }
 
     #[test]

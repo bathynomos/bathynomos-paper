@@ -1,6 +1,8 @@
 //! What the ink keeps while the device sleeps: the cover of the book that is read, or
 //! that was read last.
 
+use std::sync::Arc;
+
 use bathynomos_ink::canvas::{BLACK, Rect};
 use bathynomos_reader_core::gallery::Subject;
 use bathynomos_reader_core::shelf::{Book, Cover};
@@ -8,6 +10,7 @@ use bathynomos_reader_core::state::{Row, State};
 
 use super::resume;
 use crate::action::Action;
+use crate::last::Last;
 use crate::paint::{Painter, Size};
 use crate::picture::Grey;
 use crate::pictures::{Fit, Pictures, Seen, Wanted};
@@ -23,13 +26,19 @@ pub fn draw(
     paint: &mut Painter<'_, Action>,
     state: &State,
     pictures: &mut Pictures,
+    last: &Last,
     words: &Words,
 ) -> bool {
     let screen = paint.canvas.bounds();
-    let seen = book(state).map(|book| cover(book, screen, pictures));
-    let (is_whole, seen) = seen.unwrap_or((true, Seen::Missing));
-    if let Seen::There(picture) = &seen {
+    let mut is_whole = true;
+    if let Some(picture) = last.cover() {
         show(paint, screen, picture);
+    } else if let Some(book) = book(state) {
+        let seen;
+        (is_whole, seen) = cover(book, screen, pictures);
+        if let Seen::There(picture) = &seen {
+            show(paint, screen, picture);
+        }
     }
     let (side, gap) = (paint.px(28), paint.px(14));
     let icon = paint.px(ICON);
@@ -65,6 +74,27 @@ pub fn show(paint: &mut Painter<'_, Action>, place: Rect, cover: &Grey) {
 /// The covers are kept small: a comic has its own as its first page. As large as this
 /// place allows. False while a better one is awaited.
 pub fn cover(book: &Book, place: Rect, pictures: &mut Pictures) -> (bool, Seen) {
+    let (first, cover) = covers(book, place, pictures);
+    if matches!(first, Seen::There(_)) {
+        return (true, first);
+    }
+    let is_awaited = [&first, &cover]
+        .iter()
+        .any(|it| matches!(it, Seen::Awaited));
+    (!is_awaited, cover)
+}
+
+/// The same, once no better one can come.
+pub fn best_cover(book: &Book, place: Rect, pictures: &mut Pictures) -> Option<Arc<Grey>> {
+    match covers(book, place, pictures) {
+        (Seen::There(cover), _) | (Seen::Missing, Seen::There(cover)) => Some(cover),
+        _ => None,
+    }
+}
+
+/// The first page of a comic, then the cover, which is not looked for when the page is
+/// there.
+fn covers(book: &Book, place: Rect, pictures: &mut Pictures) -> (Seen, Seen) {
     let fit = Fit::Within(place.width as u32, place.height as u32);
     let mut get = |subject| pictures.get(Wanted { subject, fit });
     let first = if book.is_novel {
@@ -73,12 +103,9 @@ pub fn cover(book: &Book, place: Rect, pictures: &mut Pictures) -> (bool, Seen) 
         get(Subject::Page(book.key.clone(), 0))
     };
     if matches!(first, Seen::There(_)) {
-        return (true, first);
+        return (first, Seen::Missing);
     }
     let cover = Cover::Book(book.key.id.clone());
     let cover = get(Subject::Cover(book.key.shelf, cover));
-    let is_awaited = [&first, &cover]
-        .iter()
-        .any(|it| matches!(it, Seen::Awaited));
-    (!is_awaited, cover)
+    (first, cover)
 }

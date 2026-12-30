@@ -1,5 +1,16 @@
 # What is new
 
+## 0.3.0
+
+### Paper
+
+- A comic read from your server comes far ahead of you, several pages at once, to read without waiting at each page.
+- A page of a comic is ready several times sooner. When you turn faster than that, you see its number, such as “47 / 200”, and go on right away.
+- After a jump in a book, a button at the bottom leads back to the page you left. It goes away once three pages are read.
+- Away from home, your server's key no longer goes to another server that has the same address as yours.
+- Asleep, Paper always shows the cover of the last book you read, from any page.
+- A long press opens its menu while your finger is still down.
+
 ## 0.2.0
 
 ### Paper

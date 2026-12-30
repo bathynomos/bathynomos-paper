@@ -52,6 +52,11 @@ impl Finger {
         }
     }
 
+    /// Whether it is where it came down, and may still be a tap.
+    pub fn is_still(&self) -> bool {
+        self.from.is_some() && !self.has_moved
+    }
+
     pub fn follow(&mut self, touch: Touch) -> Option<Gesture> {
         if touch.phase == Phase::Down {
             self.from = Some((touch.x, touch.y));

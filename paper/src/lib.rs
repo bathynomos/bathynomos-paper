@@ -9,6 +9,7 @@ pub mod device;
 mod fetch;
 mod finishing;
 mod icons;
+pub mod last;
 pub mod library;
 pub mod options;
 pub mod paint;

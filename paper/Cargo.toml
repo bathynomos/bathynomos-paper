@@ -18,6 +18,7 @@ flate2 = "1"
 jiff.workspace = true
 qrcode = { version = "0.15", default-features = false }
 ring = "0.17"
+rustix = { version = "1", features = ["process"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"

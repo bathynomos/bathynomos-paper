@@ -116,9 +116,10 @@ impl Screen {
             }
         }
         let refresh = match refresh {
-            Refresh::Part => 0,
-            Refresh::Page => 1,
-            Refresh::Clean => 2,
+            Refresh::Fast => 0,
+            Refresh::Part => 1,
+            Refresh::Page => 2,
+            Refresh::Clean => 3,
         };
         let [left, top, width, height] =
             [area.x, area.y, area.width, area.height].map(|it| it as u32);
