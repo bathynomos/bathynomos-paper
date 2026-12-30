@@ -115,6 +115,9 @@ impl Light {
 pub enum Event {
     /// And when.
     Touch(Touch, Instant),
+    /// Two fingers went apart, or closer, around this place. What the first of them does
+    /// until it leaves is of the same gesture.
+    Pinch { around: (i32, i32), is_apart: bool },
     /// The battery, the charger or the network is not what it was.
     Status,
     /// The device sleeps from now on, and shows what is drawn in the next seconds. The

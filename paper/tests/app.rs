@@ -350,6 +350,59 @@ fn a_jump_in_a_comic_can_be_undone() -> anyhow::Result<()> {
 }
 
 #[test]
+fn a_page_is_enlarged_by_a_finger_that_stays() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    let book = books.join("Harbour");
+    fs::create_dir_all(&book)?;
+    // Each quarter of the pages has a grey of its own.
+    let page = image::GrayImage::from_fn(600, 800, |x, y| {
+        let quarter = u8::from(x >= 300) + 2 * u8::from(y >= 400);
+        *Luma::from_slice(&[51 * (quarter + 1)])
+    });
+    for number in 0..2 {
+        page.save(book.join(format!("{number}.png")))?;
+    }
+    let run = Run::start(&kept, &books);
+    let (first_card, read, seen) = ((100, 400), (380, 570), (900, 1000));
+    run.wait_for(first_card, 51)?;
+    run.tap(first_card)?;
+    run.wait_for(read, 0)?;
+    run.tap(read)?;
+    run.wait_for(seen, 204)?;
+
+    // What is under the finger stays there.
+    let finger = (100, 300);
+    run.touch(Phase::Down, finger)?;
+    run.wait_for(seen, 51)?;
+    run.touch(Phase::Up, finger)?;
+    let (left, right) = ((100, 1000), (1100, 1000));
+    run.tap(right)?;
+    run.wait_for(seen, 102)?;
+    // The view follows the finger.
+    run.swipe((900, 1300), 700)?;
+    run.wait_for((900, 1200), 204)?;
+    // The next page comes as large.
+    for grey in [153, 204, 51] {
+        run.tap(right)?;
+        run.wait_for(seen, grey)?;
+    }
+    run.tap(left)?;
+    run.wait_for(seen, 204)?;
+    let whole_page = (80, 1562);
+    run.tap(whole_page)?;
+    run.wait_for(whole_page, 153)?;
+
+    let around = (900, 1000);
+    for (is_apart, grey) in [(true, 204), (false, 153)] {
+        let pinch = Event::Pinch { around, is_apart };
+        run.happen.send(Happening::Device(pinch))?;
+        run.wait_for((400, 1100), grey)?;
+    }
+    run.quit()
+}
+
+#[test]
 fn the_cover_of_the_last_book_is_shown_asleep_without_it() -> anyhow::Result<()> {
     let place = tempfile::tempdir()?;
     let (kept, books) = (place.path().join("kept"), place.path().join("books"));

@@ -9,7 +9,7 @@ use bathynomos_reader_core::novel::text::{Frame, Step, Text, Theme, Typeface};
 use super::Scene;
 use super::parts::{
     self, bottom, end, label, read, reading_foot, reading_head, sheet, title_of, told, turns,
-    undo_jump,
+    way_back,
 };
 use crate::action::{Action, Side, TextAction};
 use crate::paint::{BAR, BUTTON, FADED, Painter, Pill, SIDE, SWITCH, Size, icon_only};
@@ -208,9 +208,10 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) -> bool {
     if over.is_none() {
         turns(paint);
         if novel.has_jumped() {
-            undo_jump(
+            way_back(
                 paint,
                 &words.back_to(page_before_jump(novel, words).as_deref()),
+                Action::UndoJump,
             );
         }
         return is_whole;

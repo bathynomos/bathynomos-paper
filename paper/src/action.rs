@@ -53,6 +53,11 @@ pub enum Action {
     Aside(Side),
     /// Shows the controls over the page, or takes them away.
     Controls,
+    /// Enlarges the page of a comic around this place of the screen.
+    Enlarge(i32, i32),
+    /// The same from its menu, or back to the whole page.
+    Zoom,
+    WholePage,
     /// Goes to where the finger is on the slider.
     Seek,
     Contents,

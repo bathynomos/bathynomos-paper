@@ -27,12 +27,28 @@ impl Axis {
     }
 }
 
+/// How much further apart two fingers go to enlarge what is under them, and how much
+/// closer to undo it, in tenths of where they were.
+const APART: i64 = 14;
+const CLOSER: i64 = 7;
+
+/// A finger beside the one that is followed.
+#[derive(Debug, Clone, Copy)]
+struct Second {
+    finger: i32,
+    /// How far it was from the other, as the square of it, once this is known.
+    from: Option<i64>,
+    /// What they did was told.
+    is_told: bool,
+}
+
 /// The panel numbers the fingers: the first that is put is the one that counts.
 #[derive(Debug, Default)]
 struct Fingers {
     /// The one that the events are about.
     current: i32,
     followed: Option<i32>,
+    second: Option<Second>,
     /// Where each was last, as only what changes is told: a part of it is not known if it
     /// was the same before this program started.
     places: HashMap<i32, (Option<i32>, Option<i32>)>,
@@ -46,6 +62,14 @@ impl Fingers {
         if id >= 0 && self.followed.is_none() {
             self.followed = Some(self.current);
             self.changes.push((Phase::Down, self.current));
+        } else if id >= 0 && self.followed != Some(self.current) {
+            self.second.get_or_insert(Second {
+                finger: self.current,
+                from: None,
+                is_told: false,
+            });
+        } else if id < 0 && self.second.is_some_and(|it| it.finger == self.current) {
+            self.second = None;
         } else if id < 0 && self.followed == Some(self.current) {
             self.lift();
         }
@@ -53,6 +77,7 @@ impl Fingers {
 
     /// No finger is left. Some panels tell nothing else when one goes.
     fn lift(&mut self) {
+        self.second = None;
         if let Some(finger) = self.followed.take() {
             self.changes.push((Phase::Up, finger));
         }
@@ -89,6 +114,26 @@ impl Fingers {
             Some(Touch { phase, x, y })
         });
         touches.collect()
+    }
+}
+
+impl Fingers {
+    /// The middle of two fingers and whether they went apart, once for each time that
+    /// they are put. On `screen`, as the panel may be finer one way than the other.
+    fn pinch(&mut self, screen: impl Fn(i32, i32) -> (i32, i32)) -> Option<((i32, i32), bool)> {
+        let second = self.second.as_mut().filter(|it| !it.is_told)?;
+        let place = |finger| match self.places.get(&finger) {
+            Some(&(Some(x), Some(y))) => Some(screen(x, y)),
+            _ => None,
+        };
+        let (one, other) = (place(self.followed?)?, place(second.finger)?);
+        let [across, down] = [one.0 - other.0, one.1 - other.1].map(i64::from);
+        let far = across * across + down * down;
+        let from = *second.from.get_or_insert(far);
+        let is_apart = 100 * far > APART * APART * from;
+        second.is_told = is_apart || 100 * far < CLOSER * CLOSER * from;
+        let middle = (i32::midpoint(one.0, other.0), i32::midpoint(one.1, other.1));
+        second.is_told.then_some((middle, is_apart))
     }
 }
 
@@ -151,6 +196,10 @@ pub fn follow((width, height): (u16, u16), tell: Tell) -> io::Result<Grip> {
                             };
                             hear(Event::Touch(touch, Instant::now()));
                         }
+                        let screen = |x, y| (across.on_screen(x), down.on_screen(y));
+                        if let Some((around, is_apart)) = fingers.pinch(screen) {
+                            hear(Event::Pinch { around, is_apart });
+                        }
                     }
                     _ => {}
                 }
@@ -203,6 +252,24 @@ mod tests {
         assert_eq!(at_once(&mut fingers, &[(SLOT, 1), (ID, -1)]), []);
         let told = at_once(&mut fingers, &[(SLOT, 0), (ID, -1)]);
         assert_eq!(told, [touch(Phase::Up, 30, 45)]);
+    }
+
+    #[test]
+    fn two_fingers_go_apart_or_closer_once() {
+        let mut fingers = Fingers::default();
+        let mut go = |events: &[(AbsoluteAxisCode, i32)]| {
+            at_once(&mut fingers, events);
+            fingers.pinch(|x, y| (x, y))
+        };
+        assert_eq!(go(&[(ID, 7), (X, 100), (Y, 100)]), None);
+        assert_eq!(go(&[(SLOT, 1), (ID, 8), (X, 200), (Y, 100)]), None);
+        assert_eq!(go(&[(X, 230)]), None);
+        assert_eq!(go(&[(X, 250)]), Some(((175, 100), true)));
+        assert_eq!(go(&[(X, 500)]), None);
+        // Put again, and closer this time.
+        assert_eq!(go(&[(ID, -1)]), None);
+        assert_eq!(go(&[(ID, 9)]), None);
+        assert_eq!(go(&[(X, 360)]), Some(((230, 100), false)));
     }
 
     #[test]

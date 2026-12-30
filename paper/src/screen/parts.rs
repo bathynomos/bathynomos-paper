@@ -202,8 +202,8 @@ pub fn turns(paint: &mut Painter<'_, Action>) {
     paint.answer(right, Action::Aside(Side::Right));
 }
 
-/// What leads back to the page that a jump left, over the pages.
-pub fn undo_jump(paint: &mut Painter<'_, Action>, label: &str) {
+/// What leads back to where the reader was, over the pages.
+pub fn way_back(paint: &mut Painter<'_, Action>, label: &str, action: Action) {
     let pill = Pill {
         label: Some(label),
         ..Pill::default()
@@ -214,7 +214,7 @@ pub fn undo_jump(paint: &mut Painter<'_, Action>, label: &str) {
     let top = paint.canvas.bounds().bottom() - paint.px(20) - height;
     let ground = Rect::new(left, top, paint.pill_width(pill), height);
     paint.canvas.round(ground, height / 2, WHITE);
-    paint.pill((left, top), pill, Action::UndoJump);
+    paint.pill((left, top), pill, action);
 }
 
 /// What leads from the book that is read to the home page, beside the status and the

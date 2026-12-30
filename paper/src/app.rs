@@ -57,6 +57,10 @@ use crate::update::{Package, Standing, Updates};
 use crate::vigil::{self, Vigil};
 use crate::words::Words;
 
+/// How much larger a page is seen, when it is: its quarters go over each other, for what
+/// is cut at the edge of one to be whole in the next.
+const ZOOM: f64 = 1.9;
+
 /// How far a finger goes before it is no tap any more.
 const FAR: i32 = 40;
 
@@ -591,6 +595,16 @@ impl<D: Device> App<D> {
                 return false;
             }
             Happening::Device(Event::Touch(touch, at)) => self.touch(touch, at),
+            Happening::Device(Event::Pinch { around, is_apart }) => {
+                if self.rest == Rest::Awake {
+                    self.held = Some(Held::Answered);
+                    self.answer(if is_apart {
+                        Action::Enlarge(around.0, around.1)
+                    } else {
+                        Action::WholePage
+                    });
+                }
+            }
             Happening::Device(Event::Status) => {
                 self.look_at_status();
                 self.draw_in(Duration::ZERO);
@@ -1018,6 +1032,10 @@ impl<D: Device> App<D> {
                     let due = at + HOLD;
                     Some(Held::Long(Action::Options(*book), due))
                 }
+                Action::Aside(_) | Action::Controls if self.can_enlarge() => {
+                    let due = at + HOLD;
+                    Some(Held::Long(Action::Enlarge(touch.x, touch.y), due))
+                }
                 _ => None,
             });
         }
@@ -1030,10 +1048,22 @@ impl<D: Device> App<D> {
             }
             Some(Held::Long(..)) | None => {}
         }
+        let from = self.finger.from();
         let gesture = self.finger.follow(touch);
         let long = self.long_press();
         if !self.finger.is_still() {
             self.held.take_if(|held| matches!(held, Held::Long(..)));
+        }
+        if let Some((x, y)) = from.filter(|_| touch.phase == Phase::Up && self.is_enlarged()) {
+            let is_panel = |way, y| way == Way::Down && y < self.top();
+            match gesture {
+                Some(Gesture::Tap(..)) => {}
+                Some(Gesture::Swipe(way, (_, y))) if is_panel(way, y) => {}
+                _ => {
+                    let (x, y) = (f64::from(x - touch.x), f64::from(y - touch.y));
+                    return self.act(|state| state.with_pictures(|reading| reading.drag(x, y)));
+                }
+            }
         }
         match gesture {
             Some(Gesture::Tap(x, y)) => {
@@ -1251,8 +1281,7 @@ impl<D: Device> App<D> {
         if self.is_covered() {
             return;
         }
-        let top = screen::top(self.device.size().1.into());
-        if way == Way::Down && from < top && !self.has_controls() {
+        if way == Way::Down && from < self.top() && !self.has_controls() {
             return self.toggle_panel();
         }
         let reading = self.session.state.reading();
@@ -1267,6 +1296,24 @@ impl<D: Device> App<D> {
             (Listed::Reading, _) => {}
             _ => self.go_through_list(matches!(way, Way::Left | Way::Up)),
         }
+    }
+
+    /// Where a finger that goes down brings the panel from.
+    fn top(&self) -> i32 {
+        screen::top(self.device.size().1.into())
+    }
+
+    /// Whether a page of a comic is seen, and could be larger.
+    fn can_enlarge(&self) -> bool {
+        let reading = self.session.state.reading();
+        self.is_bare()
+            && reading.is_some_and(|it| screen::can_enlarge(it) && !screen::is_enlarged(it))
+    }
+
+    /// Whether the finger goes over an enlarged page.
+    fn is_enlarged(&self) -> bool {
+        let reading = self.session.state.reading();
+        self.is_bare() && reading.is_some_and(screen::is_enlarged)
     }
 
     /// The controls that are at the top of the screen: over the page of a book, those of
@@ -1580,6 +1627,22 @@ impl<D: Device> App<D> {
                 self.draw_in(Duration::ZERO);
             }
             Action::Dismiss => self.act(State::dismiss),
+            Action::Enlarge(x, y) => {
+                if self.can_enlarge() {
+                    let around = (f64::from(x), f64::from(y));
+                    self.act(|state| state.with_pictures(|it| it.zoom_at(ZOOM, around)));
+                }
+            }
+            Action::Zoom => self.act(|state| {
+                state.with_pages(|pages| pages.toggle_controls());
+                state.with_pictures(|reading| {
+                    let is_enlarged = screen::is_enlarged(reading);
+                    reading.set_zoom(if is_enlarged { 1.0 } else { ZOOM });
+                });
+            }),
+            Action::WholePage => {
+                self.act(|state| state.with_pictures(|reading| reading.set_zoom(1.0)));
+            }
             Action::UndoJump => self.act(|state| state.with_pages(|pages| pages.undo_jump())),
             Action::LastPage => self.act(|state| state.with_pages(|pages| pages.come_back())),
             Action::CancelTyping => self.type_in(Input::Cancel),

@@ -189,6 +189,8 @@ words! {
     light: "Light", "Clair";
     dark: "Dark", "Sombre";
     page_number: "Page number", "Numéro de page";
+    zoom: "Zoom", "Zoom";
+    whole_page: "Whole page", "Page entière";
     one_page: "One page", "Une page";
     two_pages: "Two pages", "Deux pages";
     strip: "Strip", "Défilement";

@@ -43,7 +43,7 @@ use crate::typing::Typing;
 use crate::update::Standing;
 use crate::words::Words;
 
-pub use comic::Strip;
+pub use comic::{Strip, can_enlarge, is_enlarged};
 pub use downloads::Queue;
 pub use novel::FRAME;
 

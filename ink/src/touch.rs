@@ -57,6 +57,11 @@ impl Finger {
         self.from.is_some() && !self.has_moved
     }
 
+    /// Where it was put, until it leaves.
+    pub const fn from(&self) -> Option<(i32, i32)> {
+        self.from
+    }
+
     pub fn follow(&mut self, touch: Touch) -> Option<Gesture> {
         if touch.phase == Phase::Down {
             self.from = Some((touch.x, touch.y));
