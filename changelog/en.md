@@ -1,5 +1,18 @@
 # What is new
 
+## 0.5.0
+
+### Paper
+
+- Settings are in categories, each with its own page: Wi-Fi, servers, reading, display, language and region, system.
+- Sleep, restart and power off are at the bottom of the settings, or by holding the power button.
+- The original interface of the e-reader is under “System”.
+- Choose the language of Paper under “Language and region”.
+- When something needs the network and the Wi-Fi is off, Paper offers to turn it on, then goes on by itself.
+- “Mark as read” is a button of its own on the page of a series.
+- The library shows novels first, then comics, then manga.
+- Once ejected by a computer, the e-reader keeps its books until the cable is plugged in again.
+
 ## 0.4.1
 
 ### Paper

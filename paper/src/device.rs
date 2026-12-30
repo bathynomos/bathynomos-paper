@@ -120,6 +120,8 @@ pub enum Event {
     Pinch { around: (i32, i32), is_apart: bool },
     /// The battery, the charger or the network is not what it was.
     Status,
+    /// The power button is held.
+    Held,
     /// The device sleeps from now on, and shows what is drawn in the next seconds. The
     /// screen is lent to its system where that one asks for a code.
     Asleep { is_lent: bool },

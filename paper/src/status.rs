@@ -143,7 +143,7 @@ pub fn line(paint: &mut Painter<'_, Action>, now: &Now, words: &Words) {
 }
 
 /// A light, how far it goes, and what changes it.
-fn light(
+pub fn light(
     paint: &mut Painter<'_, Action>,
     (icon, gauge): (&str, Gauge),
     (step, most): (u8, u8),
@@ -179,12 +179,18 @@ fn light(
     paint.blocks(blocks, (share, BLOCKS), Action::Light(gauge));
 }
 
+/// Those that the device has, with their icons and their steps.
+pub fn gauges(now: &Now) -> impl Iterator<Item = (&'static str, Gauge, u8)> + Clone {
+    let gauges = [("sun", Gauge::Brightness), ("thermometer", Gauge::Warmth)];
+    let light = now.light;
+    let gauges = gauges.map(|(icon, gauge)| light.step(gauge).map(|step| (icon, gauge, step)));
+    gauges.into_iter().flatten()
+}
+
 /// The time, the battery, the network and the light, at the top of the screen, over a
 /// page or over that of a book. What is at the left of its buttons is the caller's.
 pub fn controls(paint: &mut Painter<'_, Action>, now: &Now, words: &Words) {
-    let gauges = [("sun", Gauge::Brightness), ("thermometer", Gauge::Warmth)];
-    let gauges = gauges.map(|(icon, gauge)| now.light.step(gauge).map(|step| (icon, gauge, step)));
-    let gauges = gauges.into_iter().flatten();
+    let gauges = gauges(now);
     let screen = paint.canvas.bounds();
     let height = paint.px(LIGHT) + gauges.clone().count() as i32 * paint.px(GAUGE);
     sheet(paint, Rect::new(0, 0, screen.width, height));

@@ -591,6 +591,8 @@ pub enum Answer<'a> {
     Switch(bool),
     /// It has a page of its own.
     Open,
+    /// It only tells something.
+    Nothing,
     /// It goes from step to step: what comes before, as the action does, and whether
     /// there is any on both sides.
     Steps(Action, [bool; 2]),
@@ -611,6 +613,7 @@ pub fn entry(
         Answer::Button(text) => paint.pill_width(label(text, false)),
         Answer::Switch(_) => paint.px(SWITCH.0),
         Answer::Open => paint.px(BUTTON),
+        Answer::Nothing => 0,
         Answer::Steps(..) => paint.px(2 * BUTTON + BETWEEN),
     };
     let right = side + width - taken;
@@ -639,6 +642,7 @@ pub fn entry(
             paint.pill(place, icon_only("caret-right"), action);
             paint.answer(Rect::new(side, top, width, bottom - top), action);
         }
+        Answer::Nothing => {}
         Answer::Steps(less, are_there) => {
             let mut left = right;
             for (sign, action, is_there) in [

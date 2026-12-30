@@ -7,8 +7,8 @@ use bathynomos_reader_core::state::{Copies, SeriesPage};
 
 use super::Scene;
 use super::parts::{
-    COVER, LINE, alone, arrows, back, cloud, coming, cover_of, done, foot, is_here, line, place_in,
-    progress, read, tabs, trouble,
+    COVER, LINE, alone, arrows, back, cloud, coming, cover_of, done, foot, is_here, label, line,
+    place_in, progress, read, tabs, trouble,
 };
 use crate::action::{Action, Pick};
 use crate::library::Look;
@@ -122,36 +122,31 @@ fn about(
     let mut bottom = place.bottom();
     let next = details.next();
     if let Some((at, next)) = next.and_then(|at| Some((at, details.books.get(at)?))) {
-        let name = words.volume(&next.name);
         let resume = if next.progress.is_started() {
             words.resume
         } else {
             words.read
         };
-        // The only book of a series is called as it is.
-        let text = if details.books.len() == 1 {
-            resume.to_owned()
-        } else {
-            words.read_book(&name, &next.progress)
-        };
-        let pill = |label| Pill {
+        let pill = Pill {
             icon: Some("book-open"),
-            label: Some(label),
+            label: Some(resume),
             is_on: true,
             is_off: false,
         };
-        let room = width - paint.px(BUTTON + 16);
-        let fits = paint.pill_width(pill(&text)) <= room;
-        let pill = pill(if fits { &text } else { resume });
         let place = (left, bottom - paint.px(BUTTON));
         let place = paint.pill(place, pill, Action::Choose(0, 0));
         bottom = place.y - paint.px(16);
-        let more = Pill {
-            icon: Some("dots-three"),
-            ..Pill::default()
-        };
-        let place = (place.right() + paint.px(16), place.y);
-        paint.pill(place, more, Action::Options(at));
+        let is_read = next.progress.finished;
+        // A long series that is finished starts again: nothing is to be marked.
+        if !is_read || details.books.len() == 1 {
+            let mark = if is_read {
+                words.mark_unread
+            } else {
+                words.mark_read
+            };
+            let place = (place.right() + paint.px(16), place.y);
+            paint.pill(place, label(mark, false), Action::Mark(at, !is_read));
+        }
     }
     if page.has_copies() {
         let (icon, label, action) = match state.copies() {
@@ -217,7 +212,17 @@ fn about(
     };
     paint.bar((left, top), width, share);
     let row = Rect::new(left, top + paint.px(10 + 12), width, caption);
-    paint.line(&text, Size::Caption, FADED, row, Align::Left);
+    // The one that is read next is told on the left.
+    match next.and_then(|at| details.books.get(at)) {
+        Some(next) if count > 1 => {
+            let name = words.volume(&next.name);
+            let room = width - paint.width(&text, Size::Caption) - paint.px(24);
+            let place = Rect { width: room, ..row };
+            paint.line(&name, Size::Caption, BLACK, place, Align::Left);
+            paint.line(&text, Size::Caption, FADED, row, Align::Right);
+        }
+        _ => paint.line(&text, Size::Caption, FADED, row, Align::Left),
+    }
 }
 
 /// Where a book is among those of the page, from the top of its cover to under its

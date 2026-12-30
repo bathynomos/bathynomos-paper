@@ -128,9 +128,9 @@ fn choices(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     let mut left = paint.px(SIDE);
     for (name, kind) in [
         (words.everything, None),
-        (words.mangas, Some(Kind::Manga)),
-        (words.comics, Some(Kind::Comic)),
         (words.novels, Some(Kind::Novel)),
+        (words.comics, Some(Kind::Comic)),
+        (words.mangas, Some(Kind::Manga)),
     ] {
         let pill = label(name, scene.browse.kind == kind);
         let rect = paint.pill((left, top), pill, Action::Kind(kind));

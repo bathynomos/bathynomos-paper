@@ -6,6 +6,7 @@ use bathynomos_reader_core::shelf::Kind;
 use crate::choosing::Several;
 use crate::clock::Part;
 use crate::library::{Card, Look, Order, Shown};
+use crate::words::Language;
 use crate::zones::Region;
 
 /// Of a button, or of another place on the screen.
@@ -45,8 +46,14 @@ pub enum Action {
     Letter(char),
     /// Shows what can be done with a book.
     Options(usize),
-    /// Asks whether to leave.
+    /// Marks a book as read, or as not read.
+    Mark(usize, bool),
+    /// Asks whether to leave Paper for the interface of the device.
     Quit,
+    /// Asks the reader before it is done.
+    Ask(Ask),
+    /// What was asked is to be done.
+    Agree,
     /// Closes what is open.
     Back,
     /// A side of the page that is read.
@@ -76,6 +83,7 @@ pub enum Action {
     Pick(Pick),
     /// Turns this part of the time, up or down.
     Clock(Part, bool),
+    Language(Language),
     /// By its name.
     Zone(&'static str),
     /// That of the device is kept.
@@ -110,24 +118,46 @@ pub enum Tab {
     Settings,
 }
 
+/// What the reader is asked by the device, and not about their books.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ask {
+    /// What the power button does when it is held.
+    Power,
+    Restart,
+    TurnOff,
+    /// The Wi-Fi is off, and what they want needs it.
+    Wifi,
+    /// They turned it on, and it is on its way.
+    Joining,
+    /// It did not come.
+    NoWifi,
+}
+
 /// The pages of the settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Leaf {
     Wifi,
+    Reading,
+    Display,
+    /// The language, and all that depends on where the reader is.
+    Locale,
+    Languages,
     Clock,
     /// Where the reader is, by a part of the world, then by its cities.
     Regions,
     Cities(Region),
-    Reading,
+    System,
     Update,
+    About,
 }
 
 impl Leaf {
     /// The one that leads to it, but for the settings.
     pub const fn above(self) -> Option<Self> {
         match self {
-            Self::Wifi | Self::Clock | Self::Reading | Self::Update => None,
-            Self::Regions => Some(Self::Clock),
+            Self::Wifi | Self::Reading | Self::Display | Self::Locale | Self::System => None,
+            Self::Languages | Self::Clock | Self::Regions => Some(Self::Locale),
+            Self::Update | Self::About => Some(Self::System),
             Self::Cities(_) => Some(Self::Regions),
         }
     }

@@ -36,6 +36,7 @@ impl<D: Device> Waiting<D> {
         let writer = Writer::new([MANROPE.into()]);
         let writer = writer.context("the typeface of the interface cannot be read")?;
         let chosen = app::chosen(kept)?;
+        let words = chosen.options.words(words);
         device.wake();
         let mut waiting = Self {
             now: Now::of(&device),

@@ -1,5 +1,7 @@
 //! A question over the page.
 
+use std::iter;
+
 use bathynomos_ink::canvas::{BLACK, Rect};
 use bathynomos_ink::text::Align;
 use bathynomos_reader_core::copies::Copy;
@@ -7,8 +9,8 @@ use bathynomos_reader_core::state::{Dialog, State, Unreadable};
 
 use super::Scene;
 use super::parts::label;
-use crate::action::{Action, Networks};
-use crate::paint::{BUTTON, FADED, Painter, Size};
+use crate::action::{Action, Ask, Networks};
+use crate::paint::{BUTTON, FADED, ICON, Painter, Size};
 use crate::words::Words;
 use crate::zones;
 
@@ -17,6 +19,8 @@ struct Question {
     detail: &'static str,
     /// The first of a question changes nothing.
     answers: Vec<String>,
+    /// Of the answers, or none.
+    icons: &'static [&'static str],
 }
 
 fn question(state: &State, dialog: Dialog, words: &Words) -> Option<Question> {
@@ -24,9 +28,10 @@ fn question(state: &State, dialog: Dialog, words: &Words) -> Option<Question> {
         title: title.to_owned(),
         detail,
         answers: answers.iter().map(ToString::to_string).collect(),
+        icons: &[],
     };
     let question = match dialog {
-        Dialog::Quit => ask(words.quit_question, "", &[words.cancel, words.quit]),
+        Dialog::Quit => ask(words.original_question, "", &[words.cancel, words.go_back]),
         // It has a page of its own.
         Dialog::Server(_) => return None,
         Dialog::SignOut(server) | Dialog::Replace(server) => {
@@ -98,7 +103,36 @@ fn question(state: &State, dialog: Dialog, words: &Words) -> Option<Question> {
 
 pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     let words = scene.words;
-    if let Some(network) = scene.network {
+    if let Some(asked) = scene.asked {
+        let agreed = |answer| vec![(words.cancel, Action::Dismiss), (answer, Action::Agree)];
+        let is_power = asked == Ask::Power;
+        let (title, answers) = match asked {
+            Ask::Power => (
+                words.power,
+                vec![
+                    (words.sleep, Action::Sleep),
+                    (words.restart, Action::Ask(Ask::Restart)),
+                    (words.turn_off, Action::Ask(Ask::TurnOff)),
+                ],
+            ),
+            Ask::Restart => (words.restart_question, agreed(words.restart)),
+            Ask::TurnOff => (words.turn_off_question, agreed(words.turn_off)),
+            Ask::Wifi => (words.wifi_question, agreed(words.turn_on)),
+            Ask::Joining => (words.connecting, vec![(words.cancel, Action::Dismiss)]),
+            Ask::NoWifi => (words.no_wifi, agreed(words.choose_network)),
+        };
+        let question = Question {
+            title: title.to_owned(),
+            detail: "",
+            answers: answers.iter().map(|(it, _)| (*it).to_owned()).collect(),
+            icons: if is_power {
+                &["moon", "arrow-clockwise", "power"]
+            } else {
+                &[]
+            },
+        };
+        ask(paint, words, &question, is_power, |at| answers[at].1);
+    } else if let Some(network) = scene.network {
         let forget = (words.forget, Networks::Forget);
         let is_joined = scene.now.status.network_name.as_ref() == Some(&network.name);
         let answers = if is_joined {
@@ -110,6 +144,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
             title: network.name.clone(),
             detail: "",
             answers: answers.iter().map(|(it, _)| (*it).to_owned()).collect(),
+            icons: &[],
         };
         ask(paint, words, &question, true, |at| {
             Action::Networks(answers[at].1)
@@ -125,6 +160,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
             title: words.zone_question.to_owned(),
             detail: "",
             answers: answers.iter().map(|(it, _)| (*it).to_owned()).collect(),
+            icons: &[],
         };
         ask(paint, words, &question, false, |at| answers[at].1);
     } else if let Some((dialog, _)) = scene.state.dialog()
@@ -146,7 +182,7 @@ fn ask(
     // The page does not answer until the question does.
     paint.answer(screen, Action::Dismiss);
     let padding = paint.px(56);
-    let width = screen.width - 2 * paint.px(100);
+    let width = screen.width - 2 * paint.px(if is_options { 270 } else { 100 });
     let inside = width - 2 * padding;
     let (title, body) = (
         paint.look(Size::Heading, BLACK).line,
@@ -189,9 +225,15 @@ fn ask(
     paint.text(question.detail, Size::Body, FADED, row);
     row.y += details + paint.px(40);
     if is_list {
-        for (answer, action) in &lines {
+        let icons = question.icons.iter().copied().map(Some);
+        for ((answer, action), icon) in lines.iter().zip(icons.chain(iter::repeat(None))) {
             let rect = Rect::new(row.x, row.y, inside, button);
             paint.frame(rect, false);
+            if let Some(icon) = icon {
+                let side = paint.px(ICON);
+                let place = Rect::new(rect.x + paint.px(36), rect.y, side, button);
+                paint.icon(icon, side, BLACK, place);
+            }
             let line = Rect::new(rect.x, rect.y + (button - body) / 2, inside, body);
             paint.line(answer, Size::Body, BLACK, line, Align::Middle);
             paint.answer(rect, *action);

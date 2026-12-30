@@ -8,7 +8,7 @@ use super::parts::{label, tabs};
 use super::settings::leaf;
 use crate::action::Action;
 use crate::paint::{BUTTON, FADED, Painter, Pill, SIDE, Size};
-use crate::update::{Found, Standing, VERSION};
+use crate::update::{Found, Standing, THIS_VERSION, VERSION};
 use crate::words::Words;
 
 /// Between a button and what is beside it.
@@ -18,7 +18,7 @@ const BESIDE: i32 = 36;
 pub fn told(standing: &Standing, words: &Words) -> String {
     match standing {
         Standing::Failed(version) => words.has_not_started(version),
-        _ => words.version(VERSION),
+        _ => THIS_VERSION.to_owned(),
     }
 }
 
@@ -58,8 +58,12 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
             let told = [words.has_not_started(version), words.is_back(VERSION)].join(" ");
             alone(paint, scene, &told, Some(label(words.try_again, false)));
         }
+        Some(Standing::Unknown) => {
+            let look = label(words.search_now, false);
+            alone(paint, scene, THIS_VERSION, Some(look));
+        }
         Some(Standing::Newest) | None => {
-            let told = [&*words.version(VERSION), words.newest].join(" ");
+            let told = [THIS_VERSION, words.newest].join(". ");
             alone(paint, scene, &told, None);
         }
     }
@@ -75,19 +79,13 @@ fn version(
 ) -> (i32, i32) {
     let words = scene.words;
     let title = format!("Paper {}", found.release.version);
-    let top = leaf(paint, scene, &title, words.settings);
+    let top = leaf(paint, scene, &title, words.system);
     let side = paint.px(SIDE);
     let width = paint.canvas.bounds().width - 2 * side;
     let caption = paint.look(Size::Caption, FADED).line;
     // Right under the title.
     let place = Rect::new(side, top - paint.px(20), width, caption);
-    paint.line(
-        &words.version(VERSION),
-        Size::Caption,
-        FADED,
-        place,
-        Align::Left,
-    );
+    paint.line(THIS_VERSION, Size::Caption, FADED, place, Align::Left);
     let mut top = place.bottom() + paint.px(40);
     let line = paint.look(Size::Body, BLACK).line;
     let end = paint.canvas.bounds().bottom() - paint.px(660);
@@ -128,7 +126,7 @@ fn beside(paint: &mut Painter<'_, Action>, (left, top): (i32, i32), told: &str, 
 /// Without any version to show.
 fn alone(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, told: &str, again: Option<Pill<'_>>) {
     let words = scene.words;
-    let top = leaf(paint, scene, words.update, words.settings) + paint.px(8);
+    let top = leaf(paint, scene, words.update, words.system) + paint.px(8);
     let side = paint.px(SIDE);
     let line = paint.look(Size::Body, BLACK).line;
     let place = Rect::new(side, top, paint.canvas.bounds().width - 2 * side, 5 * line);
