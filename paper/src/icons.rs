@@ -6,6 +6,7 @@ use bathynomos_design::icons;
 /// The side of the square that the path data is drawn in.
 pub const VIEW: f32 = icons::VIEW_BOX_SIZE as f32;
 
+const BLUETOOTH: &str = include_str!("../assets/phosphor/bluetooth-bold.svg");
 const BOOK_OPEN: &str = include_str!("../assets/phosphor/book-open-bold.svg");
 const CARET_UP: &str = include_str!("../assets/phosphor/caret-up-bold.svg");
 const CLOUD: &str = include_str!("../assets/phosphor/cloud-bold.svg");
@@ -20,6 +21,7 @@ const THERMOMETER: &str = include_str!("../assets/phosphor/thermometer-simple-fi
 /// The path data of an icon; empty for a name without one.
 pub fn path(name: &str) -> &'static str {
     match name {
+        "bluetooth" => path_data(BLUETOOTH),
         "book-open" => path_data(BOOK_OPEN),
         "caret-up" => path_data(CARET_UP),
         "cloud" => path_data(CLOUD),
@@ -47,6 +49,7 @@ mod tests {
     #[test]
     fn the_icons_of_the_screens_have_a_path() {
         for name in [
+            "bluetooth",
             "book-open",
             "download-simple",
             "gear-six",

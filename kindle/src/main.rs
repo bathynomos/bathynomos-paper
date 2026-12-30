@@ -2,6 +2,10 @@
 //! one that knows it.
 
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
+mod bluetooth;
+#[cfg(all(target_os = "linux", target_arch = "arm"))]
+mod chime;
+#[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod cover;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod device;

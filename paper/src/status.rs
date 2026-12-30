@@ -6,7 +6,7 @@ use jiff::tz::TimeZone;
 use jiff::{Timestamp, Zoned};
 
 use crate::action::{Action, Gauge, Tab};
-use crate::device::{Device, Joining, Light, Network, Status};
+use crate::device::{Bluetooth, Device, Joining, Light, Link, Network, Status};
 use crate::paint::{BETWEEN, BUTTON, FADED, Painter, Pill, SIDE, Size, icon_only};
 use crate::screen::sheet;
 use crate::words::Words;
@@ -90,6 +90,24 @@ pub fn joining(now: &Now, words: &Words) -> String {
     }
 }
 
+/// What Bluetooth does, for what the reader wants of it or else for what it is connected to.
+pub fn bluetooth(bluetooth: &Bluetooth, words: &Words) -> String {
+    let at = |link| bluetooth.found.iter().find(|it| it.link == link);
+    if bluetooth.has_failed {
+        words.not_turned_on.to_owned()
+    } else if !bluetooth.is_on {
+        words.is_off.to_owned()
+    } else if let Some(wanted) = at(Link::UnderWay) {
+        words.connecting_to(&wanted.name)
+    } else if let Some(connected) = at(Link::Connected) {
+        words.connected_to(&connected.name)
+    } else if bluetooth.is_searching {
+        words.searching.to_owned()
+    } else {
+        words.is_on.to_owned()
+    }
+}
+
 /// None when there is nothing to tell.
 const fn network(network: Network) -> Option<&'static str> {
     match network {
@@ -113,13 +131,19 @@ fn state(
     let place = Rect::new(left, top, width, height);
     paint.middle_line(&level, size, BLACK, place);
     let icon = paint.px(ICON);
+    let network = network(now.status.network);
+    let has_bluetooth = now.status.bluetooth.as_ref().is_some_and(|it| it.is_on);
     let icons = [
-        Some((battery(&now.status), 12)),
-        network(now.status.network).map(|name| (name, 20)),
+        Some((Some(battery(&now.status)), 12)),
+        // Bluetooth, on its left, does not move as it comes and goes.
+        (network.is_some() || has_bluetooth).then_some((network, 20)),
+        has_bluetooth.then_some((Some("bluetooth"), 20)),
     ];
     for (name, gap) in icons.into_iter().flatten() {
         left -= paint.px(gap) + icon;
-        paint.icon(name, icon, BLACK, Rect::new(left, top, icon, height));
+        if let Some(name) = name {
+            paint.icon(name, icon, BLACK, Rect::new(left, top, icon, height));
+        }
     }
     left
 }
@@ -269,6 +293,7 @@ mod tests {
                 network: Network::Away,
                 network_name: None,
                 wifi: Wifi::default(),
+                bluetooth: None,
             },
             light,
             most_light,

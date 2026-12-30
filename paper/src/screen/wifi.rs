@@ -3,7 +3,7 @@
 use bathynomos_ink::canvas::{BLACK, Rect};
 
 use super::Scene;
-use super::parts::{Answer, entry, foot, label, pages, tabs};
+use super::parts::{Answer, entry, label, rows, tabs};
 use super::settings::leaf;
 use crate::action::{Action, Networks};
 use crate::device::{Found, Joining, Network};
@@ -11,8 +11,7 @@ use crate::paint::{BUTTON, FADED, Painter, Pill, SIDE, Size};
 use crate::status;
 use crate::words::Words;
 
-/// The height of the line of a network, and the side of its icons.
-const LINE: i32 = 116;
+/// The side of the icons of a network.
 const ICON: i32 = 48;
 
 pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
@@ -27,36 +26,17 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     );
     if is_on {
         let wifi = &scene.now.status.wifi;
-        let height = paint.px(LINE);
         // Over the list, whose end moves with what is found.
         buttons(paint, top + paint.px(36), wifi.is_searching, words);
         top += paint.px(36 + BUTTON + 36);
-        let side = paint.px(SIDE);
-        paint.rule(Rect::new(
-            side,
-            top,
-            paint.canvas.bounds().width - 2 * side,
-            0,
-        ));
-        let seen = ((foot(paint) - top) / height).max(1) as usize;
-        scene.list.cut(wifi.found.len(), seen);
-        let first = scene.list.at * seen;
-        for (at, found) in wifi.found.iter().enumerate().skip(first).take(seen) {
-            let row = Rect::new(0, top, paint.canvas.bounds().width, height);
-            line(paint, scene, row, (at, found));
-            top = row.bottom();
+        let empty = if wifi.is_searching {
+            words.searching
+        } else {
+            words.no_network
+        };
+        for (at, row) in rows(paint, scene, top, wifi.found.len(), empty) {
+            line(paint, scene, row, (at, &wifi.found[at]));
         }
-        if wifi.found.is_empty() {
-            let row = Rect::new(side, top, paint.canvas.bounds().width - 2 * side, height);
-            let told = if wifi.is_searching {
-                words.searching
-            } else {
-                words.no_network
-            };
-            paint.middle_line(told, Size::Body, FADED, row);
-        }
-        let foot = foot(paint);
-        pages(paint, foot, *scene.list, words);
     }
     tabs(paint, scene);
 }

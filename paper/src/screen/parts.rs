@@ -29,6 +29,8 @@ pub const COLUMNS: usize = 4;
 /// The size of their covers, and the space between them.
 pub const COVER: (i32, i32) = (258, 372);
 const GAP: i32 = 30;
+/// The height of a line of a list.
+const ROW: i32 = 116;
 
 /// Why there is no page here.
 pub fn told(paint: &mut Painter<'_, Action>, why: &str, place: Rect) {
@@ -61,6 +63,36 @@ pub fn bottom(paint: &Painter<'_, Action>) -> i32 {
 /// The same, over the tabs.
 pub fn foot(paint: &Painter<'_, Action>) -> i32 {
     paint.canvas.bounds().bottom() - paint.px(TABS + OVER_TABS + BUTTON)
+}
+
+/// The lines, from here, of the part that is seen of a list this long: each is ruled off,
+/// with its place in the list. Without any, `empty` is told.
+pub fn rows(
+    paint: &mut Painter<'_, Action>,
+    scene: &mut Scene<'_>,
+    top: i32,
+    count: usize,
+    empty: &str,
+) -> Vec<(usize, Rect)> {
+    let (screen, side) = (paint.canvas.bounds(), paint.px(SIDE));
+    let (height, foot) = (paint.px(ROW), foot(paint));
+    let seen = ((foot - top) / height).max(1);
+    scene.list.cut(count, seen as usize);
+    let first = scene.list.at * seen as usize;
+    let mut rows = Vec::new();
+    let rule = |top| Rect::new(side, top, screen.width - 2 * side, 0);
+    paint.rule(rule(top));
+    for (row, at) in (first..count).take(seen as usize).enumerate() {
+        let row = Rect::new(0, top + row as i32 * height, screen.width, height);
+        paint.rule(rule(row.bottom()));
+        rows.push((at, row));
+    }
+    if rows.is_empty() {
+        let row = Rect::new(side, top, screen.width - 2 * side, height);
+        paint.middle_line(empty, Size::Body, FADED, row);
+    }
+    pages(paint, foot, *scene.list, scene.words);
+    rows
 }
 
 /// The pages that are always one touch away, at the bottom.

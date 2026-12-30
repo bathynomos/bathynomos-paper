@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -18,7 +18,9 @@ use bathynomos_ink::touch::{Phase, Touch};
 use bathynomos_kit::servers::Account as _;
 use bathynomos_paper::app::{self, App, End, Happening};
 use bathynomos_paper::clock::Told;
-use bathynomos_paper::device::{Device, Event, Found, Light, Network, Refresh, Status, Wifi};
+use bathynomos_paper::device::{
+    Address, Bluetooth, Device, Event, Found, Light, Link, Nearby, Network, Refresh, Status, Wifi,
+};
 use bathynomos_paper::words::Language;
 use bathynomos_reader_core::copies::{Copies, Copy, Store};
 use bathynomos_reader_core::naming::{Kind, Name};
@@ -53,7 +55,24 @@ struct Screen {
     show: Sender<(Canvas, Refresh)>,
     joined: Sender<Joined>,
     network: Arc<Mutex<Network>>,
+    bluetooth: Arc<Mutex<Bluetooth>>,
     has_answered: Arc<AtomicBool>,
+}
+
+impl Screen {
+    fn bluetooth(&self) -> MutexGuard<'_, Bluetooth> {
+        self.bluetooth
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn link(&self, address: &Address, is_known: bool, link: Link) {
+        let mut bluetooth = self.bluetooth();
+        let mut found = bluetooth.found.iter_mut();
+        if let Some(found) = found.find(|it| it.address == *address) {
+            (found.is_known, found.link) = (is_known, link);
+        }
+    }
 }
 
 impl Device for Screen {
@@ -77,6 +96,7 @@ impl Device for Screen {
                 found: vec![network("Harbour", true), network("Lantern", false)],
                 ..Wifi::default()
             },
+            bluetooth: Some(self.bluetooth().clone()),
         }
     }
 
@@ -111,6 +131,33 @@ impl Device for Screen {
 
     fn forget_network(&mut self, _: &str) {}
 
+    fn set_bluetooth(&mut self, is_on: bool) {
+        self.bluetooth().is_on = is_on;
+    }
+
+    fn search_nearby(&mut self) {
+        self.bluetooth().found.push(Nearby {
+            address: Address("A".to_owned()),
+            name: "Headphones".to_owned(),
+            is_known: false,
+            link: Link::Apart,
+        });
+    }
+
+    fn connect(&mut self, address: &Address) {
+        self.link(address, true, Link::Connected);
+    }
+
+    fn disconnect(&mut self, address: &Address) {
+        self.link(address, true, Link::Refused);
+    }
+
+    fn forget_nearby(&mut self, address: &Address) {
+        self.link(address, false, Link::Apart);
+    }
+
+    fn play_sound(&mut self) {}
+
     fn set_time(&mut self, _: Timestamp) {}
 
     fn sleep(&mut self) {}
@@ -131,6 +178,7 @@ struct Run {
     screens: Receiver<(Canvas, Refresh)>,
     joined: Receiver<Joined>,
     network: Arc<Mutex<Network>>,
+    bluetooth: Arc<Mutex<Bluetooth>>,
     has_answered: Arc<AtomicBool>,
     app: JoinHandle<anyhow::Result<End>>,
 }
@@ -144,10 +192,12 @@ impl Run {
         let tell = happen.clone();
         let has_answered = Arc::new(AtomicBool::new(false));
         let network = Arc::new(Mutex::new(Network::Away));
+        let bluetooth = Arc::<Mutex<Bluetooth>>::default();
         let screen = Screen {
             show,
             joined: join,
             network: Arc::clone(&network),
+            bluetooth: Arc::clone(&bluetooth),
             has_answered: Arc::clone(&has_answered),
         };
         let app = thread::spawn(move || {
@@ -161,6 +211,7 @@ impl Run {
             screens,
             joined,
             network,
+            bluetooth,
             has_answered,
             app,
         }
@@ -547,7 +598,7 @@ fn a_book_that_is_resumed_shows_its_cover_first_if_it_is_wanted() -> anyhow::Res
     run.wait_for((167, 1518), 0)?;
     run.tap(SETTINGS)?;
     run.wait_for(ON_SETTINGS, 0)?;
-    run.tap((1110, 638))?;
+    run.tap((1110, 718))?;
     let switch = (1124, 415);
     run.wait_for(switch, 255)?;
     run.tap(switch)?;
@@ -679,7 +730,7 @@ fn a_network_is_joined_with_what_is_typed() -> anyhow::Result<()> {
     run.wait_for((167, 1518), 0)?;
     run.tap(SETTINGS)?;
     run.wait_for(ON_SETTINGS, 0)?;
-    run.tap((1086, 310))?;
+    run.tap((1086, 298))?;
     // The switch of the Wi-Fi, then the two networks.
     run.wait_for((1092, 438), 0)?;
     run.tap((400, 858))?;
@@ -706,6 +757,52 @@ fn a_network_is_joined_with_what_is_typed() -> anyhow::Result<()> {
 }
 
 #[test]
+fn headphones_are_found_connected_and_left() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    fs::create_dir_all(&books)?;
+    let run = Run::start(&kept, &books);
+    let link = || {
+        let bluetooth = run.bluetooth.lock();
+        let bluetooth = bluetooth.unwrap_or_else(PoisonError::into_inner);
+        bluetooth.found.first().map(|it| it.link)
+    };
+    run.wait_for((167, 1518), 0)?;
+    run.tap(SETTINGS)?;
+    run.wait_for(ON_SETTINGS, 0)?;
+    run.tap((400, 438))?;
+    let (switch, search, found) = ((1124, 438), (150, 604), (400, 742));
+    run.wait_for((57, 170), 0)?;
+    run.tap(switch)?;
+    run.wait_for(switch, 0)?;
+    let under_found = (560, 800);
+    run.tap(search)?;
+    run.wait_for(under_found, 187)?;
+    assert_eq!(link(), Some(Link::Apart));
+    run.tap(found)?;
+    // Connected, it has a card: its edge, then its second button.
+    let (edge, disconnect) = ((271, 824), (618, 824));
+    run.wait_for((1009, 730), 85)?;
+    assert_eq!(link(), Some(Link::Connected));
+    run.tap(found)?;
+    run.wait_for(edge, 0)?;
+    run.tap(disconnect)?;
+    run.wait_for(edge, 255)?;
+    // One that refuses can still be forgotten.
+    assert_eq!(link(), Some(Link::Refused));
+    // Its card has a button less.
+    let forget = (618, 872);
+    run.tap(found)?;
+    run.wait_for(edge, 0)?;
+    run.tap(forget)?;
+    run.wait_for(edge, 255)?;
+    assert_eq!(link(), Some(Link::Apart));
+    run.tap(switch)?;
+    run.wait_for(switch, 255)?;
+    run.quit()
+}
+
+#[test]
 fn the_reader_chooses_a_language_and_restarts_the_device() -> anyhow::Result<()> {
     let place = tempfile::tempdir()?;
     let (kept, books) = (place.path().join("kept"), place.path().join("books"));
@@ -716,7 +813,7 @@ fn the_reader_chooses_a_language_and_restarts_the_device() -> anyhow::Result<()>
     run.wait_for(ON_SETTINGS, 0)?;
     // The language and the region, then the language, then the second one.
     let back = (57, 170);
-    run.tap((400, 966))?;
+    run.tap((400, 998))?;
     run.wait_for(back, 0)?;
     run.tap((400, 438))?;
     let under_second = (560, 588);
@@ -772,7 +869,7 @@ fn the_wifi_is_offered_when_it_is_needed() -> anyhow::Result<()> {
     run.tap(SETTINGS)?;
     run.wait_for(ON_SETTINGS, 0)?;
     // A server to link, whose address is typed under the question.
-    run.tap((400, 474))?;
+    run.tap((400, 578))?;
     let turn_on = (400, 872);
     run.wait_for(turn_on, 0)?;
     run.tap(turn_on)?;
@@ -1040,7 +1137,7 @@ fn a_server_is_given_an_address_away_from_home() -> anyhow::Result<()> {
     run.wait_for((167, 1518), 0)?;
     run.tap(SETTINGS)?;
     run.wait_for(ON_SETTINGS, 0)?;
-    run.tap((1134, 474))?;
+    run.tap((1134, 578))?;
     // The button below the servers, the last one of a server, then the keyboard.
     let link = (179, 613);
     run.wait_for(link, 0)?;

@@ -4,7 +4,7 @@
 |---|---|---|
 | `ink/` | Drawing for electronic ink, and what a finger means | Pixels |
 | `paper/` | The screens, the words, and what each touch does | `device::Device`, a device whatever its maker |
-| `kindle/` | A Kindle: its screen, finger, light, battery, Wi-Fi, cable and sleep; the program, and its package | The system of a Kindle |
+| `kindle/` | A Kindle: its screen, finger, light, battery, Wi-Fi, Bluetooth, cable and sleep; the program, and its package | The system of a Kindle |
 | `xtask/` | Developer tasks | |
 
 The books, the servers, the downloads and the place in each book are the work of `bathynomos-reader-core`, which the applications for phones and for BathynomOS have too. A server so finds the same place on all of them. When one is only reached through Tailscale, `paper::tailscale` brings the way ([ADR 0006](adr/0006-tailscale-as-its-makers-give-it.md)).
