@@ -1615,8 +1615,9 @@ impl<D: Device> App<D> {
         };
         let mut paint = Painter::new(self.device.size(), &mut self.writer);
         let is_whole = screen::draw(&mut paint, &mut scene);
-        // It is asked for until it comes, whatever page is awaited meanwhile.
-        if let Some(book) = resume::book(&self.session.state)
+        // The page comes first: the reader waits for it.
+        if is_whole
+            && let Some(book) = resume::book(&self.session.state)
             && self.last.cover().is_none()
         {
             let screen = paint.canvas.bounds();

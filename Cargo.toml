@@ -31,7 +31,10 @@ expect_used = "deny"
 [profile.dev]
 panic = "abort"
 
-# Pictures are too slow to decode without it.
+# Pictures are too slow to decode, and to fit to the screen, without it.
+[profile.dev.package.bathynomos-paper]
+opt-level = 2
+
 [profile.dev.package.crc32fast]
 opt-level = 2
 
