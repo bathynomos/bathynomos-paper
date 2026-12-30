@@ -12,6 +12,7 @@ mod novel;
 mod parts;
 pub mod resume;
 mod series;
+mod server;
 mod servers;
 mod settings;
 pub mod sleep;
@@ -21,7 +22,8 @@ pub use parts::{sheet, top};
 
 use bathynomos_ink::canvas::{BLACK, Canvas, Rect};
 use bathynomos_ink::text::Align;
-use bathynomos_reader_core::state::{DRIVES, Page, State, Subject, Top};
+use bathynomos_reader_core::shelves::Shelves;
+use bathynomos_reader_core::state::{Asking, DRIVES, Dialog, Page, Question, State, Subject, Top};
 use jiff::Zoned;
 
 use crate::action::{Action, Leaf};
@@ -31,6 +33,7 @@ use crate::options::Options;
 use crate::paint::{BUTTON, Painter, Size};
 use crate::pictures::Pictures;
 use crate::status::{self, Now};
+use crate::tailscale::{self, Stage};
 use crate::typing::Typing;
 use crate::words::Words;
 
@@ -61,6 +64,11 @@ pub struct Scene<'a> {
     pub typing: Option<&'a Typing>,
     /// The network that a question is about.
     pub network: Option<&'a Found>,
+    /// What is awaited to go through Tailscale, when it is.
+    pub stage: Option<&'a Stage>,
+    /// Tailscale does not know this device any more.
+    pub is_unknown: bool,
+    pub shelves: &'a Shelves,
     /// The time zone is asked.
     pub is_zone_asked: bool,
     /// The one that the library is to go to.
@@ -77,6 +85,19 @@ impl Scene<'_> {
     /// Whether the page is under the library of the device.
     fn is_from_library(&self) -> bool {
         *self.state.home.menu.page() == LIBRARY
+    }
+
+    /// Whether a server is to answer what the reader typed.
+    fn is_waiting(&self) -> bool {
+        self.state.asking().is_some_and(Asking::is_waiting)
+    }
+
+    /// How far Tailscale is from the address that the reader gives.
+    fn stage_of_away(&self) -> Option<&Stage> {
+        let asking = self.state.asking()?;
+        let is_through = tailscale::is_within(&asking.entry.text());
+        let is_away = asking.question == Question::Away;
+        self.stage.filter(|_| is_away && is_through)
     }
 
     /// The page is drawn, and what is over it comes next. The last one stays until
@@ -151,9 +172,16 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) -> bool {
                 },
                 Page::Downloads => downloads::draw(paint, scene),
                 Page::Series => series::draw(paint, scene),
-                Page::Asking => keyboard::draw(paint, scene),
+                Page::Asking => match scene.stage_of_away().filter(|_| scene.is_waiting()) {
+                    Some(Stage::Fetching(share)) => server::fetching(paint, scene, *share),
+                    Some(Stage::Asking(page)) => server::link(paint, scene, page),
+                    _ => keyboard::draw(paint, scene),
+                },
                 Page::Settings => settings::draw(paint, scene),
-                Page::Servers => servers::draw(paint, scene),
+                Page::Servers => match scene.state.dialog() {
+                    Some((Dialog::Server(it), _)) => server::draw(paint, scene, it),
+                    _ => servers::draw(paint, scene),
+                },
             }
             scene.settle(paint, true);
             true
