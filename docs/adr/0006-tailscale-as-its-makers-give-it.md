@@ -11,7 +11,7 @@ A server at home has a second address, for when the reader is elsewhere: the cor
 - **It runs only when needed**: the core opens it when the server does not answer at home, and lets it go when it does. It also ends with the network, and with Paper.
 - **The reader lets the device in from their phone**: the page that Tailscale asks to open is on the screen, as a code. That happens only while they give an address.
 - **Its makers are told nothing of what it does** (`--no-logs-no-support`).
-- **It is put where programs can run**, which each maker's part of Paper tells. On a Kindle, that is `/var/local/bathynomos-paper`: the drive of the books refuses programs, and is shown to computers, when what Tailscale keeps opens the network of the reader. All of it is removed with the last server that needs it, and what it keeps goes from one version to the next.
+- **It is put where programs can run**, which each maker's part of Paper tells. On a Kindle, that is `/var/local/bathynomos-paper-fetched`, apart from the programs of the start, which are replaced as a whole: the drive of the books refuses programs, and is shown to computers, when what Tailscale keeps opens the network of the reader. All of it is removed with the last server that needs it, and what it keeps goes from one version to the next.
 
 ## Alternatives rejected
 - **To build a smaller one:** half the size, but a program to build again and to answer for at each of its versions.

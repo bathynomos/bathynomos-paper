@@ -9,7 +9,7 @@ starts=$2
 running=/var/tmp/bathynomos-paper
 stopped=$running/stopped
 # Programs cannot run from the drive of the books.
-fetched=/var/local/bathynomos-paper
+fetched=/var/local/bathynomos-paper-fetched
 # Without tmd, the storage of a Kindle was reported to fill up within days (KOReader issue
 # 16630): it stays.
 services="stored webreader kfxreader kfxview todo rcm archive scanner otav3 otaupd"
