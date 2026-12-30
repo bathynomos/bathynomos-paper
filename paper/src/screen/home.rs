@@ -12,7 +12,7 @@ use super::parts::{
     COLUMNS, Card, Trouble, card, card_place, cover_of, foot, label, pages, place_in, read, tabs,
     trouble,
 };
-use crate::action::Action;
+use crate::action::{Action, Tab};
 use crate::paint::{BUTTON, FADED, Painter, Pill, SIDE, Size};
 use crate::status;
 
@@ -39,6 +39,14 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
         && let Some(trouble) = told(scene, row)
     {
         return tell(paint, paint.px(480), &trouble, Action::Choose(0, 0));
+    }
+    if rows.is_empty() && !scene.state.servers().is_empty() {
+        let nothing = Trouble {
+            title: scene.words.nothing_started.to_owned(),
+            detail: "",
+            answer: scene.words.library,
+        };
+        return tell(paint, paint.px(480), &nothing, Action::Tab(Tab::Library));
     }
     let last = match rows.first() {
         Some(Row::Started(books)) => books.first(),
