@@ -27,6 +27,6 @@ Paper showed its books to a computer as a phone does, with MTP, so as to stay op
 - The interface of the maker still holds some files of the drive as it goes, as it does without Paper: `volumd` unmounts it all the same.
 
 ## How it was tried
-On the firmware 5.14.2 of a Paperwhite 5, in [eink-emulator](https://github.com/katadelos/eink-emulator), with the module of the drive in place of that of the network, and a script for a computer: a book copied, then the drive ejected, and the cable pulled with a comic open. `kindle/package/check-startup.sh` tries `start.sh` with a computer that wants the drive, and with a drive that does not come back.
+On the firmware of a Kindle, in [eink-emulator](https://github.com/katadelos/eink-emulator), with the module of the drive in place of that of the network, and a script for a computer: a book copied, then the drive ejected, and the cable pulled with a comic open. `kindle/package/check-startup.sh` tries `start.sh` with a computer that wants the drive, and with a drive that does not come back.
 
 A false cable, found again after an eject, does not take the drive. Unverified: a real computer that finds a Kindle again as it sleeps, a cable that is unplugged during a sleep, and the charge meanwhile.

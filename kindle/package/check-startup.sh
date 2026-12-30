@@ -82,10 +82,10 @@ stays_closed() {
   is_given_back
 }
 
-# A Kindle that has Paper on its drive, turned on.
+# A Kindle that has Paper on its drive, turned on. `new [where the drive is]`
 new() {
   [ -z "$kindle" ] || docker rm --force --volumes "$kindle" > /dev/null
-  kindle=$(docker run --detach --volume /mnt/us --tmpfs /var/tmp "$image")
+  kindle=$(docker run --detach --volume "${1:-/mnt/us}" --tmpfs /var/tmp "$image")
   until_true "the interface starts" is_there framework
   run mkdir -p /mnt/us/extensions/bathynomos-paper
   docker cp --quiet "$here/extension/." "$kindle:/mnt/us/extensions/bathynomos-paper"
@@ -125,7 +125,6 @@ has_read 1 || fail "Paper opens again"
 
 echo "The reader opens it again above the usual interface, which has its home back after."
 script install
-run rm -rf /var/tmp/bathynomos-paper-started
 does "is left"
 run sh -c ': > /mnt/us/calls'
 run /mnt/us/extensions/bathynomos-paper/start.sh
@@ -174,6 +173,17 @@ for start in 1 2 3 4 5; do
 done
 cut_power
 stays_closed "Paper opens after five starts without an answer"
+
+echo "It does not see the windows go: it is ended, and the Kindle turns off."
+does "ignores the windows"
+script install
+cut_power
+until_true "Paper opens" is_open
+run initctl emit --no-wait runlevel RUNLEVEL=0
+until_true "Paper is over" is_over
+! is_open || fail "Paper is still there"
+! is_there framework || fail "the interface starts as the Kindle turns off"
+does "is used"
 
 echo "Its start is ended by hand: the usual interface is back."
 script install
@@ -309,8 +319,6 @@ run initctl stop x > /dev/null
 until_true "a service is back" is_there rcm
 ! is_there stored || fail "a service has started without its windows"
 nothing_is_frozen
-does "is used"
-script install
 
 echo "A file on the drive, or a code to type, leaves the start to the usual interface."
 script install
@@ -321,6 +329,36 @@ for file in /mnt/us/paper-off.txt /var/local/system/userpasswdenabled; do
   stays_closed "Paper opens in spite of $file"
   run rm "$file"
 done
+
+echo "A Wi-Fi that was kept off as the power went is given back, and holds nothing if it cannot."
+run touch /mnt/us/paper-off /mnt/us/wifi-off /mnt/us/hangs
+cut_power
+stays_closed "Paper opens in spite of the file"
+run test -e /mnt/us/wifi-off || fail "nothing hung"
+run rm /mnt/us/hangs
+cut_power
+stays_closed "Paper opens in spite of the file"
+until_true "the Wi-Fi is given back" run test ! -e /mnt/us/wifi-off
+run rm /mnt/us/paper-off
+run touch /mnt/us/wifi-off /mnt/us/hangs
+does "is left"
+cut_power
+until_true "Paper is run" has_read 1
+is_given_back
+run rm /mnt/us/wifi-off /mnt/us/hangs
+
+echo "The programs are gone: the usual interface starts."
+script install
+run rm -rf /var/local/bathynomos-paper
+cut_power
+stays_closed "Paper opens without its programs"
+
+echo "There is no drive: the usual interface starts."
+new /mnt/other
+script install
+cut_power
+until_true "it is waited for" is_over
+stays_closed "Paper opens without a drive"
 
 echo "Nothing is written with an empty battery."
 new

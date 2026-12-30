@@ -1,11 +1,5 @@
 #!/bin/sh
-# Freezes and thaws, one at a time as they are asked for, and ends Paper.
-case $1 in
-  bathynomos-paper-kindle)
-    echo "ends Paper" >> /mnt/us/calls
-    exec pkill --full "$1"
-    ;;
-esac
+# Freezes and thaws, one at a time as they are asked for.
 signal=$1
 shift
 for name in "$@"; do

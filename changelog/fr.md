@@ -4,7 +4,7 @@
 
 ### Paper
 
-- Quand Paper s’ouvre au démarrage de la liseuse, il prend la place de l’interface d’origine au lieu de la recouvrir : plus tôt, et avec moins de mémoire. Cela reste un choix à faire dans KUAL.
+- Quand Paper s’ouvre au démarrage de la liseuse, il prend la place de l’interface d’origine au lieu de la recouvrir : plus tôt, et avec moins de mémoire. Cela reste un choix à faire dans KUAL, une nouvelle fois après cette mise à jour.
 - Une batterie vide est annoncée à l’écran avant que la liseuse ne s’éteigne.
 
 ## 0.5.0

@@ -1153,8 +1153,9 @@ impl<D: Device> App<D> {
 
     /// It may come late, while the ink moves.
     fn touch(&mut self, touch: Touch, at: Instant) {
-        if self.rest == Rest::Empty && touch.phase == Phase::Down {
-            self.leave_empty();
+        // What it touches is not shown yet.
+        if self.rest == Rest::Empty && touch.phase == Phase::Up {
+            return self.leave_empty();
         }
         if self.rest != Rest::Awake {
             return;

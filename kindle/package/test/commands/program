@@ -7,8 +7,8 @@ answer() { rm -f /var/local/bathynomos-paper-starts/* /var/local/bathynomos-pape
 stay() {
   /bin/sleep 1000 &
   shown=$!
-  trap 'kill "$shown"; exit 143' TERM
-  while initctl status x | grep -q start/running; do
+  trap 'echo "ends Paper" >> /mnt/us/calls; kill "$shown"; exit 143' TERM
+  while initctl status x | grep -q process; do
     /bin/sleep 0.2
   done
   kill "$shown"
@@ -51,4 +51,5 @@ case $(cat "$does") in
   "fails once used") answer; /bin/sleep 0.5; exit 1 ;;
   "fails at once") exit 1 ;;
   "shows nothing") stay ;;
+  "ignores the windows") answer; exec /bin/sleep 1000 ;;
 esac
