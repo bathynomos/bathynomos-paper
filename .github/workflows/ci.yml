@@ -2,8 +2,8 @@ name: CI
 
 on:
   pull_request:
-  push:
-    branches: [main]
+  # What is merged was tested by its pull request, and a release tests main. The weekly
+  # run also keeps the caches, which pull requests only read.
   schedule:
     - cron: "41 5 * * 1"
   workflow_dispatch:
@@ -23,7 +23,6 @@ env:
 jobs:
   reuse:
     name: REUSE compliance and session links
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -54,7 +53,6 @@ jobs:
 
   test:
     name: Format, lint and test
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -69,7 +67,6 @@ jobs:
 
   kindle:
     name: Package for Kindle
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
@@ -110,7 +107,6 @@ jobs:
 
   startup:
     name: Start of a Kindle
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -119,7 +115,6 @@ jobs:
 
   dependencies:
     name: Dependency policy
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
