@@ -9,6 +9,8 @@ use std::process::Command;
 use std::{env, fs};
 
 use anyhow::{Context, bail};
+use base64::Engine as _;
+use base64::prelude::BASE64_STANDARD;
 use serde::Deserialize;
 
 /// The system, as Rust names it.
@@ -28,6 +30,10 @@ pub fn make(root: &Path, fbink: &Path, directory: &Path) -> anyhow::Result<()> {
     for program in [PROGRAM, "bathynomos-reader-pdf"] {
         copy(&built.join(program), &extension.join(program))?;
     }
+    // That of the program, which is this one's.
+    let version = concat!(env!("CARGO_PKG_VERSION"), "\n");
+    fs::write(extension.join("version"), version)?;
+    fs::write(extension.join("certificates.pem"), authorities())?;
     copy(
         &packaging.join("bathynomos-paper.sh"),
         &directory.join("documents/bathynomos-paper.sh"),
@@ -39,10 +45,8 @@ pub fn make(root: &Path, fbink: &Path, directory: &Path) -> anyhow::Result<()> {
     copy(&root.join("LICENSE"), &own.join("LICENSE"))?;
     notices(&root.join("paper/assets"), &own)?;
     // The typeface of the interface comes with the applications, beside this crate.
-    let packages = packages(root, PROGRAM, SYSTEM)?;
-    let core = packages
-        .iter()
-        .find(|it| it.name == "bathynomos-reader-core");
+    let crates = packages(root, PROGRAM, SYSTEM)?;
+    let core = crates.iter().find(|it| it.name == "bathynomos-reader-core");
     let core = core.context("the program no longer uses bathynomos-reader-core")?;
     let assets = core.directory().join("../../kit-ui/assets/manrope");
     notices(&assets, &own.join("manrope"))?;
@@ -56,11 +60,35 @@ pub fn make(root: &Path, fbink: &Path, directory: &Path) -> anyhow::Result<()> {
             .args(["rev-parse", "HEAD"]),
     )?;
     let revision = revision.trim();
-    let mut sources = crate_licences(root, PROGRAM, SYSTEM, &licences.join("crates"))?;
+    let crates = licences.join("crates");
+    let mut sources = crate_licences(root, PROGRAM, SYSTEM, &crates)?;
+    // Its data is in the package, and nothing else of this tool.
+    let mut tools = packages(root, env!("CARGO_PKG_NAME"), SYSTEM)?.into_iter();
+    let authorities = tools.find(|it| it.name == "webpki-root-certs");
+    let authorities = authorities.context("the certificates come from another crate")?;
+    sources.insert(authorities.copy_notices(&crates)?);
     sources.insert(format!(
         "fbink https://github.com/NiLuJe/FBInk/tree/{revision}"
     ));
     append(&licences.join("sources.txt"), &sources)
+}
+
+/// The certificate authorities that Mozilla trusts. Those of the Kindle are as old as its
+/// firmware.
+fn authorities() -> String {
+    let mut written = String::new();
+    for certificate in webpki_root_certs::TLS_SERVER_ROOT_CERTS {
+        written.push_str("-----BEGIN CERTIFICATE-----\n");
+        let text = BASE64_STANDARD.encode(certificate);
+        for (at, digit) in text.char_indices() {
+            if at > 0 && at % 64 == 0 {
+                written.push('\n');
+            }
+            written.push(digit);
+        }
+        written.push_str("\n-----END CERTIFICATE-----\n");
+    }
+    written
 }
 
 /// Copies the notices of the crates that a program is made of. Tells where
@@ -73,14 +101,7 @@ fn crate_licences(
 ) -> anyhow::Result<BTreeSet<String>> {
     let mut sources = BTreeSet::new();
     for package in packages(root, program, system)? {
-        let Package { name, version, .. } = &package;
-        notices(package.directory(), &into.join(format!("{name}-{version}")))?;
-        let source = package.source.as_deref().unwrap_or_default();
-        let address = match source.strip_prefix("git+") {
-            Some(repository) => repository.to_owned(),
-            None => format!("https://crates.io/crates/{name}/{version}"),
-        };
-        sources.insert(format!("{name} {address}"));
+        sources.insert(package.copy_notices(into)?);
     }
     Ok(sources)
 }
@@ -137,6 +158,18 @@ struct Package {
 impl Package {
     fn directory(&self) -> &Path {
         self.manifest_path.parent().unwrap_or(&self.manifest_path)
+    }
+
+    /// Tells where its sources are.
+    fn copy_notices(&self, into: &Path) -> anyhow::Result<String> {
+        let Self { name, version, .. } = self;
+        notices(self.directory(), &into.join(format!("{name}-{version}")))?;
+        let source = self.source.as_deref().unwrap_or_default();
+        let address = match source.strip_prefix("git+") {
+            Some(repository) => repository.to_owned(),
+            None => format!("https://crates.io/crates/{name}/{version}"),
+        };
+        Ok(format!("{name} {address}"))
     }
 }
 

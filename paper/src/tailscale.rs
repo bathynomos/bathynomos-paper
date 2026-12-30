@@ -14,7 +14,6 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bathynomos_kit::http;
 use bathynomos_reader_core::server::{Passage, Tunnel};
 use flate2::read::GzDecoder;
 use serde::Deserialize;
@@ -22,7 +21,8 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use tar::Archive;
 use tracing::{info, warn};
-use ureq::Agent;
+
+use crate::fetch::{self, Watched};
 
 /// The version that is fetched, and what its archive for 32-bit ARM adds up to, as
 /// `https://pkgs.tailscale.com/stable/` tells.
@@ -31,7 +31,6 @@ const SUM: &str = "ea9d0c86cc5018233ad4a0669e0ddda5de9b38c97d86782ff59cbfee04d62
 const PROGRAM: &str = "tailscaled";
 /// Larger than the archive.
 const LARGEST: u64 = 128 << 20;
-const SILENT_FOR: Duration = Duration::from_secs(30);
 /// As its owner sees this device among theirs.
 const NAME: &str = "bathynomos-paper";
 /// How long it may take to connect a device that was let in, and to let one in.
@@ -286,32 +285,16 @@ impl Tailscale {
         fs::create_dir_all(&self.directory)?;
         fs::set_permissions(&self.directory, Permissions::from_mode(0o700))?;
         self.make_room()?;
-        let config = http::config()
-            .timeout_global(None)
-            .timeout_per_read(Some(SILENT_FOR));
-        let agent: Agent = config.build().into();
         let url = format!("https://pkgs.tailscale.com/stable/tailscale_{VERSION}_arm.tgz");
-        let mut answer = agent.get(url).call().map_err(io::Error::other)?;
-        let length = answer.body().content_length().unwrap_or(LARGEST);
-        let reader = answer.body_mut().with_config().limit(LARGEST).reader();
-        let mut told = None;
-        let reader = Summed::new(reader, |read: u64| {
-            let share = (100 * read / length.max(1)).min(100) as u8;
-            if told.replace(share) != Some(share) {
-                (self.tell)(Stage::Fetching(share));
-            }
-            self.go_on()
-        });
+        let archive = fetch::open(&url, LARGEST).map_err(io::Error::other)?;
+        let tell = |share| (self.tell)(Stage::Fetching(share));
+        let reader = Summed::new(Watched::new(archive, tell, || self.go_on()));
         unpack(reader, SUM, program)
     }
 }
 
 /// Takes the program out of the archive that `reader` gives, if it adds up to `sum`.
-fn unpack<R: Read, F: FnMut(u64) -> io::Result<()>>(
-    reader: Summed<R, F>,
-    sum: &str,
-    program: &Path,
-) -> io::Result<()> {
+fn unpack<R: Read>(reader: Summed<R>, sum: &str, program: &Path) -> io::Result<()> {
     let part = program.with_extension("part");
     let unpacked = unpack_part(reader, sum, &part).and_then(|()| fs::rename(&part, program));
     // It would take the room of what the device keeps there.
@@ -321,11 +304,7 @@ fn unpack<R: Read, F: FnMut(u64) -> io::Result<()>>(
     unpacked
 }
 
-fn unpack_part<R: Read, F: FnMut(u64) -> io::Result<()>>(
-    reader: Summed<R, F>,
-    sum: &str,
-    part: &Path,
-) -> io::Result<()> {
+fn unpack_part<R: Read>(reader: Summed<R>, sum: &str, part: &Path) -> io::Result<()> {
     let mut archive = Archive::new(GzDecoder::new(reader));
     let mut is_there = false;
     for entry in archive.entries()? {
@@ -349,21 +328,17 @@ fn unpack_part<R: Read, F: FnMut(u64) -> io::Result<()>>(
     ))
 }
 
-/// Adds up what is read, and tells how much there was, to know whether to go on.
-struct Summed<R, F> {
+/// Adds up what is read.
+struct Summed<R> {
     reader: R,
     hash: Sha256,
-    read: u64,
-    tell: F,
 }
 
-impl<R, F> Summed<R, F> {
-    fn new(reader: R, tell: F) -> Self {
+impl<R> Summed<R> {
+    fn new(reader: R) -> Self {
         Self {
             reader,
             hash: Sha256::new(),
-            read: 0,
-            tell,
         }
     }
 
@@ -373,12 +348,10 @@ impl<R, F> Summed<R, F> {
     }
 }
 
-impl<R: Read, F: FnMut(u64) -> io::Result<()>> Read for Summed<R, F> {
+impl<R: Read> Read for Summed<R> {
     fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
         let read = self.reader.read(into)?;
         self.hash.update(&into[..read]);
-        self.read += read as u64;
-        (self.tell)(self.read)?;
         Ok(read)
     }
 }
@@ -629,7 +602,7 @@ mod tests {
         let directory = tempfile::tempdir()?;
         let program = directory.path().join("tailscaled-1");
         let archive = archive()?;
-        let read = || Summed::new(&*archive, |_| Ok(()));
+        let read = || Summed::new(&*archive);
 
         assert!(unpack(read(), "another", &program).is_err());
         assert_eq!(fs::read_dir(directory.path())?.count(), 0);

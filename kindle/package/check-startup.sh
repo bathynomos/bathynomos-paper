@@ -88,10 +88,10 @@ new() {
   until_true "the interface starts" is_there framework
   run mkdir -p /mnt/us/extensions/bathynomos-paper
   docker cp --quiet "$here/extension/." "$kindle:/mnt/us/extensions/bathynomos-paper"
-  for program in bathynomos-paper-kindle bathynomos-reader-pdf; do
+  for program in bathynomos-paper-kindle bathynomos-reader-pdf certificates.pem; do
     run cp /usr/local/bin/program "/mnt/us/extensions/bathynomos-paper/$program"
   done
-  run sh -c 'echo 80 > /mnt/us/battery'
+  run sh -c 'echo 80 > /mnt/us/battery; echo 0.1.0 > /mnt/us/extensions/bathynomos-paper/version'
 }
 
 docker build --quiet --tag "$image" "$here/test" > /dev/null
@@ -182,6 +182,104 @@ cut_power
 until_true "Paper opens" is_open
 run initctl stop bathynomos-paper > /dev/null
 is_given_back
+
+# `updated <what the version that is fetched does>`
+updated() {
+  does "updates"
+  run sh -c "echo '$1' > /mnt/us/next; rm -rf /mnt/us/ran /var/local/bathynomos-paper-fetched"
+  cut_power
+}
+# Whether Paper was run from these places, one after the other.
+ran() { [ "$(run cat /mnt/us/ran | xargs)" = "$*" ]; }
+copied=/var/local/bathynomos-paper
+fetched=/var/local/bathynomos-paper-fetched/paper
+
+echo "A version is fetched: it runs at once, and at the next start."
+script install
+updated "is used"
+until_true "it opens" is_open
+ran $copied $fetched || fail "another one was run"
+cut_power
+until_true "it opens" is_open
+ran $copied $fetched $fetched || fail "another one was run"
+
+echo "The version that is fetched fails: the one before is there at once, for good."
+updated "fails at once"
+until_true "the one before opens" is_open
+ran $copied $fetched $copied || fail "another one was run"
+[ "$(run cat /var/local/bathynomos-paper-fetched/failed)" = 9.9.9 ] || fail "nothing tells it"
+cut_power
+until_true "it opens" is_open
+ran $copied $fetched $copied $copied || fail "another one was run"
+
+echo "It fails and cannot be taken away: it is not run again."
+run touch /mnt/us/stuck
+updated "fails at once"
+until_true "the copied one opens" is_open
+ran $copied $fetched $copied || fail "another one was run"
+run test -e $fetched || fail "it was taken away"
+run rm /mnt/us/stuck
+
+echo "What runs it is broken: the one before is there all the same."
+updated "has a broken script"
+until_true "the one before opens" is_open
+ran $copied $copied || fail "another one was run"
+
+echo "It is left without a touch: it is tried again, but not for ever."
+updated "is left untouched"
+places="$copied $fetched"
+for _ in 2 3 4 5; do
+  until_true "it is run" ran "$places"
+  until_true "it is left" is_over
+  # The start itself gives up sooner.
+  run rm -rf /var/local/bathynomos-paper-starts
+  cut_power
+  places="$places $fetched"
+done
+until_true "it is run" ran "$places"
+until_true "it is left" is_over
+run rm -rf /var/local/bathynomos-paper-starts
+does "is used"
+cut_power
+until_true "the one before opens" is_open
+ran "$places" $copied || fail "another one was run"
+
+echo "It shows nothing and the power is cut: the next start is that of the one before."
+updated "shows nothing"
+until_true "it is run" ran $copied $fetched
+cut_power
+until_true "the one before opens" is_open
+ran $copied $fetched $copied || fail "another one was run"
+
+echo "A version that was good comes back when the next one is not."
+updated "is used"
+until_true "it opens" is_open
+run sh -c "echo updates > $fetched/does; echo 'fails at once' > /mnt/us/next"
+cut_power
+until_true "it is run" ran $copied $fetched $fetched $fetched $fetched
+run test -e $fetched || fail "the one before is not back"
+
+echo "What was fetched is removed on request."
+run initctl stop bathynomos-paper > /dev/null
+until_true "Paper is over" is_over
+run sh /mnt/us/extensions/bathynomos-paper/forget.sh
+[ -z "$(run ls -A /var/local/bathynomos-paper-fetched)" ] || fail "something is left"
+
+echo "A package that a computer brings takes the place of what was fetched."
+updated "is used"
+until_true "it opens" is_open
+run sh -c 'echo 0.2.0 > /mnt/us/extensions/bathynomos-paper/version'
+cut_power
+until_true "it opens" is_open
+ran $copied $fetched $fetched || fail "another one was run"
+run initctl stop bathynomos-paper > /dev/null
+until_true "Paper is over" is_over
+run rm /mnt/us/ran
+script install
+cut_power
+until_true "it opens" is_open
+ran $copied || fail "another one was run"
+run initctl stop bathynomos-paper > /dev/null
 
 echo "Its windows are gone: only the services without one are started by Paper."
 cut_power

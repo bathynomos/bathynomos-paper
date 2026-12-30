@@ -1,0 +1,51 @@
+name: Release
+
+# Started by hand on main, it releases Paper at the version of Cargo.toml, and tags its
+# commit. docs/releasing.md tells the rest.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: Release
+    needs: tests
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # Only main may use it: it holds the key.
+    environment: release
+    permissions:
+      contents: write
+    env:
+      FILE: bathynomos-paper-kindle.zip
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kindle
+      - name: Sign the package
+        env:
+          KEY: ${{ secrets.RELEASE_KEY }}
+        run: kindle/package/sign.sh "$FILE"
+      - name: Publish it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(sed --quiet 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
+          sed --quiet "/^## ${version//./\\.}$/,/^## /{/^## /!p}" changelog/en.md | sed '/^### /d' > new.md
+          if ! grep --quiet . new.md; then
+            echo "changelog/en.md does not tell what is new in $version" >&2
+            exit 1
+          fi
+          for language in changelog/*; do
+            cp "$language" "changelog-${language#*/}"
+          done
+          gh release create "v${version:?}" "$FILE"* changelog-* \
+            --target "$GITHUB_SHA" --title "BathynomOS Paper $version" --notes-file new.md

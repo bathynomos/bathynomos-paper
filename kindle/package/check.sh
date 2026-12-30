@@ -48,7 +48,7 @@ launch() {
   for frozen in awesome volumd; do
     [ "$(calls "killall -STOP $frozen")" -eq "$(calls "killall -CONT .*$frozen.*")" ]
   done
-  [ "$(calls "read --kept $extension/kept --programs /var/local/bathynomos-paper-fetched $work/us/books")" -eq 1 ]
+  [ "$(calls "read --kept $extension/kept --package $extension --programs /var/local/bathynomos-paper-fetched $work/us/books")" -eq 1 ]
   [ "$(tail --lines 1 "$work/calls")" = "lipc-set-prop com.lab126.appmgrd startdefault 0" ]
 }
 

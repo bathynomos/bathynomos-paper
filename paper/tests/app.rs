@@ -138,7 +138,7 @@ impl Run {
             has_answered: Arc::clone(&has_answered),
         };
         let app = thread::spawn(move || {
-            let opened = app::open(&kept, None, "en", &tell)?;
+            let opened = app::open(&kept, None, None, "en", &tell)?;
             let words = Language::English.words();
             App::start(screen, words, opened, books, &tell)?.run(&happenings)?;
             Ok(())

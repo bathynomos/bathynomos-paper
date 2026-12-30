@@ -49,7 +49,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
         if wifi.found.is_empty() {
             let row = Rect::new(side, top, paint.canvas.bounds().width - 2 * side, height);
             let told = if wifi.is_searching {
-                words.looking_for_networks
+                words.searching
             } else {
                 words.no_network
             };

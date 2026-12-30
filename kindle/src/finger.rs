@@ -32,8 +32,9 @@ struct Fingers {
     /// The one that the events are about.
     current: i32,
     followed: Option<i32>,
-    /// Where each was last, as only what changes is told.
-    places: HashMap<i32, (i32, i32)>,
+    /// Where each was last, as only what changes is told: a part of it is not known if it
+    /// was the same before this program started.
+    places: HashMap<i32, (Option<i32>, Option<i32>)>,
     /// What happened at once, by which finger: one may leave as another comes.
     changes: Vec<(Phase, i32)>,
 }
@@ -56,7 +57,7 @@ impl Fingers {
         }
     }
 
-    fn go_to(&mut self, change: impl FnOnce(&mut (i32, i32))) {
+    fn go_to(&mut self, change: impl FnOnce(&mut (Option<i32>, Option<i32>))) {
         change(self.places.entry(self.current).or_default());
         let is_told = self
             .changes
@@ -71,8 +72,8 @@ impl Fingers {
         match code {
             AbsoluteAxisCode::ABS_MT_SLOT => self.current = value,
             AbsoluteAxisCode::ABS_MT_TRACKING_ID => self.track(value),
-            AbsoluteAxisCode::ABS_MT_POSITION_X => self.go_to(|place| place.0 = value),
-            AbsoluteAxisCode::ABS_MT_POSITION_Y => self.go_to(|place| place.1 = value),
+            AbsoluteAxisCode::ABS_MT_POSITION_X => self.go_to(|place| place.0 = Some(value)),
+            AbsoluteAxisCode::ABS_MT_POSITION_Y => self.go_to(|place| place.1 = Some(value)),
             _ => {}
         }
     }
@@ -80,9 +81,11 @@ impl Fingers {
     /// What happened since the last time, where the panel has it.
     fn report(&mut self) -> Vec<Touch> {
         let changes = std::mem::take(&mut self.changes).into_iter();
-        let touches = changes.map(|(phase, finger)| {
-            let (x, y) = self.places.get(&finger).copied().unwrap_or_default();
-            Touch { phase, x, y }
+        let touches = changes.filter_map(|(phase, finger)| {
+            let &(Some(x), Some(y)) = self.places.get(&finger)? else {
+                return None;
+            };
+            Some(Touch { phase, x, y })
         });
         touches.collect()
     }
@@ -216,6 +219,15 @@ mod tests {
         at_once(&mut fingers, &[(ID, -1)]);
         let told = [touch(Phase::Down, 30, 40), touch(Phase::Up, 30, 40)];
         assert_eq!(at_once(&mut fingers, &[(ID, 8), (ID, -1)]), told);
+    }
+
+    #[test]
+    fn a_finger_whose_place_is_not_known_touches_nothing() {
+        let mut fingers = Fingers::default();
+        assert_eq!(at_once(&mut fingers, &[(ID, 7), (Y, 40)]), []);
+        assert_eq!(at_once(&mut fingers, &[(ID, -1)]), []);
+        let told = at_once(&mut fingers, &[(ID, 8), (X, 30)]);
+        assert_eq!(told, [touch(Phase::Down, 30, 40)]);
     }
 
     #[test]

@@ -2,7 +2,11 @@
 
 For a jailbroken Kindle with a touch screen and firmware 5.12.4 or later. One archive, `bathynomos-paper-kindle.zip`, holds static programs, so that the libraries of the firmware do not matter.
 
-To install it, extract the archive at the root of the Kindle's drive. BathynomOS Paper is then in KUAL, and among the books where the jailbreak opens scripts from there. It shows the comics and novels of the `books` folder, and those of a Komga, Kavita, Jellyfin or OPDS server. To remove it, first take back what follows and sign out of the servers that Paper reaches through Tailscale, then delete `extensions/bathynomos-paper` and `documents/bathynomos-paper.sh`. Delete `WIFI_NO_NET_PROBE` too for the Wi-Fi to ask a page of Amazon again after each connection ([ADR 0005](../../docs/adr/0005-the-wifi-of-the-system-without-its-maker.md)).
+To install it, extract the archive at the root of the Kindle's drive. BathynomOS Paper is then in KUAL, and among the books where the jailbreak opens scripts from there. It shows the comics and novels of the `books` folder, and those of a Komga, Kavita, Jellyfin or OPDS server. To remove it, first take back what follows and sign out of the servers that Paper reaches through Tailscale, then delete `extensions/bathynomos-paper` and `documents/bathynomos-paper.sh`. If Paper was updated over Wi-Fi, first choose "Go back to the copied version of Paper" in KUAL: the versions that it fetched are out of the drive. Delete `WIFI_NO_NET_PROBE` too for the Wi-Fi to ask a page of Amazon again after each connection ([ADR 0005](../../docs/adr/0005-the-wifi-of-the-system-without-its-maker.md)).
+
+## Update it
+
+"Update", in the settings of Paper, finds the new versions and installs them over Wi-Fi. The last one comes back by itself if the new one does not start. A package can also be copied over the last one with a computer, and is then the one that opens. "Go back to the copied version of Paper", in KUAL, removes what was fetched. [ADR 0007](../../docs/adr/0007-updates-beside-the-version-that-runs.md) tells how.
 
 ## Copy books with a cable
 

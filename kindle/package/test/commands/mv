@@ -1,0 +1,4 @@
+#!/bin/sh
+# Nothing can be taken away when the test says so.
+case $* in *gone) [ ! -e /mnt/us/stuck ] || exit 1 ;; esac
+exec /bin/mv "$@"

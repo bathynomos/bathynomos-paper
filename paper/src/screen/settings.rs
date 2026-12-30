@@ -3,7 +3,7 @@
 use bathynomos_reader_core::state::Setting;
 
 use super::parts::{Answer, back, entry, head, tabs, titled};
-use super::{Scene, clock, wifi};
+use super::{Scene, clock, update, wifi};
 use crate::action::{Action, Leaf, Switch};
 use crate::paint::{Painter, Pill, SIDE};
 use crate::status;
@@ -16,6 +16,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
         Some(Leaf::Regions) => return clock::regions(paint, scene),
         Some(Leaf::Cities(region)) => return clock::cities(paint, scene, region),
         Some(Leaf::Reading) => return reading(paint, scene),
+        Some(Leaf::Update) => return update::draw(paint, scene),
         None => {}
     }
     let top = head(paint, scene, words.settings);
@@ -45,7 +46,12 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     let bottom = entry(paint, bottom, told, change);
     let told = (words.reading, words.reading_detail);
     let open = (Answer::Open, Action::Leaf(Leaf::Reading));
-    let bottom = entry(paint, bottom, told, open);
+    let mut bottom = entry(paint, bottom, told, open);
+    if let Some(standing) = scene.update {
+        let told = (words.update, &*update::told(standing, words));
+        let open = (Answer::Open, Action::Leaf(Leaf::Update));
+        bottom = entry(paint, bottom, told, open);
+    }
     let quit = Pill {
         icon: Some("power"),
         label: Some(words.quit),
