@@ -14,7 +14,7 @@ qemu-arm-static "$extension/bathynomos-paper-kindle" --version
 python3 -m json.tool "$extension/menu.json" > "$work/menu.json"
 
 mkdir "$work/commands"
-for command in killall lipc-get-prop lipc-set-prop restart sleep start stop; do
+for command in killall lipc-get-prop lipc-set-prop restart sleep stop; do
   printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\n' "$command" "$work" > "$work/commands/$command"
 done
 # It tells whether the Wi-Fi is kept off, and takes what it is to be.
@@ -28,11 +28,25 @@ fi
 END
 echo 'wifi = (0)' > "$work/kept-off"
 # All its jobs run, but the one that turns it off.
-# shellcheck disable=SC2016 # They are for that command.
-printf '#!/bin/sh\n[ "$2" = shutdown ] || echo "$2 start/running"\n' > "$work/commands/initctl"
+cat > "$work/commands/initctl" << END
+#!/bin/sh
+case "\$1 \$2" in
+  "start --no-wait") echo "start \$3" >> "$work/calls" ;;
+  "status shutdown") ;;
+  status*) echo "\$2 start/running" ;;
+esac
+END
 mv "$extension/bathynomos-paper-kindle" "$work/program"
 
 calls() { grep --count --line-regexp "$1" "$work/calls" || true; }
+# What is given back on its own may come after the end.
+comes() {
+  for _ in $(seq 50); do
+    [ "$(calls "$1")" -ne 1 ] || return 0
+    sleep 0.1
+  done
+  return 1
+}
 
 # The application becomes this, and the status of the script is to be 0 or not.
 launch() {
@@ -50,7 +64,7 @@ launch() {
     grep "killall .*$frozen" "$work/calls" | tail --lines 1 | grep --quiet -- -CONT
   done
   [ "$(calls "read --kept $extension/kept --package $extension --programs /var/local/bathynomos-paper-fetched $work/us/books")" -eq 1 ]
-  [ "$(tail --lines 1 "$work/calls")" = "lipc-set-prop com.lab126.appmgrd startdefault 0" ]
+  [ "$(grep --invert-match 'com.lab126.cmd' "$work/calls" | tail --lines 1)" = "lipc-set-prop com.lab126.appmgrd startdefault 0" ]
 }
 
 # The reader leaves. The Wi-Fi is told once and for all to ask nothing of Amazon.
@@ -60,8 +74,8 @@ launch 'exit 0' 0
 # The system ends it, once the reader turned the Wi-Fi off.
 echo 'wifi = (1)' > "$work/kept-off"
 launch 'kill -9 $$' 1
-[ "$(calls 'lipc-set-prop com.lab126.cmd wirelessEnable 0')" -eq 1 ]
-[ "$(calls 'com.lab126.cmd disableInterfaces { wifi = (0) }')" -eq 1 ]
+comes 'lipc-set-prop com.lab126.cmd wirelessEnable 0'
+comes 'com.lab126.cmd disableInterfaces { wifi = (0) }'
 [ "$(calls 'restart wifid')" -eq 0 ]
 # It is chosen again while it starts or runs.
 launch "\"$extension/start.sh\"" 0

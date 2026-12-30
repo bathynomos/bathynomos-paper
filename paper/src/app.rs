@@ -231,6 +231,8 @@ enum Rest {
     Shown,
     /// What the system of the device wants.
     Lent,
+    /// That the battery is empty, until the system turns the device off.
+    Empty,
 }
 
 /// The cover of the book that is opened, before its page is seen.
@@ -618,7 +620,7 @@ impl<D: Device> App<D> {
         match self.rest {
             Rest::Shown => PATIENCE_ASLEEP,
             Rest::Awake if self.is_comic_open() => PATIENCE_FOR_PAGE,
-            Rest::Awake | Rest::Lent => PATIENCE,
+            Rest::Awake | Rest::Lent | Rest::Empty => PATIENCE,
         }
     }
 
@@ -688,6 +690,13 @@ impl<D: Device> App<D> {
                 self.end = End::Wanted;
                 return false;
             }
+            Happening::Device(Event::Emptied) if self.rest != Rest::Lent => {
+                (self.rest, self.is_lost) = (Rest::Empty, true);
+                (self.held, self.now.is_open) = (None, false);
+                self.leave_question();
+                self.draw_in(Duration::ZERO);
+            }
+            Happening::Device(Event::Emptied) => {}
             Happening::Time(time) => self.learn_time(time),
             Happening::News(news) => self.learn(news),
             Happening::Tailscale(stage) => {
@@ -1075,10 +1084,19 @@ impl<D: Device> App<D> {
         }
     }
 
+    /// The device goes on after all.
+    fn leave_empty(&mut self) {
+        (self.rest, self.is_lost) = (Rest::Awake, true);
+        self.draw_in(Duration::ZERO);
+    }
+
     fn look_at_status(&mut self) {
         let network = self.now.status.network;
         let seen = mem::take(&mut self.now.status.wifi.found);
         self.now.status = self.device.status();
+        if self.rest == Rest::Empty && self.now.status.is_charging {
+            self.leave_empty();
+        }
         if self.leaf == Some(Leaf::Wifi) {
             self.now.status.wifi.keep_order(seen);
         }
@@ -1135,6 +1153,10 @@ impl<D: Device> App<D> {
 
     /// It may come late, while the ink moves.
     fn touch(&mut self, touch: Touch, at: Instant) {
+        // What it touches is not shown yet.
+        if self.rest == Rest::Empty && touch.phase == Phase::Up {
+            return self.leave_empty();
+        }
         if self.rest != Rest::Awake {
             return;
         }
@@ -1960,8 +1982,11 @@ impl<D: Device> App<D> {
     // The screen.
 
     fn draw(&mut self) -> io::Result<()> {
-        if self.rest == Rest::Shown {
-            return self.draw_asleep();
+        match self.rest {
+            Rest::Shown => return self.draw_asleep(),
+            Rest::Empty if !mem::take(&mut self.is_lost) => return Ok(()),
+            Rest::Empty => return self.show_ending(self.words.empty_battery),
+            Rest::Awake | Rest::Lent => {}
         }
         if self.is_told_to_wait && self.is_comic_open() && self.awaited_page != self.comic_page() {
             self.is_told_to_wait = false;

@@ -122,13 +122,14 @@ fi
 is_turning_off() {
   initctl status shutdown | grep -q start/
 }
+has_interface() {
+  initctl status x | grep -q start/running && initctl status framework | grep -q start/running
+}
 # Those that have windows come back with the interface when it is gone: one that starts
 # without it fails, and the Kindle restarts after a few failures.
 can_start() {
   case $1 in
-    stored | webreader | kfxreader | kfxview | scanner)
-      initctl status x | grep -q start/running && initctl status framework | grep -q start/running
-      ;;
+    stored | webreader | kfxreader | kfxview | scanner) has_interface ;;
   esac
 }
 # Paper ends the programs that it fetched, unless it was cut short.
@@ -140,24 +141,28 @@ end_fetched() {
       kill -KILL "$program"
     done
 }
+# The interface of the system cannot end a Wi-Fi that is kept off, but it can end the airplane
+# mode.
+free_wifi() {
+  if lipc-hash-prop -n com.lab126.cmd disableInterfaces | grep -q 'wifi = (1)'; then
+    lipc-set-prop com.lab126.cmd wirelessEnable 0
+    echo '{ wifi = (0) }' | lipc-hash-prop com.lab126.cmd disableInterfaces > /dev/null
+  fi
+}
+# The usual interface may wait for the end of this, which waits for nothing in turn.
 give_back() {
   trap '' HUP INT TERM
   trap - EXIT
   ! is_turning_off || forgive
   end_fetched
   killall -CONT awesome volumd
-  # The interface of the system cannot end a Wi-Fi that is kept off, but it can end the
-  # airplane mode.
-  if lipc-hash-prop -n com.lab126.cmd disableInterfaces | grep -q 'wifi = (1)'; then
-    lipc-set-prop com.lab126.cmd wirelessEnable 0
-    echo '{ wifi = (0) }' | lipc-hash-prop com.lab126.cmd disableInterfaces > /dev/null
-  fi
+  free_wifi &
   while read -r service; do
     is_turning_off && break
-    can_start "$service" && start "$service"
+    can_start "$service" && initctl start --no-wait "$service"
   done < "$stopped"
   # As the home button of the Kindles that have one.
-  is_turning_off || lipc-set-prop com.lab126.appmgrd startdefault 0
+  is_turning_off || ! has_interface || lipc-set-prop com.lab126.appmgrd startdefault 0
   rm -rf "$running"
 }
 trap give_back EXIT

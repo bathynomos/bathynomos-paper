@@ -256,7 +256,8 @@ words! {
     restarting: "Restarting…", "Redémarrage…";
     turn_off: "Power off", "Éteindre";
     turn_off_question: "Power off the e-reader?", "Éteindre la liseuse\u{a0}?";
-    // It stays on the ink for as long as the device is off.
+    // These stay on the ink for as long as the device is off.
+    empty_battery: "The battery is empty", "La batterie est vide";
     turned_off: "The e-reader is off", "La liseuse est éteinte";
     wifi_question: "Turn on Wi-Fi to continue?", "Activer le Wi-Fi pour continuer\u{a0}?";
     turn_on: "Turn on", "Activer";

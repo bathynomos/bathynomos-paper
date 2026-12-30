@@ -3,6 +3,17 @@
 echo "read $*" >> /mnt/us/calls
 dirname "$0" >> /mnt/us/ran
 answer() { rm -f /var/local/bathynomos-paper-starts/* /var/local/bathynomos-paper-fetched/paper/trial/*; }
+# Until it is ended, or the windows are gone.
+stay() {
+  /bin/sleep 1000 &
+  shown=$!
+  trap 'echo "ends Paper" >> /mnt/us/calls; kill "$shown"; exit 143' TERM
+  while initctl status x | grep -q process; do
+    /bin/sleep 0.2
+  done
+  kill "$shown"
+  exit 0
+}
 fetched=/var/local/bathynomos-paper-fetched
 # A version that was fetched has its own.
 does=$(dirname "$0")/does
@@ -34,10 +45,11 @@ case $(cat "$does") in
     exit 76
     ;;
   "loses the drive") [ "$PAPER_CABLE" = given ] && exit 1; exit 76 ;;
-  "is used") answer; exec /bin/sleep 1000 ;;
+  "is used") answer; stay ;;
   "is left") answer; exit 0 ;;
   "is left untouched") exit 0 ;;
   "fails once used") answer; /bin/sleep 0.5; exit 1 ;;
   "fails at once") exit 1 ;;
-  "shows nothing") exec /bin/sleep 1000 ;;
+  "shows nothing") stay ;;
+  "ignores the windows") answer; exec /bin/sleep 1000 ;;
 esac

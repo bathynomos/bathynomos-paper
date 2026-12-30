@@ -1,0 +1,7 @@
+#!/bin/sh
+# Whether the Wi-Fi is kept off: a file tells it, and another that nobody answers.
+[ ! -e /mnt/us/hangs ] || exec /bin/sleep 500
+case $1 in
+  -n) [ ! -e /mnt/us/wifi-off ] || echo "wifi = (1)" ;;
+  *) grep -q "wifi = (0)" && rm /mnt/us/wifi-off ;;
+esac

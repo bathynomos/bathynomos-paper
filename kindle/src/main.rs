@@ -10,6 +10,8 @@ mod drive;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod finger;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
+mod framework;
+#[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod lipc;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod screen;
@@ -20,10 +22,9 @@ mod run {
     use std::env;
     use std::path::PathBuf;
     use std::process::Command;
-    use std::sync::mpsc::RecvTimeoutError;
+    use std::sync::mpsc::{Receiver, RecvTimeoutError};
     use std::sync::{Arc, mpsc};
-    use std::thread;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     use crate::device::Kindle;
     use crate::drive::{self, Drive, PORT};
@@ -164,8 +165,8 @@ mod run {
             .run(&happenings)
             .map_err(|error| anyhow!(error).context("the screen shows nothing any more"))?;
         let stopped = match end {
-            End::Restarted => stop("-r"),
-            End::TurnedOff => stop("-P"),
+            End::Restarted => stop("-r", &happenings),
+            End::TurnedOff => stop("-P", &happenings),
             End::Left | End::Updated | End::Wanted => Ok(()),
         };
         if let Err(error) = stopped {
@@ -175,15 +176,20 @@ mod run {
         Ok(end)
     }
 
-    /// The system stops all that runs, then the device, or starts it again. The screen
-    /// stays taken until then: the interface of the maker would come back for a moment.
-    fn stop(how: &str) -> anyhow::Result<()> {
-        /// It ends this program long before.
-        const STOPS_WITHIN: Duration = Duration::from_secs(60);
+    /// The system stops all that runs, then the device, or starts it again. The screen stays
+    /// taken until its windows are gone: what is beneath would come back for a moment.
+    fn stop(how: &str, happenings: &Receiver<Happening>) -> anyhow::Result<()> {
+        /// They are among the first to go.
+        const GONE_WITHIN: Duration = Duration::from_secs(60);
 
         let status = Command::new("/sbin/shutdown").args([how, "now"]).status()?;
         ensure!(status.success(), "{status}");
-        thread::sleep(STOPS_WITHIN);
+        let end = Instant::now() + GONE_WITHIN;
+        while let Ok(happening) = happenings.recv_timeout(end - Instant::now()) {
+            if matches!(happening, Happening::Device(Event::Quit)) {
+                break;
+            }
+        }
         Ok(())
     }
 }

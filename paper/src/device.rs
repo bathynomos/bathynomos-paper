@@ -131,6 +131,8 @@ pub enum Event {
     Awake,
     /// A computer wants the drive of the books, for itself alone.
     Computer,
+    /// The battery is empty: the system is about to turn the device off.
+    Emptied,
     /// The application can do nothing more for the reader, and is to end.
     Quit,
 }

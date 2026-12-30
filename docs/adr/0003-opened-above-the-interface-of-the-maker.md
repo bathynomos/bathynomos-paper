@@ -1,6 +1,6 @@
 # 0003: Opened above the interface of the maker as the Kindle starts
 
-Status: accepted (2026-12-29), and tried that day on the firmware of a Kindle in an emulator. To be tried on a real one before it is released.
+Status: superseded by [ADR 0009](0009-started-in-place-of-the-interface-of-the-maker.md) (2026-12-30) for what starts first, whose first rule and last alternative no longer hold. What is written on the Kindle, the count of the starts and the ways back are still those told here.
 
 ## Context
 Paper is to be what one finds on turning a Kindle on. A recent Kindle that no longer starts may have no way back: no recovery without opening it is known for some models. So the start of Paper must not be able to stop that of the Kindle, and a Paper that does not work must not have to be removed by hand.
