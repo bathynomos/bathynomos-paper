@@ -41,8 +41,7 @@ const DISCONNECT: Property = Property::new(SERVICE, "Disconnect");
 /// What some ask before they are paired.
 const CONFIRM: Property = Property::new(SERVICE, "PairUserConfirmation");
 /// What the log tells of a failure.
-const EXPLAINED: [&str; 5] = [
-    "BTstate",
+const EXPLAINED: [&str; 4] = [
     "currentBTOperatingMode",
     "hasNeverPaired",
     "isAudibleAvailable",
@@ -55,7 +54,6 @@ const EVENTS: &str = "BTstateChanged,Discover_Result,Discover_Complete,Bond_Resu
 /// How long Paper waits for it as it ends.
 const LEAVING: Duration = Duration::from_secs(2);
 
-#[derive(Default)]
 struct Lipc {
     /// How much the log of the system held.
     marked: u64,
@@ -130,8 +128,15 @@ impl Btfd for Lipc {
     }
 
     fn explain(&self, names: &[String]) {
-        for name in EXPLAINED {
-            info!(name, value = ?Property::new(SERVICE, name).number(), "Bluetooth");
+        let state = STATE.number();
+        info!(state, "Bluetooth");
+        // Each takes long where the service does not answer.
+        for name in EXPLAINED.iter().filter(|_| state.is_some()) {
+            info!(
+                name,
+                value = Property::new(SERVICE, name).number(),
+                "Bluetooth"
+            );
         }
         match told::since(self.marked, names) {
             Ok(lines) => {
@@ -147,6 +152,8 @@ impl Btfd for Lipc {
 enum Told {
     Order(Order),
     PlaySound,
+    /// The events of the service do not come any more.
+    Unheard,
     Stop,
 }
 
@@ -157,7 +164,12 @@ fn lock(known: &Known) -> MutexGuard<'_, Option<Bluetooth>> {
 }
 
 fn follow(orders: &Receiver<Told>, known: &Known, tell: &Tell) {
-    let mut worker = Worker::new(Lipc::default(), Instant::now());
+    let mut worker = Worker::new(
+        Lipc {
+            marked: told::length(),
+        },
+        Instant::now(),
+    );
     let mut chime: Option<Chime> = None;
     loop {
         let shown = worker.shown();
@@ -170,6 +182,7 @@ fn follow(orders: &Receiver<Told>, known: &Known, tell: &Tell) {
         if has_changed {
             tell(Event::Status);
         }
+        worker.explain();
         let next = worker.next().into_iter();
         let told = match next.chain(chime.as_ref().map(Chime::next)).min() {
             None => orders.recv().map_err(RecvTimeoutError::from),
@@ -182,9 +195,10 @@ fn follow(orders: &Receiver<Told>, known: &Known, tell: &Tell) {
                 Ok(played) => chime = Some(played),
                 Err(error) => {
                     warn!(%error, "no sound");
-                    worker.explain("no sound");
+                    worker.fail("no sound");
                 }
             },
+            Ok(Told::Unheard) => warn!("Bluetooth is not heard any more"),
             Err(RecvTimeoutError::Timeout) => {}
             Ok(Told::Stop) | Err(RecvTimeoutError::Disconnected) => break,
         }
@@ -195,7 +209,7 @@ fn follow(orders: &Receiver<Told>, known: &Known, tell: &Tell) {
                 Ok(()) => info!("a sound was played"),
                 Err(error) => {
                     warn!(%error, "no sound");
-                    worker.explain("no sound");
+                    worker.fail("no sound");
                 }
             }
         }
@@ -253,7 +267,10 @@ impl Service {
                 told.send(Told::Order(order)).ok();
             }
             Some(_) => {}
-            None => warn!("Bluetooth is not heard any more"),
+            // It also ends with Paper, when nobody is left to be told.
+            None => {
+                told.send(Told::Unheard).ok();
+            }
         })?;
         let (shown, tell) = (Arc::clone(&known), Arc::clone(tell));
         let worker = thread::Builder::new()

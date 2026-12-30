@@ -136,12 +136,6 @@ pub struct Bluetooth {
     pub found: Vec<Nearby>,
 }
 
-impl Bluetooth {
-    pub fn connected(&self) -> Option<&Nearby> {
-        self.found.iter().find(|it| it.link == Link::Connected)
-    }
-}
-
 /// In the steps of the device, from 0 to [`Device::most_light`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Light {

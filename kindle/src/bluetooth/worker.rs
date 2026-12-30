@@ -1,6 +1,7 @@
 //! What Bluetooth is asked to do, one thing after the other, each with an end of its own.
 
 use std::collections::VecDeque;
+use std::mem;
 use std::time::{Duration, Instant};
 
 use tracing::{info, warn};
@@ -171,8 +172,12 @@ pub struct Worker<B> {
     btfd: B,
     /// As it was last seen, once it has answered.
     is_on: Option<bool>,
-    /// What the reader wants, once they said it or slept with it on.
+    /// As the reader left it, or as it was found on.
     wanted: Option<bool>,
+    /// Until when a change may be the end of an earlier order. After that, it is a choice
+    /// of the service, which saves the battery.
+    unsettled: Option<Instant>,
+    is_asleep: bool,
     has_failed: bool,
     turning: Option<Turning>,
     search: Option<Search>,
@@ -188,6 +193,8 @@ pub struct Worker<B> {
     starting: Option<(Instant, Instant)>,
     /// When it is to be as the reader wants it.
     settling: Option<Instant>,
+    /// Whether the log is to tell what the service says of a failure.
+    is_unexplained: bool,
 }
 
 impl<B: Btfd> Worker<B> {
@@ -196,6 +203,8 @@ impl<B: Btfd> Worker<B> {
             btfd,
             is_on: None,
             wanted: None,
+            unsettled: None,
+            is_asleep: false,
             has_failed: false,
             turning: None,
             search: None,
@@ -206,6 +215,7 @@ impl<B: Btfd> Worker<B> {
             names: Vec::new(),
             starting: Some((now, now + STARTING)),
             settling: None,
+            is_unexplained: false,
         };
         worker.pass(now);
         worker
@@ -281,13 +291,12 @@ impl<B: Btfd> Worker<B> {
                 self.btfd.ask(Ask::Forget, &address);
             }
             Order::Asleep => {
-                if self.is_on == Some(true) {
-                    self.wanted.get_or_insert(true);
-                }
                 self.stop();
-                self.settling = None;
+                (self.is_asleep, self.settling) = (true, None);
             }
-            Order::Awake => self.settling = Some(now + SETTLING),
+            Order::Awake => {
+                (self.is_asleep, self.settling) = (false, Some(now + SETTLING));
+            }
             Order::Told(name, about) => self.hear(&name, &about, now),
         }
     }
@@ -300,9 +309,16 @@ impl<B: Btfd> Worker<B> {
         (self.turning, self.attempt) = (None, None);
     }
 
-    pub fn explain(&self, what: &str) {
+    pub fn fail(&mut self, what: &str) {
         warn!("Bluetooth: {what}");
-        self.btfd.explain(&self.names);
+        self.is_unexplained = true;
+    }
+
+    /// Has the log explain what failed. It may take long: the reader is told first.
+    pub fn explain(&mut self) {
+        if mem::take(&mut self.is_unexplained) {
+            self.btfd.explain(&self.names);
+        }
     }
 
     fn hear(&mut self, name: &str, about: &str, now: Instant) {
@@ -316,6 +332,10 @@ impl<B: Btfd> Worker<B> {
             self.turn(now);
         }
         self.look();
+        let is_late = self.turning.is_none() && self.is_on != self.wanted;
+        if is_late && !self.is_asleep && self.unsettled.is_some_and(|it| now < it) {
+            self.settling.get_or_insert(now + SETTLING);
+        }
         if self.is_on == Some(false) && self.turning.is_none() {
             // Nothing is under way any more.
             (self.search, self.attempt) = (None, None);
@@ -349,6 +369,9 @@ impl<B: Btfd> Worker<B> {
         }
         (self.has_failed, self.refused, self.settling) = (false, None, None);
         self.wanted = Some(is_on);
+        if is_asked {
+            self.unsettled = Some(now + TURNING);
+        }
         self.btfd.mark();
         self.turning = Some(Turning {
             is_on,
@@ -380,21 +403,19 @@ impl<B: Btfd> Worker<B> {
         }
         self.is_on = Some(is_there == turning.is_on);
         if !is_there {
-            self.explain("it did not turn");
+            self.fail("it did not turn");
             if turning.is_on {
                 // Late, it would come with nobody waiting for it.
                 self.btfd.turn(false, true);
                 (self.has_failed, self.wanted) = (true, Some(false));
+                self.unsettled = Some(now + TURNING);
             }
             return;
         }
         self.look();
-        if turning.is_asked {
-            self.settling = Some(now + SETTLING);
-            // One that the device knows comes back by itself.
-            if turning.is_on && self.found.is_empty() {
-                self.search(now);
-            }
+        // One that the device knows comes back by itself.
+        if turning.is_asked && turning.is_on && self.found.is_empty() {
+            self.search(now);
         }
     }
 
@@ -478,7 +499,7 @@ impl<B: Btfd> Worker<B> {
         } else if !is_done && matches!(step, Some(Step::Pair | Step::Connect)) {
             self.refused = self.attempt.take().map(|it| it.address);
             self.look();
-            self.explain("no connection");
+            self.fail("no connection");
             return;
         }
         self.start_step(now);
@@ -497,6 +518,7 @@ impl<B: Btfd> Worker<B> {
             return;
         }
         self.has_failed = false;
+        self.wanted.get_or_insert(true);
         let mut lists = self.btfd.lists();
         for listed in [&lists.connected, &lists.paired, &lists.heard]
             .into_iter()
@@ -642,7 +664,7 @@ mod tests {
         }
 
         fn asked(&self) -> Vec<String> {
-            std::mem::take(&mut self.fake.borrow_mut().asked)
+            mem::take(&mut self.fake.borrow_mut().asked)
         }
 
         fn shown(&self) -> Bluetooth {
@@ -725,6 +747,7 @@ mod tests {
             ..Bluetooth::default()
         };
         assert_eq!(run.shown(), failed);
+        assert!(run.worker.is_unexplained);
         assert_eq!(run.worker.next(), None);
     }
 
@@ -744,6 +767,32 @@ mod tests {
         assert_eq!(run.shown(), Bluetooth::default());
         run.wait(100);
         assert_eq!(run.asked(), [""; 0]);
+    }
+
+    #[test]
+    fn what_comes_late_of_an_earlier_order_is_put_right() {
+        for is_on in [false, true] {
+            let mut run = Run::new(Fake {
+                is_on,
+                ..Fake::default()
+            });
+            run.obey(Order::Switch(!is_on));
+            run.obey(Order::Switch(is_on));
+            run.wait(10);
+            run.fake.borrow_mut().is_on = !is_on;
+            run.fake.borrow_mut().is_willing = true;
+            run.hear("BTstateChanged", "");
+            run.asked();
+            run.wait(5);
+            assert_eq!(run.asked(), [format!("turn {is_on} true")]);
+            assert_eq!(run.shown().is_on, is_on);
+            // Later, the service has its reasons.
+            run.wait(60);
+            run.fake.borrow_mut().is_on = !is_on;
+            run.hear("BTstateChanged", "");
+            run.wait(60);
+            assert_eq!(run.asked(), [""; 0]);
+        }
     }
 
     #[test]
