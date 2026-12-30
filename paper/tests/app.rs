@@ -595,7 +595,7 @@ fn a_server_is_given_an_address_away_from_home() -> anyhow::Result<()> {
     run.quit()?;
 
     let kept: serde_json::Value = serde_json::from_slice(&fs::read(&servers)?)?;
-    assert_eq!(kept[0]["account"]["away"], format!("http://{address}"));
+    assert_eq!(kept[0]["account"]["other"], format!("http://{address}"));
     assert_eq!(kept[0]["account"]["address"], account()["address"]);
     Ok(())
 }

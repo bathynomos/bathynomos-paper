@@ -13,7 +13,7 @@ BathynomOS Paper takes the place of the interface of an e-reader. It opens your 
 It runs above the system that the maker installed: the kernel, the boot loader and the maker's own files stay as they are, and leaving brings the usual interface back.
 
 > [!IMPORTANT]
-> Paper is in development, with nothing to download yet, and has not been tried on a real device.
+> Paper is in development. Its [releases](https://github.com/bathynomos/bathynomos-paper/releases) hold a first package for the Kindle, which [kindle/package](kindle/package/README.md) tells how to install.
 
 ## Devices
 

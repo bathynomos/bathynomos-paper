@@ -3,7 +3,7 @@
 use bathynomos_design::text_entry::{COLUMNS, Key, Placed, ROWS, Shift, TextEntry};
 use bathynomos_ink::canvas::{BLACK, Rect, WHITE};
 use bathynomos_ink::text::Align;
-use bathynomos_reader_core::server::Kind;
+use bathynomos_reader_core::server::{Kind, Side};
 use bathynomos_reader_core::state::{Asking, Question, Trouble};
 
 use super::Scene;
@@ -33,7 +33,8 @@ fn title(question: Question, words: &Words) -> &'static str {
         Question::Password => words.ask_password,
         Question::Search => words.search,
         Question::ServerName => words.ask_server_name,
-        Question::Away => words.ask_away,
+        Question::OtherAddress(Side::Home) => words.ask_home,
+        Question::OtherAddress(Side::Away) => words.ask_away,
     }
 }
 
@@ -55,7 +56,8 @@ fn detail(asking: &Asking, words: &Words) -> String {
     }
     match asking.question {
         Question::Address => words.address_detail.to_owned(),
-        Question::Away => words.away_detail.to_owned(),
+        Question::OtherAddress(Side::Home) => words.home_detail.to_owned(),
+        Question::OtherAddress(Side::Away) => words.away_detail.to_owned(),
         Question::Name => {
             let server = asking.server().map_or("", Kind::name);
             words.name_on(server, asking.server().is_some_and(Kind::is_by_mail))

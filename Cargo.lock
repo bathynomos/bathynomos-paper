@@ -171,7 +171,7 @@ dependencies = [
 
 [[package]]
 name = "bathynomos-ink"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bathynomos-reader-core",
  "kurbo",
@@ -181,7 +181,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-kit"
 version = "0.4.5"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=8fe01f4f46c73f73256b058b0c2206e77317242c#8fe01f4f46c73f73256b058b0c2206e77317242c"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=fe1f151c3129a2ba37b97406b9a7e3af76974c04#fe1f151c3129a2ba37b97406b9a7e3af76974c04"
 dependencies = [
  "bathynomos-controller",
  "fs4",
@@ -203,7 +203,7 @@ dependencies = [
 
 [[package]]
 name = "bathynomos-mtp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "jiff",
  "nix 0.32.0",
@@ -216,7 +216,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-novel"
 version = "0.4.5"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=8fe01f4f46c73f73256b058b0c2206e77317242c#8fe01f4f46c73f73256b058b0c2206e77317242c"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=fe1f151c3129a2ba37b97406b9a7e3af76974c04#fe1f151c3129a2ba37b97406b9a7e3af76974c04"
 dependencies = [
  "hypher",
  "image",
@@ -230,7 +230,7 @@ dependencies = [
 
 [[package]]
 name = "bathynomos-paper"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "bathynomos-design",
@@ -255,7 +255,7 @@ dependencies = [
 
 [[package]]
 name = "bathynomos-paper-kindle"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "bathynomos-ink",
@@ -274,7 +274,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-reader-core"
 version = "0.4.5"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=8fe01f4f46c73f73256b058b0c2206e77317242c#8fe01f4f46c73f73256b058b0c2206e77317242c"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=fe1f151c3129a2ba37b97406b9a7e3af76974c04#fe1f151c3129a2ba37b97406b9a7e3af76974c04"
 dependencies = [
  "base64 0.22.1",
  "bathynomos-controller",
@@ -302,7 +302,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-reader-pdf"
 version = "0.4.5"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=8fe01f4f46c73f73256b058b0c2206e77317242c#8fe01f4f46c73f73256b058b0c2206e77317242c"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=fe1f151c3129a2ba37b97406b9a7e3af76974c04#fe1f151c3129a2ba37b97406b9a7e3af76974c04"
 dependencies = [
  "anyhow",
  "hayro",
@@ -2663,7 +2663,7 @@ checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",

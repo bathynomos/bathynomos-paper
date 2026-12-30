@@ -234,8 +234,6 @@ pub struct App<D> {
     stage: Option<Stage>,
     /// Tailscale does not know this device any more.
     is_unknown: bool,
-    /// The second address that the reader gave is right, and is about to be kept.
-    is_linking: bool,
     /// None of the servers was lost with a damaged file: one of those may still need
     /// what Tailscale keeps.
     are_all_servers: bool,
@@ -409,7 +407,6 @@ impl<D: Device> App<D> {
             tailscale,
             stage: None,
             is_unknown: false,
-            is_linking: false,
             are_all_servers,
             updates,
             end: End::Left,
@@ -611,16 +608,7 @@ impl<D: Device> App<D> {
         if matches!(news, News::Drives { .. }) {
             self.pictures.forget(DRIVES);
         }
-        let is_right = matches!(news, News::SignedIn(_, Ok(_)));
-        let is_kept = matches!(news, News::Linked { .. });
-        let was_asked = self.is_asked_away();
         self.session.learn(news);
-        // The answer to one that the reader gave up leaves the question there.
-        if is_right && was_asked && !self.is_asked_away() {
-            self.is_linking = true;
-        } else if is_kept {
-            self.is_linking = false;
-        }
         self.change(|_| {});
         self.leave_what_is_gone();
         self.draw_in(if is_only_copied && copied == self.is_copied() {
@@ -689,14 +677,17 @@ impl<D: Device> App<D> {
         self.draw_in(Duration::ZERO);
     }
 
-    /// Whether the reader is asked for the second address of a server.
-    fn is_asked_away(&self) -> bool {
+    /// Whether the reader is asked for the way to a server.
+    fn is_asked_a_server(&self) -> bool {
         let asking = self.session.state.asking();
-        asking.is_some_and(|it| it.question == Asked::Away)
+        asking.is_some_and(|it| match it.question {
+            Asked::Address | Asked::Name | Asked::Password | Asked::OtherAddress(_) => true,
+            Asked::Search | Asked::ServerName => false,
+        })
     }
 
     fn follow_tailscale(&mut self) {
-        let is_asked = self.is_asked_away();
+        let is_asked = self.is_asked_a_server();
         if !is_asked {
             self.stage = None;
         }
@@ -704,11 +695,10 @@ impl<D: Device> App<D> {
             return;
         };
         let mut servers = self.session.state.servers().iter();
-        let leads_through = |away: &String| tailscale::is_within(away);
-        let has_one = servers.any(|(_, it)| it.account.away.as_ref().is_some_and(leads_through));
+        let has_one = servers.any(|(_, it)| tailscale::leads_to(&it.account));
         tailscale.follow(if is_asked {
             Need::Asked
-        } else if has_one || self.is_linking || !self.are_all_servers {
+        } else if has_one || self.session.state.is_linking() || !self.are_all_servers {
             Need::Kept
         } else {
             Need::Nothing
