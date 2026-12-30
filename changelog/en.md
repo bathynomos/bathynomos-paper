@@ -1,5 +1,15 @@
 # What is new
 
+## 0.4.0
+
+### Paper
+
+- The library brings together the books of the device and those of your server, by covers or in a list. “On the device” leaves only what is always at hand.
+- “Download”, on a series, takes the next three volumes, all those that you have not read, or those that you choose. The downloads tell how long they still take.
+- Keep a finger on a page of a comic, or spread two fingers, to enlarge it. You then go through it part by part.
+- With a cable, the computer sees a real drive, on a Mac too. Eject it, and you are back where you were reading. After this update, close Paper and open it again once for that.
+- The texts that only repeated what you see are gone.
+
 ## 0.3.0
 
 ### Paper

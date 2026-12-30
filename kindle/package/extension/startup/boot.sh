@@ -79,4 +79,6 @@ while [ -z "$is_stopping" ]; do
   [ "$status" -eq 0 ] && exit 0
   # It opens again only if it had answered the reader before it failed.
   [ -e "$start" ] && exit 1
+  # A computer had the drive, and it did not come back.
+  grep -q " $storage " /proc/mounts || exit 1
 done

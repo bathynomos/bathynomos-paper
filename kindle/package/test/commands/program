@@ -23,6 +23,17 @@ case $(cat "$does") in
     mv $fetched/paper.new $fetched/paper
     exit 75
     ;;
+  "sees a computer")
+    # As Paper does: it ends, and what is run in its place ends once the drive is back.
+    if [ "$PAPER_CABLE" = given ]; then
+      echo "gives the drive" >> /mnt/us/calls
+      echo "is used" > "$does"
+      exit 0
+    fi
+    [ "$PAPER_CABLE" = followed ] || exit 1
+    exit 76
+    ;;
+  "loses the drive") [ "$PAPER_CABLE" = given ] && exit 1; exit 76 ;;
   "is used") answer; exec /bin/sleep 1000 ;;
   "is left") answer; exit 0 ;;
   "is left untouched") exit 0 ;;

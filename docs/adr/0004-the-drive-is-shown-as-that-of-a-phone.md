@@ -1,6 +1,6 @@
 # 0004: The drive is shown to a computer as that of a phone
 
-Status: accepted (2026-12-29), and tried that day in an emulator. To be tried on a real Kindle, and with Windows, before it is released.
+Status: replaced by [ADR 0008](0008-the-drive-goes-to-the-computer.md) (2026-12-30).
 
 ## Context
 A Kindle such as the Paperwhite 5 gives its whole drive to the computer: nothing on the Kindle can read it meanwhile, and a cable pulled too early can damage it. Paper reads its books there, keeps its places there, and so could not stay open. The kernel of these models also has what a program needs to answer a computer by itself.

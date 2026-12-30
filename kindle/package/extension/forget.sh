@@ -8,7 +8,7 @@ if pidof bathynomos-paper-kindle > /dev/null; then
   eips 2 2 "Leave Paper first."
   exit 1
 fi
-rm -rf "$fetched/paper.new" "$fetched/failed"
+rm -rf "$fetched/paper.new" "$fetched/copied" "$fetched/failed"
 for version in paper-before paper; do
   rm -rf "$fetched/gone"
   # At once: with only a part of it left, it would still be opened.

@@ -7,7 +7,7 @@ use bathynomos_reader_core::reading::{Control, Display, Reading};
 use bathynomos_reader_core::spread::USUAL;
 
 use super::Scene;
-use super::parts::{end, label, reading_foot, reading_head, title_of, told, turns, undo_jump};
+use super::parts::{end, label, reading_foot, reading_head, title_of, told, turns, way_back};
 use crate::action::{Action, Side};
 use crate::paint::{Painter, Size};
 use crate::pictures::{Fit, Seen, Wanted};
@@ -140,9 +140,12 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) -> bool {
     match reading.control() {
         None => {
             turns(paint);
-            if let Some(page) = reading.page_before_jump() {
-                let page = scene.words.number(page + 1);
-                undo_jump(paint, &scene.words.back_to(Some(&page)));
+            let words = scene.words;
+            if is_enlarged(reading) {
+                way_back(paint, words.whole_page, Action::WholePage);
+            } else if let Some(page) = reading.page_before_jump() {
+                let page = words.number(page + 1);
+                way_back(paint, &words.back_to(Some(&page)), Action::UndoJump);
             }
         }
         Some(_) => controls(paint, scene, reading),
@@ -161,14 +164,31 @@ pub fn number(paint: &mut Painter<'_, Action>, reading: &Reading) {
     paint.line(&place, Size::Title, BLACK, row, Align::Middle);
 }
 
+/// Whether only a part of the page is seen, larger than it is.
+pub fn is_enlarged(reading: &Reading) -> bool {
+    can_enlarge(reading) && reading.is_enlarged()
+}
+
+/// A strip is as wide as the screen already.
+pub fn can_enlarge(reading: &Reading) -> bool {
+    reading.display() != Display::Strip && !reading.has_ended()
+}
+
 fn spread(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, reading: &Reading) -> bool {
     let mut is_whole = true;
+    let (zoom, corner) = (reading.zoom(), reading.corner());
+    // An enlarged page is held whole: the reader goes over it without waiting.
     let mut get = |spread| {
         let placed = reading.placed(spread).into_iter();
         let seen = placed.map(|placed| {
-            let [x, y, width, height] =
-                [placed.at.x, placed.at.y, placed.at.width, placed.at.height]
-                    .map(|side| side.round() as i32);
+            let at = placed.at;
+            let [x, y, width, height] = [
+                at.x * zoom - corner.0,
+                at.y * zoom - corner.1,
+                at.width * zoom,
+                at.height * zoom,
+            ]
+            .map(|side| side.round() as i32);
             let rect = Rect::new(x, y, width.max(1), height.max(1));
             let seen = scene.pictures.get(Wanted {
                 subject: Subject::Page(reading.book.key.clone(), placed.page),
@@ -248,7 +268,11 @@ fn controls(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, reading: &Readin
     // A touch on the page takes away what is over it.
     paint.answer(screen, Action::Controls);
     reading_head(paint, scene);
-    let buttons: Vec<_> = reading
+    let zoom = can_enlarge(reading).then(|| {
+        let pill = label(words.zoom, is_enlarged(reading));
+        (pill, Action::Zoom)
+    });
+    let others = reading
         .buttons()
         .into_iter()
         .enumerate()
@@ -266,8 +290,8 @@ fn controls(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, reading: &Readin
                 },
             };
             Some((label(text, false), Action::Choose(0, column)))
-        })
-        .collect();
+        });
+    let buttons: Vec<_> = zoom.into_iter().chain(others).collect();
     let title = title_of(&reading.book, words);
     let place = words.place(reading.page() + 1, reading.page_count());
     let row = reading_foot(paint, (&title, &place), None, &buttons);

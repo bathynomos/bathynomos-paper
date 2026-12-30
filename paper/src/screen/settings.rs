@@ -22,7 +22,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     let top = head(paint, scene, words.settings);
     let names = scene.state.server_names();
     let (detail, answer) = if names.is_empty() {
-        (words.server_detail.to_owned(), Answer::Button(words.link))
+        (String::new(), Answer::Button(words.link))
     } else {
         (names.join(", "), Answer::Open)
     };
@@ -44,7 +44,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     let steps = Answer::Steps(Action::Patience(false), beside.map(|it| it.is_some()));
     let change = (steps, Action::Patience(true));
     let bottom = entry(paint, bottom, told, change);
-    let told = (words.reading, words.reading_detail);
+    let told = (words.reading, "");
     let open = (Answer::Open, Action::Leaf(Leaf::Reading));
     let mut bottom = entry(paint, bottom, told, open);
     if let Some(standing) = scene.update {
@@ -67,30 +67,14 @@ fn reading(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     let (words, options) = (scene.words, scene.options);
     let mut top = leaf(paint, scene, words.reading, words.settings);
     let is_printed = scene.state.preferences().text.is_printed;
-    for (told, is_on, switch) in [
-        (
-            (words.cover_first, words.cover_first_detail),
-            options.cover,
-            Switch::Cover,
-        ),
-        (
-            (words.chapter_line, words.chapter_line_detail),
-            options.chapters,
-            Switch::Chapters,
-        ),
-        (
-            (words.book_line, words.book_line_detail),
-            options.line,
-            Switch::Line,
-        ),
-        (
-            (words.printed, words.printed_detail),
-            is_printed,
-            Switch::Printed,
-        ),
+    for (title, is_on, switch) in [
+        (words.cover_first, options.cover, Switch::Cover),
+        (words.chapter_line, options.chapters, Switch::Chapters),
+        (words.book_line, options.line, Switch::Line),
+        (words.printed, is_printed, Switch::Printed),
     ] {
         let answer = (Answer::Switch(is_on), Action::Switch(switch));
-        top = entry(paint, top, told, answer);
+        top = entry(paint, top, (title, ""), answer);
     }
     tabs(paint, scene);
 }

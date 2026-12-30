@@ -34,7 +34,7 @@ const CHECK: i32 = 44;
 pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     let (words, options) = (scene.words, scene.options);
     let top = leaf(paint, scene, words.date_and_time, words.settings);
-    let told = (words.network_time, words.network_time_detail);
+    let told = (words.network_time, "");
     let switch = Action::Switch(Switch::NetworkTime);
     let answer = (Answer::Switch(options.is_on_network_time), switch);
     let top = entry(paint, top, told, answer);

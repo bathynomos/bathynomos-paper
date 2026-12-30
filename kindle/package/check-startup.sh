@@ -281,6 +281,24 @@ until_true "it opens" is_open
 ran $copied || fail "another one was run"
 run initctl stop bathynomos-paper > /dev/null
 
+echo "A computer wants the drive: Paper ends, gives it, and opens again once it is back."
+does "sees a computer"
+cut_power
+until_true "it opens" is_open
+has_read 3 || fail "it was run another number of times"
+[ "$(calls '^gives the drive')" -eq 1 ] || fail "the drive was not given"
+run initctl stop bathynomos-paper > /dev/null
+is_given_back
+
+echo "The drive does not come back: the usual interface does."
+does "loses the drive"
+script install
+cut_power
+until_true "Paper is run" has_read 2
+is_given_back
+
+does "is used"
+script install
 echo "Its windows are gone: only the services without one are started by Paper."
 cut_power
 until_true "Paper opens" is_open

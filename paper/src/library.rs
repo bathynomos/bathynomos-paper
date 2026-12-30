@@ -1,11 +1,13 @@
-//! The books of the device, as they are looked through: an author, their series, then
-//! a volume.
+//! The books of the device and of the servers, as they are looked through: an author,
+//! their series, then a volume.
 
 use std::cmp::{Ordering, Reverse};
 use std::collections::BTreeMap;
 
 use bathynomos_reader_core::naming;
 use bathynomos_reader_core::shelf::{Kind, Series};
+use bathynomos_reader_core::state::State;
+use serde::{Deserialize, Serialize};
 
 /// Which series are shown.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -27,6 +29,22 @@ pub enum Order {
     Read,
 }
 
+/// How they are shown.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Look {
+    #[default]
+    Covers,
+    List,
+}
+
+/// A series of the library.
+#[derive(Debug, Clone, Copy)]
+pub struct Held<'a> {
+    pub series: &'a Series,
+    /// One of its books at least can be read without the network.
+    pub is_here: bool,
+}
+
 /// What is over the page.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Card {
@@ -41,6 +59,9 @@ pub enum Card {
 pub struct Browse {
     /// `None` for all of them.
     pub kind: Option<Kind>,
+    /// Only what can be read without the network is shown.
+    pub is_only_here: bool,
+    pub look: Look,
     pub shown: Shown,
     pub order: Order,
     /// The one whose series are seen. It is empty for those that nobody signed.
@@ -131,44 +152,66 @@ pub fn initial_of_title(title: &str) -> char {
     initial(naming::without_article(title))
 }
 
-/// How many books of a series are read, and how many there are.
-pub fn read(series: &Series) -> (usize, usize) {
-    let books = series.books.unwrap_or(1);
-    (books - series.unread.unwrap_or(books).min(books), books)
+/// How many books of a series are read, and how many there are, where it is known.
+pub fn read(series: &Series) -> Option<(usize, usize)> {
+    let books = series.books?;
+    Some((books - series.unread.unwrap_or(books).min(books), books))
+}
+
+/// Whether the reader has read all of it.
+fn is_finished(series: &Series) -> bool {
+    read(series).is_some_and(|(read, books)| read == books) || series.unread == Some(0)
 }
 
 impl Browse {
+    /// The series of all the shelves, each with only its books that are on the device
+    /// where only those are shown.
+    pub fn held<'a>(&self, state: &'a State, all: &'a [Series]) -> Vec<Held<'a>> {
+        let held = all.iter().map(|series| {
+            let here = state.on_device(series);
+            Held {
+                series: here.filter(|_| self.is_only_here).unwrap_or(series),
+                is_here: here.is_some(),
+            }
+        });
+        held.collect()
+    }
+
     /// The series that are shown, in their order.
-    pub fn shown(&self, all: &[Series]) -> Vec<usize> {
-        let is_shown = |series: &Series| {
-            let (read, books) = read(series);
+    pub fn shown(&self, all: &[Held<'_>]) -> Vec<usize> {
+        let is_shown = |held: &Held<'_>| {
+            let series = held.series;
+            let is_started =
+                series.read.is_some() || read(series).is_some_and(|(read, _)| read > 0);
             let is_shown = match self.shown {
                 Shown::All => true,
-                Shown::Started => series.read.is_some() && read < books,
-                Shown::Unread => series.read.is_none() && read == 0,
-                Shown::Finished => read == books,
+                Shown::Started => is_started && !is_finished(series),
+                Shown::Unread => !is_started && !is_finished(series),
+                Shown::Finished => is_finished(series),
             };
-            is_shown && self.kind.is_none_or(|kind| series.kind == Some(kind))
+            is_shown
+                && (held.is_here || !self.is_only_here)
+                && self.kind.is_none_or(|kind| series.kind == Some(kind))
         };
         let shown = all.iter().enumerate().filter(|(_, it)| is_shown(it));
         let mut shown: Vec<usize> = shown.map(|(at, _)| at).collect();
         match self.order {
             Order::Authors | Order::Titles => shown.sort_by_cached_key(|&at| {
-                let title = plain(naming::without_article(&all[at].title));
-                (Natural(title), all[at].year)
+                let title = plain(naming::without_article(&all[at].series.title));
+                (Natural(title), all[at].series.year)
             }),
-            Order::Added => shown.sort_by_key(|&at| Reverse(all[at].added)),
-            Order::Read => shown.sort_by_key(|&at| Reverse(all[at].read)),
+            Order::Added => shown.sort_by_key(|&at| Reverse(all[at].series.added)),
+            Order::Read => shown.sort_by_key(|&at| Reverse(all[at].series.read)),
         }
         shown
     }
 
     /// Those who made these series, each with their own: one that several signed is
     /// at each.
-    pub fn authors(&self, all: &[Series]) -> Vec<Author> {
+    pub fn authors(&self, all: &[Held<'_>]) -> Vec<Author> {
         let mut authors: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
         for at in self.shown(all) {
-            let names = &all[at].authors;
+            let names = &all[at].series.authors;
             for name in names {
                 authors.entry(name).or_default().push(at);
             }
@@ -186,14 +229,14 @@ impl Browse {
     }
 
     /// The series of the author that is open.
-    pub fn of_author(&self, all: &[Series]) -> Option<Author> {
+    pub fn of_author(&self, all: &[Held<'_>]) -> Option<Author> {
         let name = self.author.as_ref()?;
         let is_theirs = |series: &Series| match &series.authors[..] {
             [] => name.is_empty(),
             authors => authors.contains(name),
         };
         let mut series = self.shown(all);
-        series.retain(|&at| is_theirs(&all[at]));
+        series.retain(|&at| is_theirs(all[at].series));
         (!series.is_empty()).then(|| Author {
             name: name.clone(),
             series,
@@ -203,9 +246,19 @@ impl Browse {
 
 #[cfg(test)]
 mod tests {
+    use std::slice;
+
     use bathynomos_reader_core::shelf::Key;
 
     use super::*;
+
+    fn all_here(all: &[Series]) -> Vec<Held<'_>> {
+        let here = |series| Held {
+            series,
+            is_here: true,
+        };
+        all.iter().map(here).collect()
+    }
 
     fn series(title: &str, authors: &[&str], (unread, books): (usize, usize)) -> Series {
         let key = Key {
@@ -245,7 +298,7 @@ mod tests {
             series("Dawn", &["Zoe Eck"], (1, 1)),
         ];
         let browse = Browse::default();
-        let authors = browse.authors(&all);
+        let authors = browse.authors(&all_here(&all));
         let told: Vec<_> = authors.iter().map(|it| (&*it.name, &*it.series)).collect();
         assert_eq!(
             told,
@@ -281,7 +334,7 @@ mod tests {
                 kind,
                 ..Browse::default()
             };
-            browse.shown(&all)
+            browse.shown(&all_here(&all))
         };
         assert_eq!(shown(Shown::All, None), [0, 1, 2, 3]);
         assert_eq!(shown(Shown::Unread, None), [0]);
@@ -289,5 +342,31 @@ mod tests {
         assert_eq!(shown(Shown::Started, None), [2, 3]);
         assert_eq!(shown(Shown::Started, Some(Kind::Manga)), [2]);
         assert!(shown(Shown::Finished, Some(Kind::Manga)).is_empty());
+    }
+
+    #[test]
+    fn what_is_not_on_the_device_is_left_out_if_it_is_wanted() {
+        let all = [series("Anchor", &[], (1, 1)), series("Boats", &[], (0, 3))];
+        let mut held = all_here(&all);
+        held[0].is_here = false;
+        let mut browse = Browse::default();
+        assert_eq!(browse.shown(&held), [0, 1]);
+        browse.is_only_here = true;
+        assert_eq!(browse.shown(&held), [1]);
+    }
+
+    #[test]
+    fn a_series_whose_books_are_not_counted_is_shown_too() {
+        let mut one = series("Anchor", &[], (1, 1));
+        (one.books, one.unread) = (None, None);
+        let shown = |shown| {
+            let browse = Browse {
+                shown,
+                ..Browse::default()
+            };
+            browse.shown(&all_here(slice::from_ref(&one))).len()
+        };
+        assert_eq!(shown(Shown::Unread), 1);
+        assert_eq!(shown(Shown::Finished) + shown(Shown::Started), 0);
     }
 }

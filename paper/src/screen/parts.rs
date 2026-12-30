@@ -3,11 +3,12 @@
 use bathynomos_ink::canvas::{BLACK, Rect, WHITE};
 use bathynomos_ink::text::Align;
 use bathynomos_kit::downloads::Progress;
+use bathynomos_reader_core::copies::Copy;
 use bathynomos_reader_core::gallery::Subject;
 use bathynomos_reader_core::naming::Name;
 use bathynomos_reader_core::reading::Beside;
 use bathynomos_reader_core::shelf::{Book, Cover, Key, Series};
-use bathynomos_reader_core::state::{Notice, State, Top};
+use bathynomos_reader_core::state::{DRIVES, Notice, State, Top};
 
 use super::{List, Scene};
 use crate::action::{Action, Side, Tab};
@@ -102,7 +103,7 @@ fn here(state: &State) -> Tab {
     match state.home.menu.page() {
         Top::Home => Tab::Home,
         Top::Settings => Tab::Settings,
-        Top::Category(..) | Top::Downloads | Top::Search => Tab::Library,
+        Top::Everything | Top::Category(..) | Top::Downloads | Top::Search => Tab::Library,
     }
 }
 
@@ -201,8 +202,8 @@ pub fn turns(paint: &mut Painter<'_, Action>) {
     paint.answer(right, Action::Aside(Side::Right));
 }
 
-/// What leads back to the page that a jump left, over the pages.
-pub fn undo_jump(paint: &mut Painter<'_, Action>, label: &str) {
+/// What leads back to where the reader was, over the pages.
+pub fn way_back(paint: &mut Painter<'_, Action>, label: &str, action: Action) {
     let pill = Pill {
         label: Some(label),
         ..Pill::default()
@@ -213,7 +214,7 @@ pub fn undo_jump(paint: &mut Painter<'_, Action>, label: &str) {
     let top = paint.canvas.bounds().bottom() - paint.px(20) - height;
     let ground = Rect::new(left, top, paint.pill_width(pill), height);
     paint.canvas.round(ground, height / 2, WHITE);
-    paint.pill((left, top), pill, Action::UndoJump);
+    paint.pill((left, top), pill, action);
 }
 
 /// What leads from the book that is read to the home page, beside the status and the
@@ -409,13 +410,17 @@ pub fn copied(state: &State, book: &Book, words: &Words) -> Option<String> {
     Some(told.to_owned())
 }
 
+/// The same, until it is whole.
+pub fn coming(state: &State, book: &Book, words: &Words) -> Option<String> {
+    let is_whole = state.copy(&book.key) == Some(Copy::Whole);
+    copied(state, book, words).filter(|_| !is_whole)
+}
+
 /// A cover and what is under it.
 pub enum Card<'a> {
     Book(&'a Book),
     /// With what is told of it.
     Series(&'a Series, String),
-    /// Opens all the others.
-    More,
 }
 
 /// The place of a card among those of its row, from the top of its cover.
@@ -438,18 +443,6 @@ pub fn card(
     let line = paint.look(Size::Caption, BLACK).line;
     let top = place.bottom() + paint.px(12);
     let (title, detail) = match card {
-        Card::More => {
-            paint.cover(place, &Seen::Awaited);
-            let label = Rect::new(
-                place.x,
-                place.y + (place.height - line) / 2,
-                place.width,
-                line,
-            );
-            paint.line(words.see_all, Size::Caption, BLACK, label, Align::Middle);
-            paint.answer(place, action);
-            return;
-        }
         Card::Book(book) => {
             let seen = cover_of(scene, &book.key, Cover::Book(book.key.id.clone()), place);
             paint.cover(place, &seen);
@@ -462,6 +455,9 @@ pub fn card(
             let cover = Cover::Series(series.key.id.clone());
             let seen = cover_of(scene, &series.key, cover, place);
             paint.cover(place, &seen);
+            if scene.state.on_device(series).is_none() {
+                cloud(paint, place);
+            }
             (&series.title, detail.clone())
         }
     };
@@ -508,6 +504,52 @@ pub fn done(paint: &mut Painter<'_, Action>, cover: Rect) {
     paint.canvas.round(around, around.height / 2, WHITE);
     paint.canvas.round(place, size / 2, BLACK);
     paint.icon("check", paint.px(32), WHITE, place);
+}
+
+/// The mark of what cannot be read without the network, over the other corner.
+pub fn cloud(paint: &mut Painter<'_, Action>, cover: Rect) {
+    let (size, inset) = (paint.px(54), paint.px(12));
+    let place = Rect::new(cover.x + inset, cover.bottom() - size - inset, size, size);
+    let around = place.inset(-paint.px(4));
+    paint.canvas.round(around, around.height / 2, WHITE);
+    let edge = paint.px(EDGE).max(1);
+    paint.canvas.framed(place, size / 2, edge, WHITE);
+    paint.icon("cloud", paint.px(34), BLACK, place);
+}
+
+/// Whether a book can be read without the network.
+pub fn is_here(state: &State, book: &Book) -> bool {
+    book.key.shelf == DRIVES || state.copy(&book.key) == Some(Copy::Whole)
+}
+
+/// The height of a line of a list.
+pub const LINE: i32 = 77;
+
+/// A line of a list: a name, what is told of it, and whether it is on the device.
+pub fn line(
+    paint: &mut Painter<'_, Action>,
+    top: i32,
+    (name, detail, is_here): (&str, &str, bool),
+    action: Action,
+) {
+    let side = paint.px(SIDE);
+    let screen = paint.canvas.bounds().width;
+    let whole = Rect::new(0, top, screen, paint.px(LINE));
+    let cloud = paint.px(40);
+    let right = screen - side;
+    if !is_here {
+        let place = Rect::new(right - cloud, top, cloud, whole.height);
+        paint.icon("cloud", cloud, BLACK, place);
+    }
+    // Under one another, whether the cloud is there or not.
+    let right = right - cloud - paint.px(24);
+    let width = paint.width(detail, Size::Caption);
+    let place = Rect::new(right - width, top, width, whole.height);
+    paint.middle_line(detail, Size::Caption, FADED, place);
+    let place = Rect::new(side, top, place.x - paint.px(24) - side, whole.height);
+    paint.middle_line(name, Size::Body, BLACK, place);
+    paint.rule(Rect::new(side, whole.bottom(), screen - 2 * side, 0));
+    paint.answer(whole, action);
 }
 
 /// What is wrong, and what the reader can do about it.
@@ -577,7 +619,8 @@ pub fn entry(
     let place = Rect::new(side, top + paint.px(32), text, line);
     paint.line(title, Size::Body, BLACK, place, Align::Left);
     let caption = paint.look(Size::Caption, FADED).line;
-    let place = Rect::new(side, place.bottom() + paint.px(4), text, 3 * caption);
+    let between = paint.px(if detail.is_empty() { 0 } else { 4 });
+    let place = Rect::new(side, place.bottom() + between, text, 3 * caption);
     let used = paint.text(detail, Size::Caption, FADED, place);
     let bottom = place.y + used + paint.px(32);
     let middle = |height| (top + bottom - height) / 2;

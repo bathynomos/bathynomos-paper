@@ -1,6 +1,7 @@
 #!/bin/sh
-# The battery, and the application that is seen.
+# The battery, the application that is seen, and the drive, which is here.
 case $2 in
   battLevel) cat /mnt/us/battery ;;
+  driveModeState) echo 0 ;;
   activeApp) [ -e /mnt/us/has-no-home ] || echo com.lab126.KPPMainApp ;;
 esac

@@ -1,8 +1,9 @@
 //! A Kindle, through FBInk for its screen, evdev for the finger, and lipc, the
 //! service of its own system, for all the rest.
 
-use std::fs::{self, File};
+use std::fs::{self, File, Permissions};
 use std::io;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -18,6 +19,9 @@ use crate::screen::Screen;
 use crate::system::{self, MOST_LIGHT, System};
 use bathynomos_paper::device::{Device, Light, Refresh, Status, Tell};
 
+/// What opens Paper: it follows the version that is fetched.
+const START: &[u8] = include_bytes!("../package/extension/start.sh");
+
 /// The system only sleeps after minutes without a finger.
 const STAY_AWAKE_EVERY: Duration = Duration::from_secs(30);
 
@@ -27,12 +31,16 @@ pub struct Kindle {
     has_stayed_awake: Option<Instant>,
     /// Directories with a file for each start that may have been no good.
     starts: Vec<PathBuf>,
+    /// The package that a computer copied, until what opens Paper there is that of this
+    /// version.
+    package: Option<PathBuf>,
 }
 
 impl Kindle {
     /// Takes the screen and the finger until it ends, and tells what happens.
-    /// Empties `starts` once the reader was answered.
-    pub fn open(tell: &Tell, starts: Vec<PathBuf>) -> io::Result<Self> {
+    /// Once the reader was answered, empties `starts` and has the `package` open as this
+    /// version does.
+    pub fn open(tell: &Tell, starts: Vec<PathBuf>, package: Option<PathBuf>) -> io::Result<Self> {
         let screen = Screen::open()?;
         let cover = Cover::lay(Arc::clone(tell))?;
         let grip = finger::follow(screen.size(), Arc::clone(tell))?;
@@ -41,8 +49,23 @@ impl Kindle {
             system: System::start(grip, cover, tell)?,
             has_stayed_awake: None,
             starts,
+            package,
         })
     }
+}
+
+/// Puts this script in the package, if it has another. The one that runs goes on as it was.
+fn renew(package: &Path, script: &[u8]) -> io::Result<()> {
+    let file = package.join("start.sh");
+    if fs::read(&file)? == script {
+        return Ok(());
+    }
+    let new = package.join("start.sh.new");
+    fs::write(&new, script)?;
+    fs::set_permissions(&new, Permissions::from_mode(0o755))?;
+    File::open(&new)?.sync_all()?;
+    fs::rename(new, file)?;
+    File::open(package)?.sync_all()
 }
 
 /// Removes the files of a directory, for good even if the power goes.
@@ -110,11 +133,20 @@ impl Device for Kindle {
         self.system.sleep();
     }
 
+    fn wake(&mut self) {
+        self.system.wake();
+    }
+
     fn has_answered(&mut self) {
         for starts in self.starts.drain(..) {
             if let Err(error) = empty(&starts) {
                 warn!(%error, "this start counts as a failure");
             }
+        }
+        if let Some(package) = self.package.take()
+            && let Err(error) = renew(&package, START)
+        {
+            warn!(%error, "Paper opens as the version of the package does");
         }
     }
 
@@ -143,6 +175,20 @@ mod tests {
         }
         empty(starts.path())?;
         assert_eq!(fs::read_dir(starts.path())?.count(), 0);
+        Ok(())
+    }
+
+    #[test]
+    fn a_package_opens_as_the_version_that_runs() -> io::Result<()> {
+        let package = tempfile::tempdir()?;
+        let file = package.path().join("start.sh");
+        fs::write(&file, "of an older version")?;
+        for _ in 0..2 {
+            renew(package.path(), b"of this one")?;
+            assert_eq!(fs::read(&file)?, b"of this one");
+        }
+        assert_eq!(fs::metadata(&file)?.permissions().mode() & 0o777, 0o755);
+        assert_eq!(fs::read_dir(package.path())?.count(), 1);
         Ok(())
     }
 }

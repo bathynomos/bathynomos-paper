@@ -3,8 +3,9 @@
 use bathynomos_reader_core::novel::text::{Setting, Step, Text, Theme, Typeface};
 use bathynomos_reader_core::shelf::Kind;
 
+use crate::choosing::Several;
 use crate::clock::Part;
-use crate::library::{Card, Order, Shown};
+use crate::library::{Card, Look, Order, Shown};
 use crate::zones::Region;
 
 /// Of a button, or of another place on the screen.
@@ -33,6 +34,9 @@ pub enum Action {
     Kind(Option<Kind>),
     Shown(Shown),
     Order(Order),
+    Look(Look),
+    /// Shows only what is on the device, or all there is.
+    OnlyHere,
     /// Shows the series of the author at this place.
     Author(usize),
     /// Opens a card over the library, or closes it.
@@ -49,6 +53,11 @@ pub enum Action {
     Aside(Side),
     /// Shows the controls over the page, or takes them away.
     Controls,
+    /// Enlarges the page of a comic around this place of the screen.
+    Enlarge(i32, i32),
+    /// The same from its menu, or back to the whole page.
+    Zoom,
+    WholePage,
     /// Goes to where the finger is on the slider.
     Seek,
     Contents,
@@ -64,6 +73,7 @@ pub enum Action {
     /// Stops fetching it.
     NoUpdate,
     Queue(Queued),
+    Pick(Pick),
     /// Turns this part of the time, up or down.
     Clock(Part, bool),
     /// By its name.
@@ -142,6 +152,18 @@ pub enum Queued {
     /// series, or takes it away.
     Open(usize),
     Remove(usize),
+}
+
+/// What is done to pick the books of a series that are to come on the device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pick {
+    /// Opens the page where they are picked.
+    Open,
+    /// The one at this place in the series.
+    Book(usize),
+    Several(Several),
+    /// Has those that are picked come.
+    Done,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

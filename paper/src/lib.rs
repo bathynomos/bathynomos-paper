@@ -3,7 +3,10 @@
 
 pub mod action;
 pub mod app;
+mod back;
 mod books;
+pub mod cable;
+pub mod choosing;
 pub mod clock;
 pub mod device;
 mod fetch;
@@ -12,6 +15,7 @@ mod icons;
 pub mod last;
 pub mod library;
 pub mod options;
+pub mod pace;
 pub mod paint;
 pub mod picture;
 pub mod pictures;

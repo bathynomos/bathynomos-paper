@@ -169,9 +169,11 @@ fn awaited(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     if let Some(download) = queue.get(current) {
         under_way(paint, scene, &download.book);
     }
-    heading(paint, words.comes_next, NEXT);
     let after = queue.iter().enumerate().filter(|(at, _)| *at != current);
     let rows: Vec<&Book> = after.map(|(_, it)| &it.book).chain(failed).collect();
+    if !rows.is_empty() {
+        heading(paint, words.comes_next, NEXT);
+    }
     scene.list.cut(rows.len(), ROWS);
     let seen = rows.iter().skip(scene.list.at * ROWS).take(ROWS);
     for (at, book) in seen.enumerate() {
@@ -239,6 +241,16 @@ fn under_way(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, book: &Book
     heading(paint, title, UNDER_WAY);
     let side = paint.px(SIDE);
     let right = paint.canvas.bounds().right() - side;
+    if let Some(minutes) = scene.left.all {
+        let (heading, line) = (
+            paint.look(Size::Heading, BLACK).line,
+            paint.look(Size::Caption, FADED).line,
+        );
+        let top = paint.px(UNDER_WAY) + (heading - line) / 2;
+        let row = Rect::new(side, top, right - side, line);
+        let time = words.about_time_left(minutes);
+        paint.line(&time, Size::Caption, FADED, row, Align::Right);
+    }
     let top = paint.px(UNDER_WAY + 74);
     let cover = Rect::new(side, top, paint.px(LARGE.0), paint.px(LARGE.1));
     let subject = Cover::Book(book.key.id.clone());
@@ -247,7 +259,16 @@ fn under_way(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, book: &Book
     let left = cover.right() + paint.px(32);
     let button = right - paint.px(BUTTON);
     let width = button - paint.px(32) - left;
-    lines(paint, scene, (left, top + paint.px(6), width), book);
+    let mut told = told(state, book, words);
+    if let Some(minutes) = scene
+        .left
+        .book
+        .filter(|_| matches!(copy, Some(Copy::Part(..))))
+    {
+        told = format!("{told}, {}", words.time_left(minutes));
+    }
+    let place = (left, top + paint.px(6), width);
+    two_lines(paint, place, &title_of(book, words), &told);
     let share = match copy {
         Some(Copy::Part(there, pages) | Copy::Paused(there, pages)) if pages > 0 => {
             there as f64 / pages as f64

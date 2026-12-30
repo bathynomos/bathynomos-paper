@@ -2,9 +2,11 @@
 //! under them, over a page or over that of a book.
 
 use bathynomos_ink::canvas::{BLACK, Rect};
+use jiff::tz::TimeZone;
+use jiff::{Timestamp, Zoned};
 
 use crate::action::{Action, Gauge, Tab};
-use crate::device::{Joining, Light, Network, Status};
+use crate::device::{Device, Joining, Light, Network, Status};
 use crate::paint::{BETWEEN, BUTTON, FADED, Painter, Pill, SIDE, Size, icon_only};
 use crate::screen::sheet;
 use crate::words::Words;
@@ -33,6 +35,27 @@ pub struct Now {
     pub date: String,
     /// Whether the panel is.
     pub is_open: bool,
+}
+
+impl Now {
+    /// Before it tells the time.
+    pub fn of(device: &impl Device) -> Self {
+        Self {
+            status: device.status(),
+            light: device.light(),
+            most_light: device.most_light(),
+            time: String::new(),
+            date: String::new(),
+            is_open: false,
+        }
+    }
+
+    pub fn tell_time(&mut self, words: &Words, zone: &TimeZone) -> Zoned {
+        let now = Timestamp::now().to_zoned(zone.clone());
+        self.time = now.strftime("%H:%M").to_string();
+        self.date = words.date(now.date());
+        now
+    }
 }
 
 const fn battery(status: &Status) -> &'static str {

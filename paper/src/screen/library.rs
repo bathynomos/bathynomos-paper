@@ -1,5 +1,5 @@
-//! The books of the device: those who made them, or their covers, and the series of one
-//! author.
+//! The books of the device and of the servers: those who made them, or their series, and
+//! those of one author, by their covers or in a list.
 
 use bathynomos_ink::canvas::{BLACK, Rect, WHITE};
 use bathynomos_ink::text::Align;
@@ -7,45 +7,44 @@ use bathynomos_reader_core::shelf::{Cover, Kind, Series};
 use bathynomos_reader_core::state::{Grid, Top};
 
 use super::parts::{
-    COLUMNS, COVER, alone, arrows, back, card_place, cover_of, done, foot, label, tabs,
+    COLUMNS, COVER, LINE, alone, arrows, back, card_place, cloud, cover_of, done, foot, label,
+    line, tabs,
 };
 use super::{List, Scene};
 use crate::action::Action;
-use crate::library::{self, Author, Browse, Card, Order, Shown};
-use crate::paint::{BUTTON, FADED, Painter, Pill, SIDE, Size, icon_only};
+use crate::library::{self, Author, Browse, Card, Held, Look, Order, Shown};
+use crate::paint::{BUTTON, FADED, Painter, Pill, SIDE, SWITCH, Size, icon_only};
 use crate::status;
 use crate::words::Words;
 
-/// The top of what is counted, beside the button that sorts it, and that of the authors
-/// under it.
-const COUNT: i32 = status::BUTTONS + BUTTON + 14;
-const AUTHORS: i32 = COUNT + BUTTON + 8;
-/// The height of the line of an author, and how many there are.
-const LINE: i32 = 112;
-const LINES: usize = 9;
-/// The small covers of their series, from one to the next.
-const SMALL: (i32, i32) = (72, 100);
-const STEP: i32 = 84;
-const MOST_SMALL: usize = 5;
-/// The top of the covers, under what is counted or under an author, and their rows.
-const COVERS: i32 = 360;
-const OF_AUTHOR: i32 = 416;
+/// The top of what tells how the library is shown, and that of the title of an author.
+const WAYS: i32 = status::BUTTONS + BUTTON + 16;
+const TITLE: i32 = 238;
+/// The top of the lines of a list, and how many there are.
+const LIST: i32 = 334;
+const LINES: usize = 13;
+/// The top of the covers, and their rows.
+const COVERS: i32 = 358;
 const ROWS: usize = 2;
-/// Under a cover: its title, and how much is read.
+/// Under a cover: its title, or a name, and how much is read.
 const TITLES: i32 = 12 + 2 * 44;
 /// What tells that a card is that of several books goes over it.
 const PILE: i32 = 20;
+/// The covers in the frame of an author, from its corner, and from one to the next.
+const SMALL: (i32, i32) = (110, 158);
+const INSIDE: (i32, i32) = (14, 19);
+const STEP: (i32, i32) = (120, 176);
+const IN_FRAME: usize = 4;
 
 /// The letters that a card leads to.
 const LETTERS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ#";
 const LETTERS_BESIDE: usize = 9;
 
 /// How many of these fit on the screen.
-fn seen(scene: &Scene<'_>) -> usize {
-    if scene.browse.author.is_none() && scene.browse.order == Order::Authors {
-        LINES
-    } else {
-        ROWS * COLUMNS
+const fn seen(look: Look) -> usize {
+    match look {
+        Look::Covers => ROWS * COLUMNS,
+        Look::List => LINES,
     }
 }
 
@@ -56,7 +55,7 @@ enum Shelves {
 }
 
 impl Shelves {
-    fn of(browse: &Browse, all: &[Series]) -> Self {
+    fn of(browse: &Browse, all: &[Held<'_>]) -> Self {
         if browse.order == Order::Authors {
             Self::Authors(browse.authors(all))
         } else {
@@ -64,15 +63,22 @@ impl Shelves {
         }
     }
 
+    const fn len(&self) -> usize {
+        match self {
+            Self::Authors(authors) => authors.len(),
+            Self::Series(series) => series.len(),
+        }
+    }
+
     /// Their letters, one after the other, where they are in this order.
-    fn initials(&self, browse: &Browse, all: &[Series]) -> Vec<char> {
+    fn initials(&self, browse: &Browse, all: &[Held<'_>]) -> Vec<char> {
         match self {
             Self::Authors(authors) => {
                 let names = authors.iter().map(|it| &it.name);
                 names.map(|it| library::initial_of_author(it)).collect()
             }
             Self::Series(series) if browse.order == Order::Titles => {
-                let titles = series.iter().map(|&at| &all[at].title);
+                let titles = series.iter().map(|&at| &all[at].series.title);
                 titles.map(|it| library::initial_of_title(it)).collect()
             }
             Self::Series(_) => Vec::new(),
@@ -84,45 +90,29 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, grid: &Grid)
     let words = scene.words;
     status::line(paint, scene.now, words);
     tabs(paint, scene);
-    let all = &grid.series;
+    let all = &scene.browse.held(scene.state, &grid.series)[..];
     if let Some(author) = scene.browse.of_author(all) {
-        return of_author(paint, scene, all, &author);
+        return of_author(paint, scene, all, author);
     }
     choices(paint, scene);
-    if all.is_empty() {
-        let text = if grid.waiting {
-            words.loading
-        } else {
-            words.nothing_here
-        };
-        return alone(paint, text);
-    }
+    ways(paint, scene);
     let shelves = Shelves::of(scene.browse, all);
+    if shelves.len() == 0 {
+        alone(
+            paint,
+            if grid.waiting {
+                words.loading
+            } else {
+                words.nothing_here
+            },
+        );
+    }
     let initials = shelves.initials(scene.browse, all);
     let letter = scene.letter.take();
     if let Some(at) = letter.and_then(|letter| initials.iter().position(|it| *it == letter)) {
-        scene.list.at = at / seen(scene);
+        scene.list.at = at / seen(scene.browse.look);
     }
-    let count = match &shelves {
-        Shelves::Authors(authors) => {
-            list(paint, scene, all, authors);
-            words.count_authors(authors.len())
-        }
-        Shelves::Series(shown) => {
-            covers(paint, scene, all, (shown, COVERS));
-            words.titles(shown.len())
-        }
-    };
-    let width = paint.canvas.bounds().width - 2 * paint.px(SIDE);
-    let place = Rect::new(paint.px(SIDE), paint.px(COUNT), width, paint.px(BUTTON));
-    paint.middle_line(&count, Size::Caption, FADED, place);
-    let sort = Pill {
-        icon: Some("arrows-down-up"),
-        label: Some(order_name(scene.browse.order, words)),
-        ..Pill::default()
-    };
-    let left = place.right() - paint.pill_width(sort);
-    paint.pill((left, place.y), sort, Action::Card(Card::Order));
+    show(paint, scene, all, &shelves);
     turns(paint, scene, &initials);
     match scene.browse.card {
         Some(Card::Letters) => letters(paint, words, &initials),
@@ -131,7 +121,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, grid: &Grid)
     }
 }
 
-/// The kinds of books, and how they are sorted.
+/// The kinds of books, and what leads to the others.
 fn choices(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     let words = scene.words;
     let top = paint.px(status::BUTTONS);
@@ -168,12 +158,53 @@ const fn order_name(order: Order, words: &Words) -> &'static str {
     }
 }
 
-/// How much there is of some series: those of several books, then all the books.
-fn told(words: &Words, all: &[Series], author: &Author) -> String {
-    let series = || author.series.iter().map(|&at| &all[at]);
-    let books = |it: &Series| it.books.unwrap_or(1);
-    let several = series().filter(|it| books(it) > 1).count();
-    let count = series().map(books).sum();
+/// What the library has, and how it is shown.
+fn ways(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
+    let (words, browse) = (scene.words, scene.browse);
+    let (side, top, button) = (paint.px(SIDE), paint.px(WAYS), paint.px(BUTTON));
+    if !scene.state.servers().is_empty() {
+        let width = paint.width(words.on_device, Size::Body);
+        let row = Rect::new(side, top, width, button);
+        paint.middle_line(words.on_device, Size::Body, BLACK, row);
+        let place = (
+            row.right() + paint.px(28),
+            top + (button - paint.px(SWITCH.1)) / 2,
+        );
+        let switch = paint.toggle(place, browse.is_only_here);
+        let whole = Rect::new(side, top, switch.right() - side, button);
+        paint.answer(whole, Action::OnlyHere);
+    }
+    let sort = |order| Pill {
+        icon: Some("arrows-down-up"),
+        label: Some(order_name(order, words)),
+        ..Pill::default()
+    };
+    // The buttons stay where they are, whatever this one says.
+    let widths = ORDERS.map(|order| paint.pill_width(sort(order)));
+    let widest = widths.into_iter().max().unwrap_or_default();
+    let left = paint.canvas.bounds().right() - side - widest;
+    paint.pill((left, top), sort(browse.order), Action::Card(Card::Order));
+    let looks = [("squares-four", Look::Covers), ("list-bullets", Look::List)];
+    let mut left = left - paint.px(24) - 2 * button - paint.px(12);
+    for (icon, look) in looks {
+        let pill = Pill {
+            is_on: browse.look == look,
+            ..icon_only(icon)
+        };
+        left = paint.pill((left, top), pill, Action::Look(look)).right() + paint.px(12);
+    }
+}
+
+const ORDERS: [Order; 4] = [Order::Authors, Order::Titles, Order::Added, Order::Read];
+
+/// How much there is of some series: those of several books, then all the books, as far
+/// as they are counted.
+fn told(words: &Words, all: &[Held<'_>], author: &Author) -> String {
+    let series = || author.series.iter().map(|&at| all[at].series);
+    let Some(count) = series().map(|it| it.books).sum::<Option<usize>>() else {
+        return words.series(author.series.len());
+    };
+    let several = series().filter(|it| it.books > Some(1)).count();
     let is_text = series().all(|it| it.kind == Some(Kind::Novel));
     let count = if is_text {
         words.books(count)
@@ -187,6 +218,18 @@ fn told(words: &Words, all: &[Series], author: &Author) -> String {
     }
 }
 
+/// How much of a series is read.
+fn how_far(words: &Words, series: &Series) -> String {
+    match (library::read(series), series.read) {
+        (Some((read, books)), _) if read == books && books > 1 => words.all_read.to_owned(),
+        (Some((read, books)), _) if read == books => words.finished.to_owned(),
+        (Some((0, _)), None) => words.unread.to_owned(),
+        (Some((_, 1)), _) | (None, Some(_)) => words.under_way.to_owned(),
+        (Some((read, books)), _) => words.read_among(read, books),
+        (None, None) => String::new(),
+    }
+}
+
 fn name<'a>(author: &'a Author, words: &Words) -> &'a str {
     if author.name.is_empty() {
         words.unknown_author
@@ -195,125 +238,167 @@ fn name<'a>(author: &'a Author, words: &Words) -> &'a str {
     }
 }
 
-fn list(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, all: &[Series], of: &[Author]) {
-    let words = scene.words;
-    scene.list.cut(of.len(), LINES);
-    let side = paint.px(SIDE);
-    let width = paint.canvas.bounds().width - 2 * side;
-    let (body, caption) = (
-        paint.look(Size::Body, BLACK).line,
-        paint.look(Size::Caption, FADED).line,
-    );
-    let mut top = paint.px(AUTHORS);
-    let authors = of.iter().enumerate().skip(scene.list.at * LINES);
-    for (at, author) in authors.take(LINES) {
-        let mut right = side + width;
-        // From the right, in their order.
-        let few = author.series.len().min(MOST_SMALL);
-        for &series in author.series[..few].iter().rev() {
-            let series = &all[series];
-            let left = right - paint.px(SMALL.0);
-            let size = (paint.px(SMALL.0), paint.px(SMALL.1));
-            let place = Rect::new(left, top + paint.px(6), size.0, size.1);
-            let cover = Cover::Series(series.key.id.clone());
-            let seen = cover_of(scene, &series.key, cover, place);
-            paint.cover(place, &seen);
-            right = left - paint.px(STEP - SMALL.0);
+fn show(
+    paint: &mut Painter<'_, Action>,
+    scene: &mut Scene<'_>,
+    all: &[Held<'_>],
+    shelves: &Shelves,
+) {
+    let look = scene.browse.look;
+    let count = seen(look);
+    scene.list.cut(shelves.len(), count);
+    let first = scene.list.at * count;
+    for (place, at) in (first..shelves.len()).take(count).enumerate() {
+        match (look, shelves) {
+            (Look::List, Shelves::Authors(authors)) => {
+                let author = &authors[at];
+                let detail = told(scene.words, all, author);
+                let name = name(author, scene.words);
+                let told = (name, &*detail, is_here(all, author));
+                line(paint, line_top(paint, place), told, opening(author, at));
+            }
+            (Look::List, Shelves::Series(series)) => {
+                let (at, held) = (series[at], all[series[at]]);
+                let detail = how_far(scene.words, held.series);
+                let told = (&*held.series.title, &*detail, held.is_here);
+                line(paint, line_top(paint, place), told, Action::Choose(0, at));
+            }
+            (Look::Covers, Shelves::Authors(authors)) => {
+                of_covers(paint, scene, all, (&authors[at], at), place);
+            }
+            (Look::Covers, Shelves::Series(series)) => {
+                series_card(paint, scene, (all[series[at]], series[at]), place);
+            }
         }
-        let row = Rect::new(side, top + paint.px(6), right - paint.px(20) - side, body);
-        paint.line(name(author, words), Size::Body, BLACK, row, Align::Left);
-        let under = Rect::new(side, row.bottom(), row.width, caption);
-        let told = told(words, all, author);
-        paint.line(&told, Size::Caption, FADED, under, Align::Left);
-        let whole = Rect::new(0, top, paint.canvas.bounds().width, paint.px(LINE));
-        // Who made only one thing leads to it.
-        let action = match author.series[..] {
-            [only] => Action::Choose(0, only),
-            _ => Action::Author(at),
-        };
-        paint.answer(whole, action);
-        top = whole.bottom();
-        paint.rule(Rect::new(side, top, width, 0));
+    }
+}
+
+fn line_top(paint: &Painter<'_, Action>, place: usize) -> i32 {
+    paint.px(LIST + LINE * place as i32)
+}
+
+fn is_here(all: &[Held<'_>], author: &Author) -> bool {
+    author.series.iter().any(|&at| all[at].is_here)
+}
+
+/// Who made only one thing leads to it.
+const fn opening(author: &Author, at: usize) -> Action {
+    match author.series.as_slice() {
+        [only] => Action::Choose(0, *only),
+        _ => Action::Author(at),
     }
 }
 
 fn of_author(
     paint: &mut Painter<'_, Action>,
     scene: &mut Scene<'_>,
-    all: &[Series],
-    author: &Author,
+    all: &[Held<'_>],
+    author: Author,
 ) {
     let words = scene.words;
     let side = paint.px(SIDE);
     let width = paint.canvas.bounds().width - 2 * side;
-    let under = back(paint, words.authors);
+    back(paint, words.authors);
     let title = paint.look(Size::Title, BLACK).line;
-    let row = Rect::new(side, under + paint.px(16), width, title);
-    paint.line(name(author, words), Size::Title, BLACK, row, Align::Left);
-    let line = paint.look(Size::Body, FADED).line;
-    let row = Rect::new(side, row.bottom() + paint.px(4), width, line);
-    let told = told(words, all, author);
-    paint.line(&told, Size::Body, FADED, row, Align::Left);
-    covers(paint, scene, all, (&author.series, OF_AUTHOR));
+    let row = Rect::new(side, paint.px(TITLE), width, title);
+    paint.line(name(&author, words), Size::Title, BLACK, row, Align::Left);
+    show(paint, scene, all, &Shelves::Series(author.series));
     turns(paint, scene, &[]);
 }
 
-/// Some series by their covers, from this height down.
-fn covers(
-    paint: &mut Painter<'_, Action>,
-    scene: &mut Scene<'_>,
-    all: &[Series],
-    (shown, top): (&[usize], i32),
-) {
-    let words = scene.words;
-    let count = ROWS * COLUMNS;
-    scene.list.cut(shown.len(), count);
-    let top = paint.px(top);
+/// Where a card is among those of the page, and its cover at the top of it.
+fn card(paint: &Painter<'_, Action>, place: usize) -> (Rect, Rect) {
+    let top = paint.px(COVERS);
     let step = (foot(paint) - top) / ROWS as i32;
     // As large as the rows leave them.
-    let height = (step - paint.px(TITLES + PILE + 8)).min(paint.px(COVER.1));
+    let height = (step - paint.px(TITLES + PILE + 4)).min(paint.px(COVER.1));
     let width = height * COVER.0 / COVER.1;
-    let shown = shown.iter().skip(scene.list.at * count).take(count);
-    for (place, &at) in shown.enumerate() {
-        let series = &all[at];
-        let whole = card_place(
-            paint,
-            place % COLUMNS,
-            top + step * (place / COLUMNS) as i32,
-        );
-        let cover = Rect::new(whole.x, whole.y, width, height);
-        let (finished, books) = library::read(series);
-        if books > 1 {
-            pile(paint, cover);
-        }
-        let seen = cover_of(
-            scene,
-            &series.key,
-            Cover::Series(series.key.id.clone()),
-            cover,
-        );
-        paint.cover(cover, &seen);
-        if books > 1 {
-            badge(paint, cover, &words.number(books));
-        }
-        if finished == books {
-            done(paint, cover);
-        }
-        let told = match (finished, series.read) {
-            _ if finished == books && books > 1 => words.all_read.to_owned(),
-            _ if finished == books => words.finished.to_owned(),
-            (0, None) => words.unread.to_owned(),
-            _ if books == 1 => words.under_way.to_owned(),
-            _ => words.read_among(finished, books),
-        };
-        let line = paint.look(Size::Caption, BLACK).line;
-        let title = Rect::new(cover.x, cover.bottom() + paint.px(12), whole.width, line);
-        paint.line(&series.title, Size::Caption, BLACK, title, Align::Left);
-        let under = Rect::new(title.x, title.bottom(), title.width, line);
-        paint.line(&told, Size::Caption, FADED, under, Align::Left);
-        let whole = Rect::new(whole.x, cover.y, whole.width, under.bottom() - cover.y);
-        paint.answer(whole, Action::Choose(0, at));
+    let top = top + step * (place / COLUMNS) as i32;
+    let whole = card_place(paint, place % COLUMNS, top);
+    let cover = Rect::new(whole.x, whole.y, width, height);
+    let whole = Rect::new(whole.x, whole.y, whole.width, height + paint.px(TITLES));
+    (whole, cover)
+}
+
+fn series_cover(
+    paint: &mut Painter<'_, Action>,
+    scene: &mut Scene<'_>,
+    series: &Series,
+    place: Rect,
+) {
+    if series.books.is_some_and(|books| books > 1) {
+        pile(paint, place);
     }
+    let cover = Cover::Series(series.key.id.clone());
+    let seen = cover_of(scene, &series.key, cover, place);
+    paint.cover(place, &seen);
+}
+
+fn series_card(
+    paint: &mut Painter<'_, Action>,
+    scene: &mut Scene<'_>,
+    (held, at): (Held<'_>, usize),
+    place: usize,
+) {
+    let series = held.series;
+    let (whole, cover) = card(paint, place);
+    series_cover(paint, scene, series, cover);
+    if !held.is_here {
+        cloud(paint, cover);
+    }
+    if library::read(series).is_some_and(|(read, books)| read == books) {
+        done(paint, cover);
+    }
+    let line = paint.look(Size::Caption, BLACK).line;
+    let title = Rect::new(cover.x, cover.bottom() + paint.px(12), whole.width, line);
+    paint.line(&series.title, Size::Caption, BLACK, title, Align::Left);
+    let under = Rect::new(title.x, title.bottom(), title.width, line);
+    let told = how_far(scene.words, series);
+    paint.line(&told, Size::Caption, FADED, under, Align::Left);
+    paint.answer(whole, Action::Choose(0, at));
+}
+
+/// An author by the covers of their series: the only one, or a few in a frame.
+fn of_covers(
+    paint: &mut Painter<'_, Action>,
+    scene: &mut Scene<'_>,
+    all: &[Held<'_>],
+    (author, at): (&Author, usize),
+    place: usize,
+) {
+    let (whole, cover) = card(paint, place);
+    if let [only] = author.series[..] {
+        series_cover(paint, scene, all[only].series, cover);
+    } else {
+        let edge = paint.px(2).max(1);
+        paint.canvas.framed(cover, paint.px(14), edge, WHITE);
+        // The frame may be smaller than it was drawn.
+        let share = |measure: i32| measure * cover.height / COVER.1;
+        for (at, &series) in author.series.iter().take(IN_FRAME).enumerate() {
+            let (column, row) = ((at % 2) as i32, (at / 2) as i32);
+            let place = Rect::new(
+                cover.x + share(INSIDE.0 + STEP.0 * column),
+                cover.y + share(INSIDE.1 + STEP.1 * row),
+                share(SMALL.0),
+                share(SMALL.1),
+            );
+            let key = &all[series].series.key;
+            let seen = cover_of(scene, key, Cover::Series(key.id.clone()), place);
+            paint.cover(place, &seen);
+        }
+    }
+    if !is_here(all, author) {
+        cloud(paint, cover);
+    }
+    let line = paint.look(Size::Caption, BLACK).line;
+    let under = Rect::new(
+        cover.x,
+        cover.bottom() + paint.px(12),
+        cover.width,
+        2 * line,
+    );
+    paint.text(name(author, scene.words), Size::Caption, BLACK, under);
+    paint.answer(whole, opening(author, at));
 }
 
 /// Two more books under a cover.
@@ -327,25 +412,6 @@ fn pile(paint: &mut Painter<'_, Action>, cover: Rect) {
     }
 }
 
-/// How many books there are, over the corner of a cover.
-fn badge(paint: &mut Painter<'_, Action>, cover: Rect, count: &str) {
-    let (height, inside) = (paint.px(54), paint.px(18));
-    let width = (paint.width(count, Size::Caption) + 2 * inside).max(height);
-    let inset = paint.px(12);
-    let place = Rect::new(
-        cover.right() - width - inset,
-        cover.y + inset,
-        width,
-        height,
-    );
-    let around = place.inset(-paint.px(3));
-    paint.canvas.round(around, around.height / 2, WHITE);
-    paint.canvas.round(place, height / 2, BLACK);
-    let line = paint.look(Size::Caption, WHITE).line;
-    let row = Rect::new(place.x, place.y + (height - line) / 2, width, line);
-    paint.line(count, Size::Caption, WHITE, row, Align::Middle);
-}
-
 /// Goes through the pages, or to a letter where there are some.
 fn turns(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, initials: &[char]) {
     let words = scene.words;
@@ -355,7 +421,7 @@ fn turns(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, initials: &[char]) 
     }
     let top = foot(paint);
     arrows(paint, top, *scene.list);
-    let seen = seen(scene);
+    let seen = seen(scene.browse.look);
     let place = words.place(at + 1, parts);
     let mut here = initials.iter().skip(at * seen).take(seen);
     let range = here.clone().next().zip(here.next_back());
@@ -441,11 +507,11 @@ fn order(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
         (words.finished, Shown::Finished),
     ]
     .map(|(name, it)| (name, browse.shown == it, Action::Shown(it)));
-    let orders = [Order::Authors, Order::Titles, Order::Added, Order::Read].map(|it| {
+    let orders = ORDERS.map(|it| {
         let name = order_name(it, words);
         (name, browse.order == it, Action::Order(it))
     });
-    let place = (paint.px(COUNT + BUTTON + 12), paint.px(480));
+    let place = (paint.px(WAYS + BUTTON + 12), paint.px(480));
     let card = sheet(paint, Card::Order, place);
     let mut top = card.y + paint.px(40);
     for (title, choices) in [(words.show, shown), (words.sort_by, orders)] {

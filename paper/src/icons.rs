@@ -8,6 +8,7 @@ pub const VIEW: f32 = icons::VIEW_BOX_SIZE as f32;
 
 const BOOK_OPEN: &str = include_str!("../assets/phosphor/book-open-bold.svg");
 const CARET_UP: &str = include_str!("../assets/phosphor/caret-up-bold.svg");
+const CLOUD: &str = include_str!("../assets/phosphor/cloud-bold.svg");
 const LIST_BULLETS: &str = include_str!("../assets/phosphor/list-bullets-bold.svg");
 const MAGNIFYING_GLASS: &str = include_str!("../assets/phosphor/magnifying-glass-bold.svg");
 const MINUS: &str = include_str!("../assets/phosphor/minus-bold.svg");
@@ -21,6 +22,7 @@ pub fn path(name: &str) -> &'static str {
     match name {
         "book-open" => path_data(BOOK_OPEN),
         "caret-up" => path_data(CARET_UP),
+        "cloud" => path_data(CLOUD),
         "list-bullets" => path_data(LIST_BULLETS),
         "magnifying-glass" => path_data(MAGNIFYING_GLASS),
         "minus" => path_data(MINUS),

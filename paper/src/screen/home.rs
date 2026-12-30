@@ -1,18 +1,18 @@
-//! The home screen: the book that was read last, what came last on the device, and
-//! then what the servers have.
+//! The home screen: the book that was read last, the others that are under way, and what
+//! came last on the device.
 
 use bathynomos_ink::canvas::{BLACK, Rect};
 use bathynomos_ink::text::Align;
 use bathynomos_kit::rows::Row as _;
-use bathynomos_reader_core::shelf::{Book, CategoryKind, Cover};
-use bathynomos_reader_core::state::{DRIVES, Row};
+use bathynomos_reader_core::shelf::{Book, Cover, Series};
+use bathynomos_reader_core::state::Row;
 
 use super::Scene;
 use super::parts::{
     COLUMNS, Card, Trouble, card, card_place, cover_of, foot, label, pages, place_in, read, tabs,
     trouble,
 };
-use crate::action::Action;
+use crate::action::{Action, Tab};
 use crate::paint::{BUTTON, FADED, Painter, Pill, SIDE, Size};
 use crate::status;
 
@@ -25,7 +25,7 @@ const HEADING: i32 = 82;
 
 /// Some cards of a row, that fit side by side.
 struct Part {
-    title: String,
+    title: &'static str,
     row: usize,
     columns: Vec<usize>,
 }
@@ -39,6 +39,14 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
         && let Some(trouble) = told(scene, row)
     {
         return tell(paint, paint.px(480), &trouble, Action::Choose(0, 0));
+    }
+    if rows.is_empty() && !scene.state.servers().is_empty() {
+        let nothing = Trouble {
+            title: scene.words.nothing_started.to_owned(),
+            detail: "",
+            answer: scene.words.library,
+        };
+        return tell(paint, paint.px(480), &nothing, Action::Tab(Tab::Library));
     }
     let last = match rows.first() {
         Some(Row::Started(books)) => books.first(),
@@ -62,7 +70,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
                     break;
                 };
                 // A row that goes on is told once.
-                let title = (above != Some(strip.row)).then_some(&*strip.title);
+                let title = (above != Some(strip.row)).then_some(strip.title);
                 draw_strip(paint, scene, strip, title.unwrap_or_default(), top);
                 above = Some(strip.row);
             }
@@ -78,51 +86,26 @@ fn strips(scene: &Scene<'_>, recent: usize) -> Vec<Part> {
     let words = scene.words;
     let mut strips = Vec::new();
     for (at, row) in scene.state.home.rows.all().iter().enumerate() {
-        let title = match row {
-            Row::Started(_) => words.under_way.to_owned(),
-            Row::Copies(_) => words.downloaded.to_owned(),
-            Row::Latest(shelf, None, _) if *shelf == DRIVES => words.recently_added.to_owned(),
-            Row::Latest(_, None, _) => String::new(),
-            Row::Latest(shelf, Some(category), _) => {
-                let name = scene.state.category_name(*shelf, category);
-                let account = scene.state.account(*shelf);
-                let is_new = account.is_some_and(|it| it.kind.tells_what_is_new());
-                match category.kind {
-                    CategoryKind::Library if is_new => words.recent(&name),
-                    CategoryKind::Library | CategoryKind::Genre => name,
-                }
-            }
-            Row::Link | Row::Notice(..) => String::new(),
+        // The first book is over the rows, and the library has the others of the device.
+        let (title, first, lines) = match row {
+            Row::Started(_) => (words.under_way, 1, usize::MAX),
+            Row::Latest(..) | Row::Copies(_) => (words.recently_added, 0, recent),
+            Row::Link | Row::Notice(..) => ("", 0, 1),
         };
-        let mut push = |columns: &[usize]| {
-            strips.push(Part {
-                title: title.clone(),
-                row: at,
-                columns: columns.to_vec(),
-            });
-        };
-        let columns: Vec<usize> = match row {
-            // The first is over the rows, and those of the device are in the library.
-            Row::Started(books) => (1..books.len())
-                .filter(|&at| books[at].key.shelf != DRIVES)
-                .collect(),
-            _ => (0..row.count()).collect(),
-        };
-        match row {
-            // The library has the others.
-            Row::Latest(shelf, ..) if *shelf == DRIVES => {
-                columns.chunks(COLUMNS).take(recent).for_each(push);
-            }
-            // The last card, which opens them all, stands for those that do not fit.
-            Row::Latest(.., part) if part.more && columns.len() > COLUMNS => {
-                let mut columns = columns[..COLUMNS - 1].to_vec();
-                columns.push(row.count() - 1);
-                push(&columns);
-            }
-            _ => columns.chunks(COLUMNS).for_each(push),
-        }
+        let columns: Vec<usize> = (first..row.count()).collect();
+        let lines = columns.chunks(COLUMNS).take(lines);
+        strips.extend(lines.map(|columns| Part {
+            title,
+            row: at,
+            columns: columns.to_vec(),
+        }));
     }
     strips
+}
+
+fn series_at(series: &[Series], column: usize) -> Option<Card<'_>> {
+    let one = series.get(column)?;
+    Some(Card::Series(one, one.signature()))
 }
 
 fn draw_strip(
@@ -146,19 +129,17 @@ fn draw_strip(
     paint.line(title, Size::Heading, BLACK, place, Align::Left);
     for (at, &column) in strip.columns.iter().enumerate() {
         let one = match row {
-            Row::Copies(series) => series
-                .get(column)
-                .map(|it| Card::Series(it, it.signature())),
-            Row::Latest(.., part) => part
-                .series
-                .get(column)
-                .map(|it| Card::Series(it, it.signature())),
+            Row::Copies(series) => series_at(series, column),
+            Row::Latest(.., part) => series_at(&part.series, column),
             Row::Started(books) => books.get(column).map(Card::Book),
             Row::Link | Row::Notice(..) => None,
         };
+        let Some(one) = one else {
+            continue;
+        };
         let place = card_place(paint, at, top + paint.px(HEADING));
         let action = Action::Choose(strip.row, column);
-        card(paint, scene, place, &one.unwrap_or(Card::More), 3, action);
+        card(paint, scene, place, &one, 3, action);
     }
 }
 

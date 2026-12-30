@@ -102,9 +102,7 @@ macro_rules! words {
 
 words! {
     home: "Home", "Accueil";
-    see_all: "See all", "Tout voir";
     resume: "Continue reading", "Reprendre";
-    downloaded: "Downloaded", "Téléchargées";
     downloads: "Downloads", "Téléchargements";
     to_download: "To download", "À télécharger";
     whole_downloads: "Downloaded", "Téléchargés";
@@ -119,7 +117,7 @@ words! {
     pause: "Pause", "Mettre en pause";
     go_on: "Resume", "Reprendre";
     give_up: "Remove", "Retirer";
-    on_device: "On this device", "Sur cet appareil";
+    on_device: "On the device", "Sur l’appareil";
     search: "Search for a series", "Rechercher une série";
     library: "Library", "Bibliothèque";
     recently_added: "Recently added", "Ajoutés récemment";
@@ -160,12 +158,9 @@ words! {
     patience: "Sleep", "Veille";
     date_and_time: "Date and time", "Date et heure";
     network_time: "Set automatically", "Régler automatiquement";
-    network_time_detail: "Over Wi-Fi, once connected.", "Par le Wi-Fi, une fois connecté.";
     time_zone: "Time zone", "Fuseau horaire";
     zone_of_device: "That of the device", "Celui de l’appareil";
     zone_question: "Which time zone are you in?", "Quel est votre fuseau horaire\u{a0}?";
-    zone_detail: "The time is set by the network, which does not tell where you are.",
-        "L’heure est réglée par le réseau, qui ne dit pas où vous êtes.";
     choose_zone: "Choose a city", "Choisir une ville";
     not_now: "Not now", "Pas maintenant";
     time: "Time", "Heure";
@@ -178,6 +173,10 @@ words! {
     password_or_none: "Leave it empty if the network has none.",
         "Laissez vide si le réseau n’en a pas.";
     asleep: "Asleep", "En veille";
+    on_computer: "Connected to the computer", "Connectée à l’ordinateur";
+    eject_to_go_on: "Eject it there to go on reading",
+        "Éjectez-la depuis l’ordinateur pour reprendre";
+    checking_books: "Checking the books", "Vérification des livres";
     contents: "Contents", "Sommaire";
     text: "Font and size", "Police et taille";
     typeface: "Typeface", "Police";
@@ -194,6 +193,8 @@ words! {
     light: "Light", "Clair";
     dark: "Dark", "Sombre";
     page_number: "Page number", "Numéro de page";
+    zoom: "Zoom", "Zoom";
+    whole_page: "Whole page", "Page entière";
     one_page: "One page", "Une page";
     two_pages: "Two pages", "Deux pages";
     strip: "Strip", "Défilement";
@@ -203,13 +204,13 @@ words! {
     read_on: "Read on", "Lire la suite";
     close_book: "Close the book", "Fermer le livre";
     download: "Download", "Télécharger";
-    download_series: "Download the series", "Télécharger la série";
+    next_three: "The next 3", "Les 3 prochains";
+    all_unread: "All unread", "Tous les non lus";
+    whole_series: "The whole series", "Toute la série";
     cancel_download: "Cancel the download", "Annuler le téléchargement";
     cancel_downloads: "Cancel the downloads", "Annuler les téléchargements";
     remove_download: "Remove the download", "Supprimer le téléchargement";
     remove_downloads: "Remove the downloads", "Supprimer les téléchargements";
-    to_read_away: "To read away from home, download again.",
-        "Pour lire loin de chez vous, il faudra télécharger à nouveau.";
     remove: "Remove", "Supprimer";
     copied: "Downloaded", "Téléchargé";
     waiting: "Waiting", "En attente";
@@ -221,8 +222,9 @@ words! {
     nothing_here: "There is nothing to read here yet.",
         "Il n’y a encore rien à lire ici.";
     nothing_to_read: "Nothing to read yet", "Rien à lire pour l’instant";
-    how_to_start: "Copy your books to the “books” folder of this device, or link your Komga, Kavita, Jellyfin or OPDS server.",
-        "Copiez vos livres dans le dossier «\u{a0}books\u{a0}» de cet appareil, ou reliez votre serveur Komga, Kavita, Jellyfin ou OPDS.";
+    nothing_started: "Nothing under way", "Aucune lecture en cours";
+    how_to_start: "Copy your books to the “books” folder, or link a server.",
+        "Copiez vos livres dans le dossier «\u{a0}books\u{a0}», ou reliez un serveur.";
     link_server: "Link a comic server", "Relier un serveur de BD";
     unreachable: "The comic server isn't answering.", "Le serveur de BD ne répond pas.";
     check_server: "Check that it is turned on, and on the same network.",
@@ -235,26 +237,20 @@ words! {
     try_again: "Try again", "Réessayer";
     quit: "Quit", "Quitter";
     quit_question: "Quit BathynomOS Paper?", "Quitter BathynomOS Paper\u{a0}?";
-    quit_detail: "Your place in each book is kept.",
-        "Votre page est conservée dans chaque livre.";
     sign_out: "Sign out", "Se déconnecter";
-    sign_out_detail: "Your comics stay on the server, and your place in each of them too. The downloads are removed.",
-        "Vos BD restent sur le serveur, et la page où vous en êtes aussi. Les téléchargements sont supprimés.";
-    sign_out_detail_places: "Your comics stay on the server. Your place in each of them and the downloads are removed.",
-        "Vos BD restent sur le serveur. La page où vous en êtes dans chacune et les téléchargements sont supprimés.";
+    sign_out_detail: "The downloads are removed.", "Les téléchargements seront supprimés.";
+    sign_out_detail_places: "Your place in each book and the downloads are removed.",
+        "Votre page dans chaque livre et les téléchargements seront supprimés.";
     places_question: "Where do you want to resume?", "D’où voulez-vous reprendre\u{a0}?";
-    places_detail: "You have read this on another device too.",
-        "Vous l’avez aussi lu sur un autre appareil.";
     at_the_start: "At the start", "Au début";
     at_the_end: "At the end", "À la fin";
     damaged: "This book is damaged", "Ce livre est endommagé";
-    damaged_detail: "Its pages cannot be read.", "Ses pages sont illisibles.";
     page_missing: "This page cannot be read.", "Cette page est illisible.";
     cannot_open: "This book cannot be opened", "Impossible d’ouvrir ce livre";
     unsupported: "Its file is protected, or of a kind that is not supported.",
         "Son fichier est protégé, ou d’un type non pris en charge.";
-    refused: "The server doesn't let your account read it. Ask the person who runs the server, or sign in again in the settings.",
-        "Le serveur ne laisse pas votre compte le lire. Demandez à la personne qui s’occupe du serveur, ou reconnectez-vous dans les réglages.";
+    refused: "Your account on the server cannot read it.",
+        "Votre compte sur le serveur n’y a pas accès.";
     in_a_moment: "Try again in a moment.", "Réessayez dans un instant.";
     servers: "Servers", "Serveurs";
     open: "Open", "Ouvrir";
@@ -267,15 +263,9 @@ words! {
     connected_by_tailscale: "Connected through Tailscale", "Connecté par Tailscale";
     address: "Address", "Adresse";
     address_home: "Address at home", "Adresse à la maison";
-    address_home_detail: "Quicker at home, and without Tailscale. Add it once you are there.",
-        "Plus rapide à la maison, et sans Tailscale. Ajoutez-la une fois sur place.";
     address_away: "Address away from home", "Adresse loin de la maison";
-    address_away_detail: "To read your books when you are not at home, with Tailscale for example.",
-        "Pour lire vos livres quand vous n’êtes pas chez vous, par exemple avec Tailscale.";
-    tailscale_rests: "Tailscale is only on away from home.",
-        "Tailscale ne s’allume que loin de la maison.";
-    tailscale_unknown: "Tailscale no longer knows this e-reader. Edit this address to link it again.",
-        "Tailscale ne connaît plus cette liseuse. Modifiez cette adresse pour la relier.";
+    tailscale_unknown: "Edit this address to link Tailscale again.",
+        "Modifiez cette adresse pour relier Tailscale à nouveau.";
     account: "Account", "Compte";
     name: "Name", "Nom";
     add: "Add", "Ajouter";
@@ -283,17 +273,17 @@ words! {
     change: "Change", "Changer";
     ask_home: "What is the address of this server at home?",
         "Quelle est l’adresse de ce serveur à la maison\u{a0}?";
-    home_detail: "The one it has on your own Wi-Fi, such as 192.168.1.5. Leave it empty if there is none.",
-        "Celle qu’il a sur votre Wi-Fi, par exemple 192.168.1.5. Laissez vide s’il n’en a pas.";
+    home_detail: "Such as 192.168.1.5. Leave it empty if there is none.",
+        "Par exemple 192.168.1.5. Laissez vide s’il n’en a pas.";
     ask_away: "What is the address of this server away from home?",
         "Quelle est l’adresse de ce serveur loin de la maison\u{a0}?";
-    away_detail: "The one it has on Tailscale, for example. Leave it empty if there is none.",
-        "Celle qu’il a sur Tailscale, par exemple. Laissez vide s’il n’en a pas.";
+    away_detail: "The one on Tailscale, for example. Leave it empty if there is none.",
+        "Celle de Tailscale, par exemple. Laissez vide s’il n’en a pas.";
     another_server: "The server at this address doesn’t know your account.",
         "Le serveur à cette adresse ne connaît pas votre compte.";
     link_tailscale: "Link Tailscale", "Relier Tailscale";
-    link_tailscale_detail: "This address goes through Tailscale. Point your phone at this code, sign in, and accept this e-reader. It is not asked each time.",
-        "Cette adresse passe par Tailscale. Visez ce code avec votre téléphone, connectez-vous, et acceptez cette liseuse. Ce ne sera pas demandé à chaque fois.";
+    link_tailscale_detail: "Point your phone at this code, then accept this e-reader.",
+        "Visez ce code avec votre téléphone, puis acceptez cette liseuse.";
     or_open: "Or open this page:", "Ou ouvrez cette page\u{a0}:";
     awaiting_you: "Waiting for you to accept…", "En attente de votre accord…";
     tailscale_failed: "Tailscale could not be installed or linked. Check the Wi-Fi, then try again.",
@@ -301,31 +291,17 @@ words! {
     not_answering: "Not answering", "Ne répond pas";
     in_trouble: "In trouble", "En difficulté";
     reading: "Reading", "Lecture";
-    reading_detail: "The cover, the chapters and the numbers of the pages.",
-        "La couverture, les chapitres et les numéros de page.";
     cover_first: "Cover when a book is resumed", "Couverture en reprenant un livre";
-    cover_first_detail: "Shown full screen before the page, with your current chapter.",
-        "En grand avant la page, avec le chapitre où vous êtes.";
-    chapter_line: "Line of chapters", "Ligne des chapitres";
-    chapter_line_detail: "In the menu of a novel, one mark per chapter.",
-        "Dans le menu d’un roman, une marque par chapitre.";
-    book_line: "Line under the page", "Trait sous la page";
-    book_line_detail: "It gets longer as you read, and a mark shows where the chapter ends.",
-        "Il s’allonge avec le livre, et une marque montre la fin du chapitre.";
+    chapter_line: "Chapters in the menu", "Chapitres dans le menu";
+    book_line: "Progress under the page", "Avancement sous la page";
     update: "Update", "Mise à jour";
     update_now: "Update", "Mettre à jour";
-    update_detail: "Your books, your settings and your place in each book do not change. If the new version does not start, the one before comes back by itself.",
-        "Vos livres, vos réglages et l’endroit où vous en êtes ne changent pas. Si la nouvelle version ne démarre pas, l’ancienne revient d’elle-même.";
     newest: "There is no newer version.", "Il n’y a pas de version plus récente.";
     update_not_found: "The search failed. Check the Wi-Fi, then try again.",
         "La recherche a échoué. Vérifiez le Wi-Fi, puis réessayez.";
     update_failed: "The new version could not be installed. Check the Wi-Fi, then try again.",
         "La nouvelle version n’a pas pu être installée. Vérifiez le Wi-Fi, puis réessayez.";
     printed: "Pages of the printed book", "Pages du livre imprimé";
-    printed_detail: "The numbers of the paper edition, or an estimate.",
-        "Les numéros de l’édition papier, ou une estimation.";
-    server_detail: "Komga, Kavita, Jellyfin or OPDS, on a computer of your home or elsewhere. Several can be linked.",
-        "Komga, Kavita, Jellyfin ou OPDS, sur un ordinateur chez vous ou ailleurs. Vous pouvez en relier plusieurs.";
     link: "Link", "Relier";
     ask_address: "What is the address of your server?",
         "Quelle est l’adresse de votre serveur\u{a0}?";
@@ -333,8 +309,8 @@ words! {
     ask_server_name: "What do you want to call this server?",
         "Comment voulez-vous appeler ce serveur\u{a0}?";
     ask_password: "What is the password?", "Quel est le mot de passe\u{a0}?";
-    address_detail: "Komga, Kavita, Jellyfin or an OPDS catalogue, such as 192.168.1.5 or comics.example.org. Away from home, its address on Tailscale, except for a catalogue.",
-        "Komga, Kavita, Jellyfin ou un catalogue OPDS, par exemple 192.168.1.5 ou comics.example.org. Loin de la maison, son adresse sur Tailscale, sauf pour un catalogue.";
+    address_detail: "Komga, Kavita, Jellyfin or OPDS, such as 192.168.1.5.",
+        "Komga, Kavita, Jellyfin ou OPDS, par exemple 192.168.1.5.";
     no_answer: "Nothing answers at this address.", "Rien ne répond à cette adresse.";
     untrusted: "The certificate of this server cannot be trusted.",
         "Le certificat de ce serveur n’est pas fiable.";
@@ -482,10 +458,10 @@ impl Words {
     pub fn is_back(&self, version: &str) -> String {
         match self.language {
             Language::English => {
-                format!("Version {version} is back, with everything you had.")
+                format!("Version {version} is back.")
             }
             Language::French => {
-                format!("La version {version} est revenue, avec tout ce que vous aviez.")
+                format!("La version {version} est revenue.")
             }
         }
     }
@@ -572,17 +548,39 @@ impl Words {
         }
     }
 
-    pub fn titles(&self, count: usize) -> String {
+    /// What the button does with those that are chosen.
+    pub fn download_all(&self, count: usize, are_novels: bool) -> String {
+        let books = if are_novels {
+            self.books(count)
+        } else {
+            self.volumes(count)
+        };
+        format!("{} {books}", self.download)
+    }
+
+    /// In what is said of a book that comes.
+    pub fn time_left(&self, minutes: u64) -> String {
+        let time = self.duration(minutes);
         match self.language {
-            Language::English => self.counted(count, ["title", "titles"]),
-            Language::French => self.counted(count, ["titre", "titres"]),
+            Language::English => format!("{time} left"),
+            Language::French => format!("encore {time}"),
         }
     }
 
-    pub fn count_authors(&self, count: usize) -> String {
+    /// Of all those that come.
+    pub fn about_time_left(&self, minutes: u64) -> String {
+        let time = self.duration(minutes);
         match self.language {
-            Language::English => self.counted(count, ["author", "authors"]),
-            Language::French => self.counted(count, ["auteur", "auteurs"]),
+            Language::English => format!("About {time} left"),
+            Language::French => format!("Encore {time} environ"),
+        }
+    }
+
+    fn duration(&self, minutes: u64) -> String {
+        match (minutes / 60, minutes % 60) {
+            (0, minutes) => format!("{minutes}{NO_BREAK}min"),
+            (hours, 0) => format!("{hours}{NO_BREAK}h"),
+            (hours, minutes) => format!("{hours}{NO_BREAK}h{NO_BREAK}{minutes:02}"),
         }
     }
 
@@ -624,13 +622,6 @@ impl Words {
             Language::French if progress.finished => format!("Relire {book}"),
             Language::French if progress.is_started() => format!("Reprendre {book}"),
             Language::French => format!("Lire {book}"),
-        }
-    }
-
-    pub fn recent(&self, library: &str) -> String {
-        match self.language {
-            Language::English => format!("Recently added: {library}"),
-            Language::French => format!("Ajoutées récemment{NO_BREAK}: {library}"),
         }
     }
 
