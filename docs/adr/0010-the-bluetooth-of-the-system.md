@@ -10,7 +10,7 @@ Paper is to play audiobooks and podcasts, and later to hear a page turner. A Kin
 - **It is turned on for a use**, which the service counts: 2 for audiobooks, refused to a Kindle that has none (`isAudibleAvailable`), and 1 for the spoken interface. Paper asks for the first where it can, for the second if that did nothing, and turns both off.
 - **A sound is given to `mplay`**, the player of the system, which gives it to the mixer.
 - **Bluetooth has a thread of its own**, and each step an end: the service may not answer. The commands of `lipc` give up by themselves, after twenty seconds at most. The light, the Wi-Fi and the pages never wait for it, nor does Paper wait more than two seconds for it to end.
-- **It stays as the reader left it**, off at first, and comes back with the device after a sleep.
+- **It stays as the reader left it**, off at first, and comes back with the device after a sleep, even where the service had turned it off for want of a sound. Awake, Paper leaves the service that choice.
 - **What fails is explained in the log**, with the last lines of the system about it. They are those written since the reader asked, without the addresses nor the names of what was seen.
 
 ## Alternatives rejected
