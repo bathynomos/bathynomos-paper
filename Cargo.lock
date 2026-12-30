@@ -183,7 +183,7 @@ dependencies = [
 
 [[package]]
 name = "bathynomos-ink"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "bathynomos-reader-core",
  "kurbo",
@@ -193,7 +193,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-kit"
 version = "0.4.5"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=82af788c0683f22b4250ec2aed59c93ead94c938#82af788c0683f22b4250ec2aed59c93ead94c938"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=a57dfa474c9c3d8fb1f072da8b31b8d25ded21e5#a57dfa474c9c3d8fb1f072da8b31b8d25ded21e5"
 dependencies = [
  "bathynomos-controller",
  "fs4",
@@ -216,7 +216,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-novel"
 version = "0.4.5"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=82af788c0683f22b4250ec2aed59c93ead94c938#82af788c0683f22b4250ec2aed59c93ead94c938"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=a57dfa474c9c3d8fb1f072da8b31b8d25ded21e5#a57dfa474c9c3d8fb1f072da8b31b8d25ded21e5"
 dependencies = [
  "hypher",
  "image",
@@ -230,7 +230,7 @@ dependencies = [
 
 [[package]]
 name = "bathynomos-paper"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "bathynomos-design",
@@ -256,7 +256,7 @@ dependencies = [
 
 [[package]]
 name = "bathynomos-paper-kindle"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "bathynomos-ink",
@@ -274,7 +274,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-reader-core"
 version = "0.4.5"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=82af788c0683f22b4250ec2aed59c93ead94c938#82af788c0683f22b4250ec2aed59c93ead94c938"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=a57dfa474c9c3d8fb1f072da8b31b8d25ded21e5#a57dfa474c9c3d8fb1f072da8b31b8d25ded21e5"
 dependencies = [
  "base64 0.22.1",
  "bathynomos-book-files",
@@ -306,7 +306,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-reader-pdf"
 version = "0.4.5"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=82af788c0683f22b4250ec2aed59c93ead94c938#82af788c0683f22b4250ec2aed59c93ead94c938"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=a57dfa474c9c3d8fb1f072da8b31b8d25ded21e5#a57dfa474c9c3d8fb1f072da8b31b8d25ded21e5"
 dependencies = [
  "anyhow",
  "hayro",
@@ -2664,7 +2664,7 @@ checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
 
 [[package]]
 name = "xtask"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
