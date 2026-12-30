@@ -18,7 +18,7 @@ use crate::finger;
 use crate::framework;
 use crate::screen::Screen;
 use crate::system::{self, MOST_LIGHT, System};
-use bathynomos_paper::device::{Device, Light, Refresh, Status, Tell};
+use bathynomos_paper::device::{Address, Device, Light, Refresh, Status, Tell};
 
 /// What opens Paper: it follows the version that is fetched.
 const START: &[u8] = include_bytes!("../package/extension/start.sh");
@@ -127,6 +127,30 @@ impl Device for Kindle {
 
     fn forget_network(&mut self, name: &str) {
         self.system.forget_network(name);
+    }
+
+    fn set_bluetooth(&mut self, is_on: bool) {
+        self.system.set_bluetooth(is_on);
+    }
+
+    fn search_nearby(&mut self) {
+        self.system.bluetooth.search();
+    }
+
+    fn connect(&mut self, address: &Address) {
+        self.system.bluetooth.connect(address);
+    }
+
+    fn disconnect(&mut self, address: &Address) {
+        self.system.bluetooth.disconnect(address);
+    }
+
+    fn forget_nearby(&mut self, address: &Address) {
+        self.system.bluetooth.forget(address);
+    }
+
+    fn play_sound(&mut self) {
+        self.system.bluetooth.play_sound();
     }
 
     fn set_time(&mut self, time: Timestamp) {

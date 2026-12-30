@@ -37,12 +37,14 @@ use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp, Zoned};
 use tracing::{error, warn};
 
-use crate::action::{Action, Ask, Gauge, Leaf, Networks, Pick, Queued, Side, Sort, Switch, Tab};
+use crate::action::{
+    Action, Ask, Devices, Gauge, Leaf, Networks, Pick, Queued, Side, Sort, Switch, Tab,
+};
 use crate::back::{Back, Place};
 use crate::books;
 use crate::choosing::Choosing;
 use crate::clock::{self, Told};
-use crate::device::{Device, Event, Found, Light, Network, Refresh};
+use crate::device::{Device, Event, Found, Light, Link, Nearby, Network, Refresh};
 use crate::finishing::{Finishing, PUT_OFF};
 use crate::last::{Last, Named};
 use crate::library::Browse;
@@ -301,6 +303,8 @@ pub struct App<D> {
     has_chosen_offline: bool,
     /// The network that a question is about.
     network: Option<Found>,
+    /// What a question is about, reached by Bluetooth.
+    nearby: Option<Nearby>,
     /// The book that was read last, to know when another is opened.
     opened: Option<Key>,
     resume: Option<Resume>,
@@ -493,6 +497,7 @@ impl<D: Device> App<D> {
             turned_on: Instant::now(),
             has_chosen_offline: false,
             network: None,
+            nearby: None,
             opened: None,
             resume: None,
             notice: None,
@@ -1100,6 +1105,11 @@ impl<D: Device> App<D> {
         if self.leaf == Some(Leaf::Wifi) {
             self.now.status.wifi.keep_order(seen);
         }
+        self.nearby = self.nearby.take().and_then(|asked| {
+            let found = self.now.status.bluetooth.iter().flat_map(|it| &it.found);
+            let mut found = found.filter(|it| matches!(it.link, Link::Known | Link::Connected));
+            found.find(|it| it.address == asked.address).cloned()
+        });
         let is_connected = |network| network == Network::Connected;
         if let Some(tailscale) = &self.tailscale
             && !is_connected(self.now.status.network)
@@ -1328,6 +1338,40 @@ impl<D: Device> App<D> {
         self.draw_in(Duration::ZERO);
     }
 
+    fn answer_for_devices(&mut self, action: Devices) {
+        let Some(bluetooth) = &self.now.status.bluetooth else {
+            return;
+        };
+        let nearby = self.nearby.take();
+        match (action, nearby) {
+            (Devices::Turn, _) => self.device.set_bluetooth(!bluetooth.is_on),
+            (Devices::Search, _) => self.device.search_nearby(),
+            (Devices::Choose(at), _) => {
+                let found = bluetooth.found.get(at).cloned();
+                match found {
+                    Some(found) if matches!(found.link, Link::Known | Link::Connected) => {
+                        self.nearby = Some(found);
+                    }
+                    Some(found) if found.link != Link::UnderWay => {
+                        self.device.connect(&found.address);
+                    }
+                    _ => {}
+                }
+            }
+            (Devices::Connect, Some(nearby)) => self.device.connect(&nearby.address),
+            (Devices::Disconnect, Some(nearby)) => self.device.disconnect(&nearby.address),
+            (Devices::Forget, Some(nearby)) => self.device.forget_nearby(&nearby.address),
+            (Devices::PlaySound, Some(nearby)) => {
+                self.device.play_sound();
+                // The reader may want to hear it again.
+                self.nearby = Some(nearby);
+            }
+            (_, None) => {}
+        }
+        self.look_at_status();
+        self.draw_in(Duration::ZERO);
+    }
+
     fn slide(&mut self, place: Rect, action: Action, touch: Touch) {
         // The light follows the finger, and nothing is drawn on the way.
         let has_left = touch.phase == Phase::Up;
@@ -1381,7 +1425,8 @@ impl<D: Device> App<D> {
     fn is_busy(&self) -> bool {
         let state = &self.session.state;
         let is_over = self.now.is_open || self.has_card() || self.resume.is_some();
-        let is_asked = self.asked.is_some() || self.network.is_some() || self.typing.is_some();
+        let is_asked = self.asked.is_some() || self.typing.is_some();
+        let is_asked = is_asked || self.network.is_some() || self.nearby.is_some();
         is_over || is_asked || state.dialog().is_some() || self.is_entering()
     }
 
@@ -1498,7 +1543,8 @@ impl<D: Device> App<D> {
         }
         (self.browse.author, self.browse.card) = (None, None);
         (self.queue.card, self.choosing) = (None, None);
-        (self.leaf, self.typing, self.network) = (None, None, None);
+        (self.leaf, self.typing) = (None, None);
+        (self.network, self.nearby) = (None, None);
         self.leave_question();
         let top = match tab {
             Tab::Home => Top::Home,
@@ -1818,6 +1864,7 @@ impl<D: Device> App<D> {
             }
             Action::Switch(switch) => self.switch(switch),
             Action::Networks(action) => self.answer_for_networks(action),
+            Action::Devices(action) => self.answer_for_devices(action),
             Action::Clock(part, is_up) => {
                 self.tell_time();
                 if let Some(time) = clock::turn(&self.time, part, is_up) {
@@ -1883,8 +1930,8 @@ impl<D: Device> App<D> {
                 self.leave_question();
                 self.draw_in(Duration::ZERO);
             }
-            Action::Dismiss if self.network.is_some() => {
-                self.network = None;
+            Action::Dismiss if self.network.is_some() || self.nearby.is_some() => {
+                (self.network, self.nearby) = (None, None);
                 self.draw_in(Duration::ZERO);
             }
             Action::Dismiss if self.queue.card.is_some() => {
@@ -2020,6 +2067,7 @@ impl<D: Device> App<D> {
             typing: self.typing.as_ref(),
             asked: self.asked,
             network: self.network.as_ref(),
+            nearby: self.nearby.as_ref(),
             stage: self.stage.as_ref(),
             is_unknown: self.is_unknown,
             update: self.updates.as_ref().map(Updates::standing),

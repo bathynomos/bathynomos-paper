@@ -6,7 +6,7 @@ use bathynomos_reader_core::state::Setting;
 
 use super::choices::choices;
 use super::parts::{Answer, back, entry, head, tabs, titled};
-use super::{Scene, clock, update, wifi};
+use super::{Scene, bluetooth, clock, update, wifi};
 use crate::action::{Action, Ask, Gauge, Leaf, Switch};
 use crate::paint::{BETWEEN, BUTTON, FADED, Painter, Pill, SIDE, Size, icon_only};
 use crate::status;
@@ -15,7 +15,7 @@ use crate::words::Language;
 use crate::zones;
 
 /// The height of the line of a category, its icon, and where its name starts.
-const LINE: i32 = 164;
+const LINE: i32 = 140;
 const ICON: i32 = 60;
 const NAME: i32 = SIDE + 104;
 
@@ -26,6 +26,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     match scene.leaf {
         None => categories(paint, scene),
         Some(Leaf::Wifi) => wifi::draw(paint, scene),
+        Some(Leaf::Bluetooth) => bluetooth::draw(paint, scene),
         Some(Leaf::Reading) => reading(paint, scene),
         Some(Leaf::Display) => display(paint, scene),
         Some(Leaf::Locale) => locale(paint, scene),
@@ -44,34 +45,44 @@ fn categories(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     let settings = scene.state.settings().into_iter();
     let servers = settings.take_while(|it| *it != Setting::Servers).count();
     let mut top = head(paint, scene, words.settings);
+    let bluetooth = scene.now.status.bluetooth.as_ref();
+    let bluetooth = bluetooth.map(|it| status::bluetooth(it, words));
+    let bluetooth = bluetooth.as_deref().map(|told| {
+        let action = Action::Leaf(Leaf::Bluetooth);
+        ("bluetooth", words.bluetooth, told, action)
+    });
     for (icon, title, detail, action) in [
-        (
+        Some((
             "wifi-high",
             words.wifi,
             &*status::connection(scene.now, words),
             Action::Leaf(Leaf::Wifi),
-        ),
-        (
+        )),
+        bluetooth,
+        Some((
             "cloud",
             words.servers,
-            &scene.state.server_names().join(", "),
+            &*scene.state.server_names().join(", "),
             Action::Choose(servers, 0),
-        ),
-        ("book-open", words.reading, "", Action::Leaf(Leaf::Reading)),
-        (
+        )),
+        Some(("book-open", words.reading, "", Action::Leaf(Leaf::Reading))),
+        Some((
             "device-tablet",
             words.display,
             "",
             Action::Leaf(Leaf::Display),
-        ),
-        ("globe", words.locale, "", Action::Leaf(Leaf::Locale)),
-        (
+        )),
+        Some(("globe", words.locale, "", Action::Leaf(Leaf::Locale))),
+        Some((
             "gear-six",
             words.system,
             THIS_VERSION,
             Action::Leaf(Leaf::System),
-        ),
-    ] {
+        )),
+    ]
+    .into_iter()
+    .flatten()
+    {
         top = category(paint, top, icon, (title, detail), action);
     }
     let mut left = paint.px(SIDE);

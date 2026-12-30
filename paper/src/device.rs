@@ -1,5 +1,6 @@
 //! What the application asks of the device that it runs on.
 
+use std::fmt;
 use std::io;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -41,6 +42,8 @@ pub struct Status {
     /// Of the one that the device is connected to, where it is known.
     pub network_name: Option<String>,
     pub wifi: Wifi,
+    /// `None` where the device has none.
+    pub bluetooth: Option<Bluetooth>,
 }
 
 impl Wifi {
@@ -83,6 +86,50 @@ pub struct Wifi {
     pub is_searching: bool,
     /// The network that the reader wants last, until it is joined.
     pub joining: Option<(String, Joining)>,
+}
+
+/// Of what is reached by Bluetooth. The log leaves it out: it may be that of anybody.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Address(pub String);
+
+impl fmt::Debug for Address {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("Address")
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Link {
+    /// The device only hears it.
+    Heard,
+    /// The device can be connected to it again by itself.
+    Known,
+    UnderWay,
+    Connected,
+    Refused,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Nearby {
+    pub address: Address,
+    pub name: String,
+    pub link: Link,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Bluetooth {
+    pub is_on: bool,
+    /// The reader turned it on, and it did not.
+    pub has_failed: bool,
+    pub is_searching: bool,
+    /// Those that the device knows, then what the last search heard.
+    pub found: Vec<Nearby>,
+}
+
+impl Bluetooth {
+    pub fn connected(&self) -> Option<&Nearby> {
+        self.found.iter().find(|it| it.link == Link::Connected)
+    }
 }
 
 /// In the steps of the device, from 0 to [`Device::most_light`].
@@ -159,6 +206,16 @@ pub trait Device {
     /// Without a password, one that is known or has none.
     fn join_network(&mut self, name: &str, password: Option<&str>);
     fn forget_network(&mut self, name: &str);
+    /// Leaves airplane mode if need be. [`Event::Status`] tells what comes of it, and of
+    /// those below.
+    fn set_bluetooth(&mut self, is_on: bool);
+    fn search_nearby(&mut self);
+    /// Has what is at this address play the sounds of the device.
+    fn connect(&mut self, address: &Address);
+    fn disconnect(&mut self, address: &Address);
+    fn forget_nearby(&mut self, address: &Address);
+    /// Plays a short sound, for the reader to hear where it comes from.
+    fn play_sound(&mut self);
     /// Has the device sleep now, which [`Event::Asleep`] tells.
     fn sleep(&mut self);
     /// Has it be awake, whatever it does.

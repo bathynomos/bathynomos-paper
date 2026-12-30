@@ -14,6 +14,7 @@ use std::{fmt, io};
 use jiff::Timestamp;
 use tracing::warn;
 
+use crate::bluetooth::Service;
 use crate::cover::Cover;
 use crate::finger::Grip;
 use crate::lipc::{self, Property, Table, Value, Watch};
@@ -58,8 +59,7 @@ pub const MOST_LIGHT: u8 = 24;
 /// is awake.
 const CODE: &str = "/var/local/system/userpasswdenabled";
 
-/// Unverified: that a real button that is held gives `PowerButtonHeld`, as
-/// `powerd_test -h` does, and an empty battery `battLevelCrit`.
+/// Unverified: that a real empty battery gives `battLevelCrit`, as `powerd_test` does.
 const POWER_EVENTS: &str = "goingToScreenSaver,readyToSuspend,outOfScreenSaver,charging,notCharging,PowerButtonHeld,battLevelCrit";
 const NETWORK_EVENTS: &str = "cmStateChange,cmConnected,cmConnectionFailed,scanComplete";
 /// How long a network has to let the device in: some never answer.
@@ -187,6 +187,7 @@ pub struct System {
     orders: Sender<Order>,
     worker: Option<JoinHandle<()>>,
     known: Arc<Mutex<Known>>,
+    pub bluetooth: Service,
     _watches: [Watch; 2],
 }
 
@@ -259,6 +260,7 @@ fn status() -> Status {
         } else {
             Wifi::default()
         },
+        bluetooth: None,
     }
 }
 
@@ -666,13 +668,21 @@ impl System {
             .spawn(move || worker.follow())?;
         let order = orders.clone();
         let tell_power = Arc::clone(tell);
+        let bluetooth = Service::start(tell)?;
+        let sleeper = bluetooth.sleeper();
         let power = lipc::watch("com.lab126.powerd", POWER_EVENTS, move |event| {
-            let what = match event {
-                Some("goingToScreenSaver") => Order::Asleep,
+            let what = match event.map(|(name, _)| name) {
+                Some("goingToScreenSaver") => {
+                    sleeper.tell(false);
+                    Order::Asleep
+                }
                 Some("PowerButtonHeld") => return tell_power(Event::Held),
                 Some("battLevelCrit") => return tell_power(Event::Emptied),
                 Some("readyToSuspend") => return tell_power(Event::Stopping),
-                Some("outOfScreenSaver") => Order::Awake,
+                Some("outOfScreenSaver") => {
+                    sleeper.tell(true);
+                    Order::Awake
+                }
                 Some(_) => Order::Look,
                 None => {
                     // Asleep, the system would not get the finger back.
@@ -684,7 +694,7 @@ impl System {
         })?;
         let order = orders.clone();
         let network = lipc::watch("com.lab126.wifid", NETWORK_EVENTS, move |event| {
-            let what = match event {
+            let what = match event.map(|(name, _)| name) {
                 Some("cmConnected") => Order::Settled { has_failed: false },
                 Some("cmConnectionFailed") => Order::Settled { has_failed: true },
                 Some(_) => Order::Look,
@@ -702,6 +712,7 @@ impl System {
             orders,
             worker: Some(worker),
             known,
+            bluetooth,
             _watches: [power, network],
         })
     }
@@ -720,7 +731,10 @@ impl System {
     }
 
     pub fn status(&self) -> Status {
-        self.known().status
+        Status {
+            bluetooth: self.bluetooth.known(),
+            ..self.known().status
+        }
     }
 
     pub fn light(&self) -> Light {
@@ -742,6 +756,13 @@ impl System {
 
     pub fn set_wifi(&self, is_on: bool) {
         self.turn(if is_on { Radio::On } else { Radio::Off });
+    }
+
+    pub fn set_bluetooth(&self, is_on: bool) {
+        if is_on && self.known().status.network == Network::Airplane {
+            self.turn(Radio::Off);
+        }
+        self.bluetooth.switch(is_on);
     }
 
     fn turn(&self, to: Radio) {

@@ -157,6 +157,11 @@ words! {
     counting_pages: "Counting pages…", "Calcul des pages…";
     wifi: "Wi-Fi", "Wi-Fi";
     is_off: "Off", "Désactivé";
+    is_on: "On", "Activé";
+    bluetooth: "Bluetooth", "Bluetooth";
+    not_turned_on: "Could not turn on", "Activation impossible";
+    test_sound: "Test the sound", "Tester le son";
+    disconnect: "Disconnect", "Déconnecter";
     connected: "Connected", "Connecté";
     not_connected: "Not connected", "Pas connecté";
     saved: "Saved", "Enregistré";
@@ -165,6 +170,7 @@ words! {
     search_now: "Search", "Rechercher";
     searching: "Searching…", "Recherche…";
     no_network: "No network was found.", "Aucun réseau trouvé.";
+    no_device: "No device was found.", "Aucun appareil trouvé.";
     patience: "Sleep", "Mise en veille";
     date_and_time: "Date and time", "Date et heure";
     network_time: "Set automatically", "Régler automatiquement";

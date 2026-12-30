@@ -9,7 +9,8 @@ use bathynomos_reader_core::state::{Dialog, State, Unreadable};
 
 use super::Scene;
 use super::parts::label;
-use crate::action::{Action, Ask, Networks};
+use crate::action::{Action, Ask, Devices, Networks};
+use crate::device::Link;
 use crate::paint::{BUTTON, FADED, ICON, Painter, Size};
 use crate::words::Words;
 use crate::zones;
@@ -148,6 +149,26 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
         };
         ask(paint, words, &question, true, |at| {
             Action::Networks(answers[at].1)
+        });
+    } else if let Some(nearby) = scene.nearby {
+        let forget = (words.forget, Devices::Forget);
+        let answers = if nearby.link == Link::Connected {
+            vec![
+                (words.test_sound, Devices::PlaySound),
+                (words.disconnect, Devices::Disconnect),
+                forget,
+            ]
+        } else {
+            vec![(words.join, Devices::Connect), forget]
+        };
+        let question = Question {
+            title: nearby.name.clone(),
+            detail: "",
+            answers: answers.iter().map(|(it, _)| (*it).to_owned()).collect(),
+            icons: &[],
+        };
+        ask(paint, words, &question, true, |at| {
+            Action::Devices(answers[at].1)
         });
     } else if scene.is_zone_asked {
         let language = words.language();

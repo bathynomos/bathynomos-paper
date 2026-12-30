@@ -1,6 +1,6 @@
 # 0009: Started in place of the interface of the maker
 
-Status: accepted (2026-12-30), and tried that day on the firmware of a Kindle in an emulator. To be tried on a real one before it is offered there.
+Status: accepted (2026-12-30), and tried that day in an emulator, then on a real Kindle.
 
 ## Context
 With [ADR 0003](0003-opened-above-the-interface-of-the-maker.md), a Kindle that is turned on starts the interface of the maker, shows it, and then covers it with Paper. It takes a minute, is seen for a moment, and keeps about 100 MB and half of the work of the processor at rest for something nobody looks at. It started first so that something is behind a Paper that fails.
@@ -24,7 +24,7 @@ With [ADR 0003](0003-opened-above-the-interface-of-the-maker.md), a Kindle that 
 - The device uses about 110 MB in place of 230 at home.
 - What the interface of the maker did for the system and nobody asks for yet is not known in full: the warning of a drive that is full is one.
 
-Tried in the emulator: a start, sleep and wake, a button that is held, restart, power off, an empty battery, a computer that takes the drive and gives it back, and Paper left for the usual home. `kindle/package/check-startup.sh` plays the failures, the power cuts and the updates under a real Upstart. Not tried: a real Kindle, its button, its cable, and the deep sleep after some minutes, which the emulator does not have.
+Tried in the emulator: a start, sleep and wake, a button that is held, restart, power off, an empty battery, a computer that takes the drive and gives it back, and Paper left for the usual home. `kindle/package/check-startup.sh` plays the failures, the power cuts and the updates under a real Upstart. Then on a real one: the start, the button, the cable, and a sleep of some minutes. Not tried: a whole night asleep, and a battery that is really empty.
 
 ## What would change it
 Another interface that starts in another way: the later firmwares were not looked at.

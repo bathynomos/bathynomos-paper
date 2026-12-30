@@ -1,5 +1,11 @@
 # What is new
 
+## 0.7.0
+
+### Paper
+
+- Bluetooth has its page in the settings: search for headphones or a speaker, connect them, and hear a short sound to check. Audiobooks will come later.
+
 ## 0.6.0
 
 ### Paper

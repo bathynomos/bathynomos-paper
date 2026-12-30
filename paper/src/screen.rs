@@ -1,5 +1,6 @@
 //! What each screen shows.
 
+mod bluetooth;
 pub mod cable;
 mod choices;
 mod clock;
@@ -33,7 +34,7 @@ use jiff::Zoned;
 
 use crate::action::{Action, Ask, Leaf};
 use crate::choosing::Choosing;
-use crate::device::Found;
+use crate::device::{Found, Nearby};
 use crate::library::Browse;
 use crate::options::Options;
 use crate::pace::Left;
@@ -78,6 +79,8 @@ pub struct Scene<'a> {
     pub asked: Option<Ask>,
     /// The network that a question is about.
     pub network: Option<&'a Found>,
+    /// What a question is about, reached by Bluetooth.
+    pub nearby: Option<&'a Nearby>,
     /// What is awaited to go through Tailscale, when it is.
     pub stage: Option<&'a Stage>,
     /// Tailscale does not know this device any more.

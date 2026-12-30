@@ -1,5 +1,11 @@
 # Nouveautés
 
+## 0.7.0
+
+### Paper
+
+- Le Bluetooth a sa page dans les paramètres : cherchez un casque ou une enceinte, connectez-le, et écoutez un son court pour vérifier. Les livres audio viendront plus tard.
+
 ## 0.6.0
 
 ### Paper

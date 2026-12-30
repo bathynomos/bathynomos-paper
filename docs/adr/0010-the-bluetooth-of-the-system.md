@@ -1,0 +1,29 @@
+# 0010: The Bluetooth of the system
+
+Status: accepted (2026-12-30). To be confirmed by real headphones: the emulator has no radio.
+
+## Context
+Paper is to play audiobooks and podcasts, and later to hear a page turner. A Kindle with Bluetooth has no speaker nor sound card. Its system has jobs of its own for it, which run without the interface of its maker: `btmanagerd` holds the radio, `acsbtfd` pairs and connects, `audiomgrd` mixes the sounds and sends them.
+
+## Decision
+- **Paper drives `com.lab126.btfd`**, the service of `acsbtfd`, by its properties, and replaces nothing of it. The orders and the events are those of the maker's own page.
+- **It is turned on for a use**, which the service counts: 2 for audiobooks, refused to a Kindle that has none (`isAudibleAvailable`), and 1 for the spoken interface. Paper asks for the first where it can, for the second if that did nothing, and turns both off.
+- **A sound is given to `mplay`**, the player of the system, which gives it to the mixer.
+- **Bluetooth has a thread of its own**, and each step an end: the service may not answer. The light, the Wi-Fi and the pages never wait for it, nor does Paper wait more than two seconds for it to end.
+- **It stays as the reader left it**, off at first, and comes back with the device after a sleep.
+- **What fails is explained in the log**, with the last lines of the system about it. The names and the addresses of what is around are left out.
+
+## Alternatives rejected
+- **`ace_bt_cli`**, the maker's tool for tests: it reads one order at a time from a prompt, and beside the service, which goes on.
+- **The stack of [kindle-hid-passthrough](https://github.com/zampierilucas/kindle-hid-passthrough)**: it takes the radio from the system, without any sound.
+- **`triggerBTscan`** to search: on later firmwares it pairs by itself with what it finds.
+
+## Consequences
+- The service only finds what plays sounds. A page turner needs another way.
+- What works follows the firmware: later ones count more uses.
+
+## What was tried
+The service of the firmware 5.14.2 was read, and its orders played in [eink-emulator](https://github.com/katadelos/eink-emulator) with a stand-in for it: turning on and off, searching, pairing, a refusal, a connection, the sound, a service that never answers, sleep and wake. The service itself was then turned on there: it starts, and Paper tells that the radio does not follow.
+
+## What would change it
+A page turner that the service cannot connect while it plays.

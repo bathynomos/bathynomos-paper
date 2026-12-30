@@ -75,6 +75,7 @@ pub enum Action {
     Leaf(Leaf),
     Switch(Switch),
     Networks(Networks),
+    Devices(Devices),
     /// Looks for a newer version, fetches it or starts it, whichever comes next.
     Update,
     /// Stops fetching it.
@@ -137,6 +138,7 @@ pub enum Ask {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Leaf {
     Wifi,
+    Bluetooth,
     Reading,
     Display,
     /// The language, and all that depends on where the reader is.
@@ -155,7 +157,12 @@ impl Leaf {
     /// The one that leads to it, but for the settings.
     pub const fn above(self) -> Option<Self> {
         match self {
-            Self::Wifi | Self::Reading | Self::Display | Self::Locale | Self::System => None,
+            Self::Wifi
+            | Self::Bluetooth
+            | Self::Reading
+            | Self::Display
+            | Self::Locale
+            | Self::System => None,
             Self::Languages | Self::Clock | Self::Regions => Some(Self::Locale),
             Self::Update | Self::About => Some(Self::System),
             Self::Cities(_) => Some(Self::Regions),
@@ -213,6 +220,21 @@ pub enum Networks {
     Choose(usize),
     /// These two are for the one that was chosen.
     Join,
+    Forget,
+}
+
+/// What can be done on the page of Bluetooth.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Devices {
+    /// Turns Bluetooth on or off.
+    Turn,
+    Search,
+    /// One of those that were found.
+    Choose(usize),
+    /// These are for the one that was chosen.
+    Connect,
+    PlaySound,
+    Disconnect,
     Forget,
 }
 
