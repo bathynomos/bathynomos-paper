@@ -6,6 +6,8 @@ mod cover;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod device;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
+mod drive;
+#[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod finger;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod lipc;
@@ -14,22 +16,26 @@ mod screen;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod system;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
-mod usb;
-
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod run {
     use std::env;
     use std::path::PathBuf;
+    use std::sync::mpsc::RecvTimeoutError;
     use std::sync::{Arc, mpsc};
+    use std::time::Duration;
 
     use crate::device::Kindle;
-    use crate::usb;
+    use crate::drive::Drive;
+    use crate::lipc;
     use anyhow::{Context, anyhow};
     use bathynomos_paper::app::{self, App, End, Happening};
-    use bathynomos_paper::device::Tell;
+    use bathynomos_paper::cable::Waiting;
+    use bathynomos_paper::device::{Event, Tell};
+    use bathynomos_paper::screen::cable::Cable;
     use bathynomos_paper::update::Package;
-    use bathynomos_paper::words::Language;
+    use bathynomos_paper::words::{Language, Words};
     use clap::Parser;
+    use tracing::warn;
 
     #[derive(Debug, Parser)]
     #[command(version, about)]
@@ -47,11 +53,10 @@ mod run {
         /// The package that a computer copied, whose newer versions are put with those programs.
         #[arg(long, requires = "programs")]
         package: Option<PathBuf>,
-        /// Shows the drive to computers through this directory, which `usb.sh` made.
-        #[arg(long, requires = "drive")]
+        /// What `start.sh` gave before the version 0.4.0, for the cable. It may be that old.
+        #[arg(long, hide = true)]
         usb: Option<PathBuf>,
-        /// The drive that computers see.
-        #[arg(long)]
+        #[arg(long, hide = true)]
         drive: Option<PathBuf>,
         /// Shows the books of these directories.
         #[arg(value_name = "DIRECTORY", required = true)]
@@ -69,11 +74,69 @@ mod run {
         "version",
     ];
 
+    /// What `start.sh` tells of the cable: a computer may ask for the drive, or it is to
+    /// have it now. Versions that know nothing of it are not disturbed.
+    const CABLE: &str = "PAPER_CABLE";
+    const USB: &str = "com.lab126.hal";
+
     pub fn run() -> anyhow::Result<End> {
         let cli = Cli::parse();
         let locale = env::var("LANG").unwrap_or_default();
+        let words = Language::of_locale(&locale).words();
+        match env::var(CABLE).as_deref() {
+            Ok("given") => give(&cli, words),
+            Ok("followed") => read(cli, &locale, words, true),
+            _ => read(cli, &locale, words, false),
+        }
+    }
+
+    /// Has a computer use the drive, until it is back.
+    fn give(cli: &Cli, words: &'static Words) -> anyhow::Result<End> {
+        /// The port is looked at this often: the system may not tell what happens there.
+        const EVERY: Duration = Duration::from_secs(1);
+
+        let drive = Drive::find().context("the drive is not known")?;
+        let (tell, events) = mpsc::channel();
+        let (hear, left) = (tell.clone(), tell);
+        let hear: Tell = Arc::new(move |event| {
+            hear.send(Some(event)).ok();
+        });
+        let device = Kindle::open(&hear, Vec::new(), None).context("cannot take the screen")?;
+        let mut waiting = Waiting::start(device, words, &cli.kept)?;
+        let _watch = lipc::watch(USB, "usbUnconfigured", move |event| {
+            if event.is_some() {
+                left.send(None).ok();
+            }
+        })?;
+        if !drive.give()? {
+            waiting.end();
+            return Ok(End::Left);
+        }
+        loop {
+            match events.recv_timeout(EVERY) {
+                Ok(Some(event)) => waiting.hear(event)?,
+                Ok(None) => break,
+                Err(RecvTimeoutError::Timeout) if drive.is_given() => waiting.keep_time()?,
+                Err(_) => break,
+            }
+        }
+        drive.take_back(|| {
+            if let Err(error) = waiting.show(Cable::Checked) {
+                warn!(%error, "the reader is not told that the drive is checked");
+            }
+        })?;
+        waiting.end();
+        Ok(End::Left)
+    }
+
+    fn read(
+        cli: Cli,
+        locale: &str,
+        words: &'static Words,
+        follows_cable: bool,
+    ) -> anyhow::Result<End> {
         let (tell, happenings) = mpsc::channel();
-        let package = cli.package.zip(cli.programs.clone());
+        let package = cli.package.clone().zip(cli.programs.clone());
         let package = package.map(|(copied, fetched)| Package {
             file: FILE,
             key: include_bytes!("../package/release.pub"),
@@ -82,17 +145,23 @@ mod run {
             copied,
             fetched,
         });
-        let opened = app::open(&cli.kept, cli.programs.as_deref(), package, &locale, &tell)?;
+        let opened = app::open(&cli.kept, cli.programs.as_deref(), package, locale, &tell)?;
         let events = tell.clone();
         // Once the application has ended, nobody waits for them any more.
         let hear: Tell = Arc::new(move |event| {
             events.send(Happening::Device(event)).ok();
         });
-        let device = Kindle::open(&hear, cli.starts).context("cannot take the screen")?;
-        if let Some((usb, drive)) = cli.usb.zip(cli.drive) {
-            usb::start(usb, drive, hear)?;
-        }
-        let words = Language::of_locale(&locale).words();
+        let device =
+            Kindle::open(&hear, cli.starts, cli.package).context("cannot take the screen")?;
+        let _watch = follows_cable
+            .then(|| {
+                lipc::watch(USB, "usbConfigured", move |event| {
+                    if event.is_some() {
+                        hear(Event::Computer);
+                    }
+                })
+            })
+            .transpose()?;
         App::start(device, words, opened, cli.directories, &tell)?
             .run(&happenings)
             .map_err(|error| anyhow!(error).context("the screen shows nothing any more"))
@@ -108,6 +177,7 @@ fn main() -> std::process::ExitCode {
 
     /// As `start.sh` knows it.
     const START_AGAIN: u8 = 75;
+    const DRIVE_WANTED: u8 = 76;
 
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     tracing_subscriber::fmt()
@@ -118,6 +188,7 @@ fn main() -> std::process::ExitCode {
     match run::run() {
         Ok(End::Left) => ExitCode::SUCCESS,
         Ok(End::Updated) => ExitCode::from(START_AGAIN),
+        Ok(End::Wanted) => ExitCode::from(DRIVE_WANTED),
         Err(error) => {
             tracing::error!("{error:#}");
             ExitCode::FAILURE

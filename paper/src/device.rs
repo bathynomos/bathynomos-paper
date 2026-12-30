@@ -127,10 +127,8 @@ pub enum Event {
     Stopping,
     /// The screen is the application's again.
     Awake,
-    /// A computer copies a file to the device: told about once a second meanwhile.
-    Copying,
-    /// The books of the device may not be what they were.
-    Books,
+    /// A computer wants the drive of the books, for itself alone.
+    Computer,
     /// The application can do nothing more for the reader, and is to end.
     Quit,
 }
@@ -159,6 +157,8 @@ pub trait Device {
     fn forget_network(&mut self, name: &str);
     /// Has the device sleep now, which [`Event::Asleep`] tells.
     fn sleep(&mut self);
+    /// Has it be awake, whatever it does.
+    fn wake(&mut self);
     /// Sets the clock, which it has once this ends.
     fn set_time(&mut self, time: Timestamp);
     /// The reader touched the screen, which was then drawn again without a fault.

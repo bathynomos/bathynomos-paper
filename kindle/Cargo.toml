@@ -10,7 +10,6 @@ publish.workspace = true
 [dependencies]
 anyhow.workspace = true
 bathynomos-ink.workspace = true
-bathynomos-mtp.workspace = true
 bathynomos-paper.workspace = true
 clap.workspace = true
 jiff.workspace = true

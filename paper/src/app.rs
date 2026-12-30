@@ -27,9 +27,10 @@ use bathynomos_reader_core::picture::Tones;
 use bathynomos_reader_core::reading::{Display, Paged, Reading};
 use bathynomos_reader_core::server::Tunnel;
 use bathynomos_reader_core::session::Session;
-use bathynomos_reader_core::shelf::Key;
+use bathynomos_reader_core::shelf::{Book, Key};
 use bathynomos_reader_core::state::{
-    Asking, DRIVES, Grid, News, Page, Preferences, Question as Asked, Sign, State, Subject, Top,
+    Asking, DRIVES, Grid, News, Page, Preferences, Question as Asked, Row, Sign, State, Subject,
+    Top,
 };
 use bathynomos_reader_core::worker::Kept;
 use jiff::tz::TimeZone;
@@ -37,7 +38,8 @@ use jiff::{SignedDuration, Timestamp, Zoned};
 use tracing::{error, warn};
 
 use crate::action::{Action, Gauge, Leaf, Networks, Pick, Queued, Side, Sort, Switch, Tab};
-use crate::books::Books;
+use crate::back::{Back, Place};
+use crate::books;
 use crate::choosing::Choosing;
 use crate::clock::{self, Told};
 use crate::device::{Device, Event, Found, Light, Network, Refresh};
@@ -48,6 +50,7 @@ use crate::options::Chosen;
 use crate::pace::Pace;
 use crate::paint::{DRAWN_FOR, Painter, share_at, share_of};
 use crate::pictures::{Came, Pictures};
+use crate::screen::cable::{self, Cable};
 use crate::screen::resume::{self, Drawn};
 use crate::screen::{self, LIBRARY, List, Queue, Scene, Strip, keyboard, sleep};
 use crate::status::{self, Now};
@@ -125,6 +128,8 @@ pub enum End {
     Left,
     /// A newer version is there, and is to start in its place.
     Updated,
+    /// A computer wants the drive of the books.
+    Wanted,
 }
 
 /// The lists that are open, one over the other, each where the reader left it.
@@ -237,6 +242,7 @@ enum Resume {
 pub struct Opened {
     last: Last,
     chosen: Chosen,
+    back: Back,
     library: Arc<Library>,
     session: Session,
     drives: Arc<Drives>,
@@ -260,7 +266,9 @@ pub struct App<D> {
     are_all_servers: bool,
     updates: Option<Updates>,
     end: End,
-    books: Books,
+    back: Back,
+    /// Where the reader was before a computer had the drive, until Paper is there again.
+    due: Option<Place>,
     pictures: Pictures,
     last: Last,
     now: Now,
@@ -304,6 +312,8 @@ pub struct App<D> {
     is_told_to_wait: bool,
     /// The one of a comic that is awaited.
     awaited_page: Option<usize>,
+    /// The one that is on the screen, of a size or another.
+    seen_page: Option<usize>,
     /// Its number, or that of another, is in its place.
     is_number_shown: bool,
     pages: usize,
@@ -323,6 +333,12 @@ pub struct App<D> {
     /// The network set the time, and where the reader is was never told.
     is_zone_due: bool,
     happen: Sender<Happening>,
+}
+
+/// What the reader chose, as it is in the directory of what is kept.
+pub fn chosen(kept: &Path) -> anyhow::Result<Chosen> {
+    let chosen = Chosen::open(kept.join("options.json"));
+    chosen.context("cannot read what the reader chose")
 }
 
 /// What was kept in this directory by the last run. Programs that are fetched are put in
@@ -349,8 +365,8 @@ pub fn open(
     let covers = files::covers(kept.join("covers"));
     let of_drives = files::covers_of_drives(kept.join("covers-of-drives"));
     let last = Last::open(kept.join("last-cover"));
-    let chosen = Chosen::open(kept.join("options.json"));
-    let chosen = chosen.context("cannot read what the reader chose")?;
+    let back = Back::new(kept.join("back.json"));
+    let chosen = chosen(kept)?;
     let kept = Kept::new(kept.to_owned());
     let places = kept
         .places()
@@ -375,6 +391,7 @@ pub fn open(
     Ok(Opened {
         chosen,
         last,
+        back,
         library,
         session,
         drives,
@@ -398,6 +415,7 @@ impl<D: Device> App<D> {
         let Opened {
             chosen,
             last,
+            back,
             library,
             mut session,
             drives,
@@ -407,9 +425,10 @@ impl<D: Device> App<D> {
         } = opened;
         let news = happen.clone();
         let learn = Arc::new(move |it| news.send(Happening::News(it)).is_ok());
-        let gallery = session.start(directories.clone(), LIMITS, learn)?;
+        session.act(State::join_shelves);
+        let gallery = session.start(directories, LIMITS, learn)?;
         let found = happen.clone();
-        let books = Books::follow(drives, directories, move || {
+        books::read_inside(drives, move || {
             let news = News::Drives { is_plugged: true };
             found.send(Happening::News(news)).ok();
         })?;
@@ -422,19 +441,11 @@ impl<D: Device> App<D> {
         session.act(|state| {
             state.resize((f64::from(size.0), f64::from(size.1)), 1.0);
             state.frame_novels(screen::FRAME);
-            state.join_shelves();
             state.rest();
         });
         let zone = clock::zone(chosen.options.zone.as_deref());
         let mut app = Self {
-            now: Now {
-                status: device.status(),
-                light: device.light(),
-                most_light: device.most_light(),
-                time: String::new(),
-                date: String::new(),
-                is_open: false,
-            },
+            now: Now::of(&device),
             words,
             writer,
             library,
@@ -445,7 +456,8 @@ impl<D: Device> App<D> {
             are_all_servers,
             updates,
             end: End::Left,
-            books,
+            due: back.take(),
+            back,
             pictures: Pictures::new(gallery, tell),
             last,
             lists: Lists::default(),
@@ -476,6 +488,7 @@ impl<D: Device> App<D> {
             awaited: None,
             is_told_to_wait: false,
             awaited_page: None,
+            seen_page: None,
             is_number_shown: false,
             pages: 0,
             next: Some(Instant::now()),
@@ -493,13 +506,18 @@ impl<D: Device> App<D> {
         };
         app.look_at_status();
         app.follow_tailscale();
+        app.go_back_there();
         Ok(app)
     }
 
     /// Until the reader leaves, or the system wants the screen back.
     pub fn run(mut self, happenings: &Receiver<Happening>) -> io::Result<End> {
         let tailscale = self.tailscale.clone();
-        let end = self.go_on(happenings).map(|()| self.end);
+        let mut end = self.go_on(happenings).map(|()| self.end);
+        if matches!(end, Ok(End::Wanted)) {
+            end = self.show_cable().map(|()| End::Wanted);
+            self.keep_where();
+        }
         // The servers are told where the reader is before it ends.
         drop(self);
         if let Some(tailscale) = tailscale {
@@ -627,10 +645,11 @@ impl<D: Device> App<D> {
                 self.look_at_status();
                 self.draw_in(Duration::ZERO);
             }
-            Happening::Device(Event::Copying) if self.rest != Rest::Awake => {}
-            Happening::Device(Event::Copying) => self.stay_awake(),
+            Happening::Device(Event::Computer) => {
+                self.end = End::Wanted;
+                return false;
+            }
             Happening::Time(time) => self.learn_time(time),
-            Happening::Device(Event::Books) => self.books.look_again(),
             Happening::News(news) => self.learn(news),
             Happening::Tailscale(stage) => {
                 match stage {
@@ -673,11 +692,55 @@ impl<D: Device> App<D> {
         self.change(|_| {});
         self.pace.follow(&self.session.state, Instant::now());
         self.leave_what_is_gone();
+        self.go_back_there();
         self.draw_in(if is_only_copied && copied == self.is_copied() {
             GATHER_COPIED
         } else {
             GATHER_NEWS
         });
+    }
+
+    fn keep_where(&self) {
+        let state = &self.session.state;
+        let read = resume::book(state).and_then(|book| self.named(&book.key));
+        let place = match (read, state.home.menu.page()) {
+            (Some(book), _) => Place::Book(book),
+            (None, Top::Settings) => Place::Settings,
+            (None, top) if *top == LIBRARY => Place::Library,
+            (None, _) => return,
+        };
+        self.back.keep(&place);
+    }
+
+    /// Opens what the reader left to a computer, as soon as it is known.
+    fn go_back_there(&mut self) {
+        match &self.due {
+            None => {}
+            Some(Place::Library) => self.go_to(Tab::Library),
+            Some(Place::Settings) => self.go_to(Tab::Settings),
+            Some(Place::Book(book)) => {
+                let Some(column) = self.column_of(book) else {
+                    return;
+                };
+                self.act(|state| state.choose(0, column));
+            }
+        }
+        self.due = None;
+    }
+
+    /// Where this book is among those that are under way.
+    fn column_of(&self, book: &Named) -> Option<usize> {
+        let Some(Row::Started(books)) = self.session.state.home.rows.all().first() else {
+            return None;
+        };
+        let is_it = |it: &Book| self.named(&it.key).as_ref() == Some(book);
+        books.iter().position(is_it)
+    }
+
+    fn named(&self, book: &Key) -> Option<Named> {
+        let name = self.library.shelves().lasting_name(book)?;
+        let is_of_server = book.shelf != DRIVES;
+        Some(Named { name, is_of_server })
     }
 
     /// The books that are copied now.
@@ -746,10 +809,7 @@ impl<D: Device> App<D> {
         let is_resumed = book.is_some_and(|book| book.progress.is_started());
         self.resume = (is_resumed && self.chosen.options.cover).then_some(Resume::Awaited);
         if let Some(key) = key {
-            let name = self.library.shelves().lasting_name(key);
-            let is_of_server = key.shelf != DRIVES;
-            self.last
-                .follow(name.map(|name| Named { name, is_of_server }));
+            self.last.follow(self.named(key));
         }
         self.opened = key.cloned();
     }
@@ -881,9 +941,7 @@ impl<D: Device> App<D> {
     }
 
     fn tell_time(&mut self) {
-        let now = Timestamp::now().to_zoned(self.zone.clone());
-        self.now.time = now.strftime("%H:%M").to_string();
-        self.now.date = self.words.date(now.date());
+        let now = self.now.tell_time(self.words, &self.zone);
         let second = u64::try_from(now.second()).unwrap_or(0);
         self.minute = Instant::now() + MINUTE.saturating_sub(Duration::from_secs(second));
         self.time = now;
@@ -1021,7 +1079,7 @@ impl<D: Device> App<D> {
             return;
         }
         self.stay_awake();
-        self.is_touched = true;
+        (self.is_touched, self.due) = (true, None);
         let action = self.places.at(touch.x, touch.y);
         if touch.phase == Phase::Down {
             let is_series = self.session.state.page() == Page::Series;
@@ -1724,6 +1782,9 @@ impl<D: Device> App<D> {
             self.is_told_to_wait = false;
             self.awaited = Some(Instant::now() + PATIENCE_FOR_NUMBER);
         }
+        // A page stays while it is made larger or smaller.
+        let is_there = self.is_comic_open() && self.seen_page == self.comic_page();
+        let is_told_to_wait = self.is_told_to_wait && !is_there;
         // As it is seen, until it is drawn again.
         self.browse.is_only_here = self.is_only_here();
         self.browse.look = self.chosen.options.look;
@@ -1755,7 +1816,7 @@ impl<D: Device> App<D> {
             is_zone_asked,
             letter: &mut self.letter,
             page: &mut self.page,
-            is_told_to_wait: self.is_told_to_wait,
+            is_told_to_wait,
             is_entering,
         };
         let mut paint = Painter::new(self.device.size(), &mut self.writer);
@@ -1793,10 +1854,12 @@ impl<D: Device> App<D> {
         if is_whole {
             self.listed = listed;
             self.entered = read(&self.session.state).cloned();
+            self.seen_page = comic_page;
         }
-        let is_number = !is_whole && self.is_told_to_wait && self.is_comic_open() && self.is_bare();
+        let is_number = !is_whole && is_told_to_wait && self.is_comic_open() && self.is_bare();
         self.is_number_shown = !is_whole && (is_number || self.is_number_shown);
         if is_number {
+            self.seen_page = None;
             canvas.harden();
         }
         let area = if self.is_lost {
@@ -1888,6 +1951,14 @@ impl<D: Device> App<D> {
             (self.seen, self.is_lost) = (canvas, false);
         }
         Ok(())
+    }
+
+    /// At once: what comes next takes a moment.
+    fn show_cable(&mut self) -> io::Result<()> {
+        let mut paint = Painter::new(self.device.size(), &mut self.writer);
+        cable::draw(&mut paint, &self.now, self.words, Cable::Given);
+        let (canvas, _) = paint.finish();
+        self.device.show(&canvas, canvas.bounds(), Refresh::Clean)
     }
 
     /// How the ink is to move for what changed.

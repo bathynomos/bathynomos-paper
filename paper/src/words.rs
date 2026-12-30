@@ -173,6 +173,10 @@ words! {
     password_or_none: "Leave it empty if the network has none.",
         "Laissez vide si le réseau n’en a pas.";
     asleep: "Asleep", "En veille";
+    on_computer: "Connected to the computer", "Connectée à l’ordinateur";
+    eject_to_go_on: "Eject it there to go on reading",
+        "Éjectez-la depuis l’ordinateur pour reprendre";
+    checking_books: "Checking the books", "Vérification des livres";
     contents: "Contents", "Sommaire";
     text: "Font and size", "Police et taille";
     typeface: "Typeface", "Police";
@@ -218,6 +222,7 @@ words! {
     nothing_here: "There is nothing to read here yet.",
         "Il n’y a encore rien à lire ici.";
     nothing_to_read: "Nothing to read yet", "Rien à lire pour l’instant";
+    nothing_started: "Nothing under way", "Aucune lecture en cours";
     how_to_start: "Copy your books to the “books” folder, or link a server.",
         "Copiez vos livres dans le dossier «\u{a0}books\u{a0}», ou reliez un serveur.";
     link_server: "Link a comic server", "Relier un serveur de BD";

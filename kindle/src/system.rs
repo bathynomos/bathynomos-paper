@@ -44,6 +44,9 @@ const JOIN: Property = Property::new("com.lab126.wifid", "cmConnect");
 const GO_ON: Property = Property::new("com.lab126.powerd", "deferSuspend");
 /// As if the reader pressed it.
 const POWER_BUTTON: Property = Property::new("com.lab126.powerd", "powerButton");
+const STATE: Property = Property::new("com.lab126.powerd", "state");
+const ACTIVE: &str = "active";
+const WAKE: Property = Property::new("com.lab126.powerd", "wakeUp");
 /// The window manager, which would put other windows above Paper.
 const WINDOWS: &str = "awesome";
 
@@ -98,6 +101,7 @@ enum Order {
     /// Whether the network that the reader wants is joined is to be known.
     Judge,
     Sleep,
+    Wake,
     Asleep,
     Awake,
     /// The application ends, once the others are done.
@@ -295,6 +299,7 @@ fn needed(orders: &[Order]) -> VecDeque<Order> {
         | Order::Settled { .. }
         | Order::Judge
         | Order::Sleep
+        | Order::Wake
         | Order::Asleep
         | Order::Stop => true,
     });
@@ -477,6 +482,11 @@ impl Worker {
             Order::Judge => self.judge(),
             Order::Sleep if self.is_asleep => {}
             Order::Sleep => POWER_BUTTON.set(1),
+            Order::Wake => {
+                if STATE.text().is_some_and(|state| state != ACTIVE) {
+                    WAKE.set(1);
+                }
+            }
             Order::Asleep => {
                 self.is_asleep = true;
                 self.is_lent |= Path::new(CODE).exists();
@@ -756,6 +766,10 @@ impl System {
 
     pub fn sleep(&self) {
         self.order(Order::Sleep);
+    }
+
+    pub fn wake(&self) {
+        self.order(Order::Wake);
     }
 
     pub fn stay_awake(&self) {

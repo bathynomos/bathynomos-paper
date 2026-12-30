@@ -1,5 +1,6 @@
 //! What each screen shows.
 
+pub mod cable;
 mod clock;
 mod comic;
 mod dialog;

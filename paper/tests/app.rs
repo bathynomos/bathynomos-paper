@@ -16,7 +16,7 @@ use anyhow::anyhow;
 use bathynomos_ink::canvas::{Canvas, Rect, Shade, WHITE};
 use bathynomos_ink::touch::{Phase, Touch};
 use bathynomos_kit::servers::Account as _;
-use bathynomos_paper::app::{self, App, Happening};
+use bathynomos_paper::app::{self, App, End, Happening};
 use bathynomos_paper::clock::Told;
 use bathynomos_paper::device::{Device, Event, Found, Light, Network, Refresh, Status, Wifi};
 use bathynomos_paper::words::Language;
@@ -108,6 +108,8 @@ impl Device for Screen {
 
     fn sleep(&mut self) {}
 
+    fn wake(&mut self) {}
+
     fn has_answered(&mut self) {
         self.has_answered.store(true, Ordering::Relaxed);
     }
@@ -122,7 +124,7 @@ struct Run {
     screens: Receiver<(Canvas, Refresh)>,
     joined: Receiver<Joined>,
     has_answered: Arc<AtomicBool>,
-    app: JoinHandle<anyhow::Result<()>>,
+    app: JoinHandle<anyhow::Result<End>>,
 }
 
 impl Run {
@@ -141,8 +143,8 @@ impl Run {
         let app = thread::spawn(move || {
             let opened = app::open(&kept, None, None, "en", &tell)?;
             let words = Language::English.words();
-            App::start(screen, words, opened, books, &tell)?.run(&happenings)?;
-            Ok(())
+            let app = App::start(screen, words, opened, books, &tell)?;
+            Ok(app.run(&happenings)?)
         });
         Self {
             happen,
@@ -184,6 +186,11 @@ impl Run {
 
     fn quit(self) -> anyhow::Result<()> {
         self.happen.send(Happening::Device(Event::Quit))?;
+        assert_eq!(self.end()?, End::Left);
+        Ok(())
+    }
+
+    fn end(self) -> anyhow::Result<End> {
         let ended = self.app.join();
         ended.map_err(|_| anyhow!("the application panicked"))?
     }
@@ -438,19 +445,39 @@ fn the_cover_of_the_last_book_is_shown_asleep_without_it() -> anyhow::Result<()>
 }
 
 #[test]
-fn a_book_that_a_computer_brings_is_there_at_once() -> anyhow::Result<()> {
+fn the_reader_goes_on_where_they_were_once_a_computer_gives_the_drive_back() -> anyhow::Result<()> {
     let place = tempfile::tempdir()?;
     let (kept, books) = (place.path().join("kept"), place.path().join("books"));
     fs::create_dir_all(&books)?;
+    let library = (618, 1540);
     let run = Run::start(&kept, &books);
     run.wait_for(MIDDLE, 255)?;
-    // The library is there before any book.
-    run.tap((618, 1540))?;
+    run.tap(library)?;
     run.wait_for((563, 1518), 0)?;
-    comic(&books.join("Harbour T01.cbz"), &[51, 102])?;
-    run.happen.send(Happening::Device(Event::Copying))?;
-    run.happen.send(Happening::Device(Event::Books))?;
-    run.wait_for((180, 500), 51)?;
+    run.happen.send(Happening::Device(Event::Computer))?;
+    assert_eq!(run.end()?, End::Wanted);
+
+    comic(&books.join("Harbour T01.cbz"), &[51, 102, 153])?;
+    let run = Run::start(&kept, &books);
+    let first_card = (180, 500);
+    run.wait_for(first_card, 51)?;
+    run.tap(first_card)?;
+    let read = (380, 570);
+    run.wait_for(read, 0)?;
+    run.tap(read)?;
+    run.wait_for(MIDDLE, 51)?;
+    run.tap((1100, 1000))?;
+    run.wait_for(MIDDLE, 102)?;
+    run.happen.send(Happening::Device(Event::Computer))?;
+    assert_eq!(run.wait_for(MIDDLE, WHITE)?, Refresh::Clean);
+    assert_eq!(run.end()?, End::Wanted);
+
+    let run = Run::start(&kept, &books);
+    run.wait_for(MIDDLE, 102)?;
+    run.quit()?;
+    // Once only.
+    let run = Run::start(&kept, &books);
+    run.wait_for((167, 1518), 0)?;
     run.quit()
 }
 
