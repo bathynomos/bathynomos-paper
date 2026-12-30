@@ -1,5 +1,15 @@
 # Nouveautés
 
+## 0.4.0
+
+### Paper
+
+- La bibliothèque réunit les livres de l’appareil et ceux de votre serveur, par couvertures ou en liste. « Sur l’appareil » ne laisse que ce qui est toujours à portée de main.
+- « Télécharger », sur une série, prend les trois prochains volumes, tous les non lus ou ceux que vous choisissez. Les téléchargements disent le temps qu’il leur reste.
+- Appuyez longuement sur une page de BD, ou écartez deux doigts, pour l’agrandir. Vous la parcourez ensuite partie par partie.
+- Avec un câble, l’ordinateur voit un vrai disque, sur un Mac aussi. Éjectez-le, et vous revenez là où vous lisiez. Après cette mise à jour, fermez Paper et rouvrez-le une fois pour cela.
+- Les textes qui ne faisaient que répéter ce que l’on voit ont disparu.
+
 ## 0.3.0
 
 ### Paper
