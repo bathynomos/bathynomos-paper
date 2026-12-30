@@ -13,6 +13,8 @@ before=$fetched/paper-before
 # with a line for each time that it was left properly before that.
 trial=$newest/trial
 most_left=5
+# In KB, for a copy of the programs: twice what they take, for the system to go on.
+room=65536
 # What Paper ends with once it has fetched a version.
 again=75
 # What it ends with once a computer wants the drive.
@@ -54,16 +56,20 @@ take_out() {
   programs=$copied
   case $copied in
     "$storage"/*) ;;
-    *) return ;;
+    *)
+      rm -rf "$fetched/copied"
+      return
+      ;;
   esac
   set -- bathynomos-paper-kindle bathynomos-reader-pdf certificates.pem run.sh version
   mkdir -p "$fetched/copied"
   # Their sizes and their times: the drive takes seconds to read them all.
   told=$(cd "$copied" && stat -c '%n %s %Y' "$@")
-  if [ "$told" != "$(cat "$fetched/copied/told")" ]; then
-    rm "$fetched/copied/told"
+  if [ -z "$told" ] || [ "$told" != "$(cat "$fetched/copied/told")" ]; then
+    rm "$fetched/copied"/*
     # Without room for them, the drive stays with Paper.
-    if ! (cd "$copied" && cp "$@" "$fetched/copied") || ! sync; then
+    left=$(df -kP /var/local | awk 'END { print $4 }')
+    if [ -z "$told" ] || [ "$left" -lt "$room" ] || ! (cd "$copied" && cp "$@" "$fetched/copied") || ! sync; then
       rm -rf "$fetched/copied"
       return
     fi
@@ -86,6 +92,7 @@ settle() {
   # wants. A version that failed is still there if nothing can be written.
   if cmp -s "$newest/over" "$copied/version" && [ ! -e "$trial/started" ]; then
     programs=$newest
+    rm -rf "$fetched/copied"
     [ ! -e "$trial/new" ] || ! mv "$trial/new" "$trial/started" || on_trial=$trial
   else
     take_out
@@ -153,6 +160,7 @@ trap 'exit 1' HUP INT TERM
 
 # It would give the drive to a computer while the books are read: Paper lets go of them
 # first.
+has_drive=$(lipc-get-prop com.lab126.volumd driveModeState)
 killall -STOP volumd
 # The menu that started this has closed.
 sleep 1
@@ -183,11 +191,16 @@ run() {
     "$storage/books" 2>> "$2"
 }
 
-mkdir -p "$storage/books" "$extension/kept"
+mkdir -p "$extension/kept"
 : > "$extension/log.txt"
 while :; do
+  # A computer may have removed anything while it had the drive.
+  [ -e "$copied/start.sh" ] || exit 1
+  mkdir -p "$storage/books" "$extension/kept"
   settle
   cable=followed
+  # The system has another way with computers.
+  [ "$has_drive" = 0 ] || cable=
   # The code of the reader is only asked by the interface of the maker, before it gives the
   # drive.
   [ ! -e /var/local/system/userpasswdenabled ] || cable=
@@ -198,9 +211,11 @@ while :; do
     forgive
     # Paper has ended, and nothing of it is on the drive. What tells the reader meanwhile
     # has the system give the drive, and ends once it is back.
-    run given "$running/log.txt" || exit
+    run given "$running/log.txt"
+    status=$?
     cat "$running/log.txt" >> "$extension/log.txt"
     rm "$running/log.txt"
+    [ "$status" -eq 0 ] || exit "$status"
     continue
   fi
   if [ "$status" -eq 0 ] || is_turning_off; then

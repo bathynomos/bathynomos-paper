@@ -115,9 +115,7 @@ impl Fingers {
         });
         touches.collect()
     }
-}
 
-impl Fingers {
     /// The middle of two fingers and whether they went apart, once for each time that
     /// they are put. On `screen`, as the panel may be finer one way than the other.
     fn pinch(&mut self, screen: impl Fn(i32, i32) -> (i32, i32)) -> Option<((i32, i32), bool)> {

@@ -69,13 +69,16 @@ fn device() -> Option<PathBuf> {
 }
 
 impl Drive {
+    /// Fails on a Kindle that shows its books to a computer in another way.
     pub fn find() -> io::Result<Self> {
         let port = fs::read_dir(PORTS)?.next().ok_or(ErrorKind::NotFound)??;
-        Ok(Self {
+        let drive = Self {
             device: device().ok_or(ErrorKind::NotFound)?,
             given: port.path().join("device/gadget/lun0/file"),
             is_connected: port.path().join("connected"),
-        })
+        };
+        drive.is_open()?;
+        Ok(drive)
     }
 
     /// False when the computer went away first, and the drive is still here.
@@ -87,10 +90,11 @@ impl Drive {
         self.mount().map(|()| false)
     }
 
-    /// Whether the computer still has it, as far as the port tells.
+    /// Whether the computer still has it, unless the port tells otherwise. Not every port
+    /// tells that nothing is at its other end: the system then does.
     pub fn is_given(&self) -> bool {
-        let is_connected = fs::read(&self.is_connected);
-        is_connected.is_ok_and(|told| !told.starts_with(b"0")) && self.is_open().unwrap_or(false)
+        let is_alone = fs::read(&self.is_connected).is_ok_and(|told| told.starts_with(b"0"));
+        !is_alone && self.is_open().unwrap_or(true)
     }
 
     /// A computer that ejects a drive has the port close it.

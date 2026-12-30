@@ -16,7 +16,6 @@ mod screen;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod system;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
-#[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod run {
     use std::env;
     use std::path::PathBuf;
@@ -153,7 +152,11 @@ mod run {
         });
         let device =
             Kindle::open(&hear, cli.starts, cli.package).context("cannot take the screen")?;
-        let _watch = follows_cable
+        let gives_drive = follows_cable
+            && Drive::find()
+                .inspect_err(|error| warn!(%error, "a computer cannot have the drive"))
+                .is_ok();
+        let _watch = gives_drive
             .then(|| {
                 lipc::watch(USB, "usbConfigured", move |event| {
                     if event.is_some() {

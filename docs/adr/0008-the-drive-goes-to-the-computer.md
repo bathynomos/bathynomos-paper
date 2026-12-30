@@ -9,8 +9,9 @@ Paper showed its books to a computer as a phone does, with MTP, so as to stay op
 - **The computer has the drive of the maker**, and Paper has a screen that says so. When the computer ejects it, or the cable is pulled, Paper opens again where the reader was: the same book at the same page, or the same part of Paper.
 - **`volumd`, the service of the system, moves the drive.** It knows the port of each model, and unmounts, gives and mounts as it does for the interface of the maker. It is frozen the rest of the time, since it would not wait for Paper to let go of the books, and only runs for the switch.
 - **Paper ends to let go of them.** It keeps where the reader is, and ends with a status that `start.sh` knows. A small run of the same program then draws the screen, has the drive given, waits, and takes it back. No file of the drive can stay open by mistake in a program that is gone.
-- **Nothing that runs meanwhile is on the drive.** `start.sh` goes on from a copy of itself in memory, and the programs of a package that is on the drive are copied to `/var/local/bathynomos-paper-fetched/copied`. If there is no room for them, Paper keeps the drive.
+- **Nothing that runs meanwhile is on the drive.** `start.sh` goes on from a copy of itself in memory, and the programs of a package that is on the drive are copied to `/var/local/bathynomos-paper-fetched/copied`. If that would leave less than 32 MB or so to the system, Paper keeps the drive.
 - **The file system is checked if the cable was pulled**, with the `fsck.vfat` of the firmware, which is told by the port that still has the drive. After an eject, there is nothing to check.
+- **A Kindle that has another way with computers keeps its drive while Paper is open**: `volumd` does not tell where the drive is, or the port has none to give. It is known before the cable is followed.
 - **A Kindle with a code keeps its drive while Paper is open**: only the interface of the maker asks for the code first.
 
 ## Alternatives rejected
@@ -21,6 +22,7 @@ Paper showed its books to a computer as a phone does, with MTP, so as to stay op
 ## Consequences
 - Paper takes some seconds to give the drive, and some more to come back.
 - Books are only read, and copied from a server, while the Kindle has its drive.
+- Only a cable that is plugged in while Paper is open counts. Plugged in as Paper starts, or left there after an eject, it is to be plugged in again.
 - The programs are twice on the device, about 20 MB.
 - The interface of the maker still holds some files of the drive as it goes, as it does without Paper: `volumd` unmounts it all the same.
 

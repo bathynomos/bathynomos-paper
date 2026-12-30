@@ -156,6 +156,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
+name = "bathynomos-book-files"
+version = "0.0.0"
+source = "git+https://github.com/bathynomos/bathynomos?rev=6d7e79d8a3c8c2418ad1a234a0254875898504a3#6d7e79d8a3c8c2418ad1a234a0254875898504a3"
+dependencies = [
+ "quick-xml",
+ "rar-reader",
+ "serde",
+ "thiserror",
+ "zip",
+]
+
+[[package]]
 name = "bathynomos-controller"
 version = "0.0.0"
 source = "git+https://github.com/bathynomos/bathynomos?rev=ec29c98fbfd29f1326d5a9f459b867e7c0e6873b#ec29c98fbfd29f1326d5a9f459b867e7c0e6873b"
@@ -171,7 +183,7 @@ dependencies = [
 
 [[package]]
 name = "bathynomos-ink"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "bathynomos-reader-core",
  "kurbo",
@@ -181,6 +193,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-kit"
 version = "0.4.5"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=82af788c0683f22b4250ec2aed59c93ead94c938#82af788c0683f22b4250ec2aed59c93ead94c938"
 dependencies = [
  "bathynomos-controller",
  "fs4",
@@ -201,20 +214,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "bathynomos-mtp"
-version = "0.3.0"
-dependencies = [
- "jiff",
- "nix 0.32.0",
- "rustix",
- "signal-hook",
- "tempfile",
- "tracing",
-]
-
-[[package]]
 name = "bathynomos-novel"
 version = "0.4.5"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=82af788c0683f22b4250ec2aed59c93ead94c938#82af788c0683f22b4250ec2aed59c93ead94c938"
 dependencies = [
  "hypher",
  "image",
@@ -228,7 +230,7 @@ dependencies = [
 
 [[package]]
 name = "bathynomos-paper"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "bathynomos-design",
@@ -254,11 +256,10 @@ dependencies = [
 
 [[package]]
 name = "bathynomos-paper-kindle"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "bathynomos-ink",
- "bathynomos-mtp",
  "bathynomos-paper",
  "cc",
  "clap",
@@ -273,8 +274,10 @@ dependencies = [
 [[package]]
 name = "bathynomos-reader-core"
 version = "0.4.5"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=82af788c0683f22b4250ec2aed59c93ead94c938#82af788c0683f22b4250ec2aed59c93ead94c938"
 dependencies = [
  "base64 0.22.1",
+ "bathynomos-book-files",
  "bathynomos-controller",
  "bathynomos-design",
  "bathynomos-kit",
@@ -303,6 +306,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-reader-pdf"
 version = "0.4.5"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=82af788c0683f22b4250ec2aed59c93ead94c938#82af788c0683f22b4250ec2aed59c93ead94c938"
 dependencies = [
  "anyhow",
  "hayro",
@@ -1956,26 +1960,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
-name = "signal-hook"
-version = "0.4.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e172ce136889b21a5488cfe8601c0a2c97cff11816705e9ab91943b4778efb07"
-dependencies = [
- "libc",
- "signal-hook-registry",
-]
-
-[[package]]
-name = "signal-hook-registry"
-version = "1.4.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e8688983a5d291cd2220e0f2823aa7b29a2c221ae7066b5815408ea3a3808a34"
-dependencies = [
- "errno",
- "libc",
-]
-
-[[package]]
 name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2680,7 +2664,7 @@ checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
 
 [[package]]
 name = "xtask"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
