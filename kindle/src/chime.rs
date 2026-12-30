@@ -1,6 +1,9 @@
 //! Two notes, for the reader to hear where the sound comes from.
 
 use std::f32::consts::TAU;
+use std::process::{Child, Command, Stdio};
+use std::time::{Duration, Instant};
+use std::{fs, io};
 
 /// What headphones take without a conversion.
 const RATE: u32 = 44_100;
@@ -17,8 +20,66 @@ const LOUD: f32 = 0.2;
 /// A note that starts at once clicks.
 const RISE: f32 = 0.01;
 
+/// The player of the system, which gives the sound to what is connected.
+const PLAYER: &str = "mplay";
+const FILE: &str = "/tmp/bathynomos-paper-chime.wav";
+const LOOKED_AGAIN: Duration = Duration::from_millis(500);
+/// A player that has nothing to play on may never end.
+const PLAYING: Duration = Duration::from_secs(20);
+
+/// Under way until it is dropped.
+pub struct Chime {
+    player: Child,
+    next: Instant,
+    end: Instant,
+}
+
+impl Drop for Chime {
+    fn drop(&mut self) {
+        // One that has ended cannot be stopped, and that is well.
+        self.player.kill().and_then(|()| self.player.wait()).ok();
+        fs::remove_file(FILE).ok();
+    }
+}
+
+impl Chime {
+    pub fn play() -> io::Result<Self> {
+        fs::write(FILE, wave())?;
+        let player = Command::new(PLAYER)
+            .arg(FILE)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let now = Instant::now();
+        Ok(Self {
+            player,
+            next: now + LOOKED_AGAIN,
+            end: now + PLAYING,
+        })
+    }
+
+    /// When to ask for its end again.
+    pub fn next(&self) -> Instant {
+        self.next
+    }
+
+    /// `None` as long as it plays.
+    pub fn end(&mut self) -> Option<io::Result<()>> {
+        let now = Instant::now();
+        self.next = now + LOOKED_AGAIN;
+        match self.player.try_wait() {
+            Ok(None) if now < self.end => None,
+            Ok(None) => Some(Err(io::ErrorKind::TimedOut.into())),
+            Ok(Some(status)) if status.success() => Some(Ok(())),
+            Ok(Some(status)) => Some(Err(io::Error::other(status.to_string()))),
+            Err(error) => Some(Err(error)),
+        }
+    }
+}
+
 /// As a file that the player of the system reads.
-pub fn wave() -> Vec<u8> {
+fn wave() -> Vec<u8> {
     let samples = samples();
     let frame = u32::from(CHANNELS * BYTES);
     let size = samples.len() as u32 * frame;

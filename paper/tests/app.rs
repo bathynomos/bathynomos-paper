@@ -66,11 +66,11 @@ impl Screen {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn link(&self, address: &Address, link: Link) {
+    fn link(&self, address: &Address, is_known: bool, link: Link) {
         let mut bluetooth = self.bluetooth();
         let mut found = bluetooth.found.iter_mut();
         if let Some(found) = found.find(|it| it.address == *address) {
-            found.link = link;
+            (found.is_known, found.link) = (is_known, link);
         }
     }
 }
@@ -139,20 +139,21 @@ impl Device for Screen {
         self.bluetooth().found.push(Nearby {
             address: Address("A".to_owned()),
             name: "Headphones".to_owned(),
-            link: Link::Heard,
+            is_known: false,
+            link: Link::Apart,
         });
     }
 
     fn connect(&mut self, address: &Address) {
-        self.link(address, Link::Connected);
+        self.link(address, true, Link::Connected);
     }
 
     fn disconnect(&mut self, address: &Address) {
-        self.link(address, Link::Known);
+        self.link(address, true, Link::Refused);
     }
 
     fn forget_nearby(&mut self, address: &Address) {
-        self.link(address, Link::Heard);
+        self.link(address, false, Link::Apart);
     }
 
     fn play_sound(&mut self) {}
@@ -770,14 +771,14 @@ fn headphones_are_found_connected_and_left() -> anyhow::Result<()> {
     run.tap(SETTINGS)?;
     run.wait_for(ON_SETTINGS, 0)?;
     run.tap((400, 438))?;
-    let (switch, search, found) = ((1092, 438), (150, 604), (400, 742));
+    let (switch, search, found) = ((1124, 438), (150, 604), (400, 742));
     run.wait_for((57, 170), 0)?;
     run.tap(switch)?;
     run.wait_for(switch, 0)?;
     let under_found = (560, 800);
     run.tap(search)?;
     run.wait_for(under_found, 187)?;
-    assert_eq!(link(), Some(Link::Heard));
+    assert_eq!(link(), Some(Link::Apart));
     run.tap(found)?;
     // Connected, it has a card: its edge, then its second button.
     let (edge, disconnect) = ((271, 824), (618, 824));
@@ -787,7 +788,17 @@ fn headphones_are_found_connected_and_left() -> anyhow::Result<()> {
     run.wait_for(edge, 0)?;
     run.tap(disconnect)?;
     run.wait_for(edge, 255)?;
-    assert_eq!(link(), Some(Link::Known));
+    // One that refuses can still be forgotten.
+    assert_eq!(link(), Some(Link::Refused));
+    // Its card has a button less.
+    let forget = (618, 872);
+    run.tap(found)?;
+    run.wait_for(edge, 0)?;
+    run.tap(forget)?;
+    run.wait_for(edge, 255)?;
+    assert_eq!(link(), Some(Link::Apart));
+    run.tap(switch)?;
+    run.wait_for(switch, 255)?;
     run.quit()
 }
 

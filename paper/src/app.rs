@@ -1107,7 +1107,7 @@ impl<D: Device> App<D> {
         }
         self.nearby = self.nearby.take().and_then(|asked| {
             let found = self.now.status.bluetooth.iter().flat_map(|it| &it.found);
-            let mut found = found.filter(|it| matches!(it.link, Link::Known | Link::Connected));
+            let mut found = found.filter(|it| it.has_card());
             found.find(|it| it.address == asked.address).cloned()
         });
         let is_connected = |network| network == Network::Connected;
@@ -1349,7 +1349,7 @@ impl<D: Device> App<D> {
             (Devices::Choose(at), _) => {
                 let found = bluetooth.found.get(at).cloned();
                 match found {
-                    Some(found) if matches!(found.link, Link::Known | Link::Connected) => {
+                    Some(found) if found.has_card() => {
                         self.nearby = Some(found);
                     }
                     Some(found) if found.link != Link::UnderWay => {

@@ -233,8 +233,12 @@ fn networks(tables: &[Table]) -> Vec<Found> {
     networks
 }
 
+pub fn is_airplane() -> bool {
+    WIRELESS.number() == Some(0)
+}
+
 fn status() -> Status {
-    let network = if WIRELESS.number() == Some(0) {
+    let network = if is_airplane() {
         Network::Airplane
     } else if WIFI.number() == Some(0) {
         Network::Off

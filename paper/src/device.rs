@@ -100,10 +100,7 @@ impl fmt::Debug for Address {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Link {
-    /// The device only hears it.
-    Heard,
-    /// The device can be connected to it again by itself.
-    Known,
+    Apart,
     UnderWay,
     Connected,
     Refused,
@@ -113,7 +110,20 @@ pub enum Link {
 pub struct Nearby {
     pub address: Address,
     pub name: String,
+    /// The device can be connected to it again by itself.
+    pub is_known: bool,
     pub link: Link,
+}
+
+impl Nearby {
+    /// Whether there is more to do with it than to connect it.
+    pub fn has_card(&self) -> bool {
+        match self.link {
+            Link::Apart | Link::Refused => self.is_known,
+            Link::UnderWay => false,
+            Link::Connected => true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

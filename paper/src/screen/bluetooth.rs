@@ -53,8 +53,8 @@ fn line(
 ) {
     let (words, side) = (scene.words, paint.px(SIDE));
     let state = match nearby.link {
-        Link::Heard => "",
-        Link::Known => words.saved,
+        Link::Apart if nearby.is_known => words.saved,
+        Link::Apart => "",
         Link::UnderWay => words.connecting,
         Link::Connected => words.connected,
         Link::Refused => words.not_joined,
