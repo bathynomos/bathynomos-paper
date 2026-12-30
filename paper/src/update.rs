@@ -22,6 +22,8 @@ use crate::app::Happening;
 use crate::fetch::{self, Watched};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The same as the reader sees it, in all the languages.
+pub const THIS_VERSION: &str = concat!("Version ", env!("CARGO_PKG_VERSION"));
 /// As the changelogs name it.
 const NAME: &str = "Paper";
 /// The directory of a version that has something until it answers the reader.
@@ -59,7 +61,9 @@ pub struct Found {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Standing {
-    /// There is none that is newer, as far as is known.
+    /// Nothing was looked for yet.
+    Unknown,
+    /// There is none that is newer.
     Newest,
     Looking,
     Found(Found),
@@ -91,7 +95,7 @@ impl Updates {
         let failed = failed.filter(|version| is_newer(version));
         Self {
             package,
-            standing: failed.map_or(Standing::Newest, Standing::Failed),
+            standing: failed.map_or(Standing::Unknown, Standing::Failed),
             is_given_up: Arc::default(),
             work: None,
             happen,
@@ -109,7 +113,8 @@ impl Updates {
             | Standing::Fetching(..)
             | Standing::Ready(_)
             | Standing::Failed(_) => {}
-            Standing::Newest
+            Standing::Unknown
+            | Standing::Newest
             | Standing::Found(_)
             | Standing::NotFound
             | Standing::NotFetched(_) => self.look(language),
@@ -121,7 +126,9 @@ impl Updates {
         match &self.standing {
             Standing::Looking | Standing::Fetching(..) | Standing::Ready(_) => {}
             Standing::Found(found) | Standing::NotFetched(found) => self.fetch(found.clone()),
-            Standing::Newest | Standing::NotFound | Standing::Failed(_) => self.look(language),
+            Standing::Unknown | Standing::Newest | Standing::NotFound | Standing::Failed(_) => {
+                self.look(language);
+            }
         }
     }
 
@@ -458,8 +465,8 @@ mod tests {
         fs::create_dir(&device.package.fetched)?;
         for (failed, expected) in [
             ("999.0.0\n", Standing::Failed("999.0.0".to_owned())),
-            (VERSION, Standing::Newest),
-            ("", Standing::Newest),
+            (VERSION, Standing::Unknown),
+            ("", Standing::Unknown),
         ] {
             fs::write(device.package.fetched.join("failed"), failed)?;
             let (happen, _) = std::sync::mpsc::channel();

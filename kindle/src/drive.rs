@@ -6,12 +6,15 @@ use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use tracing::{info, warn};
 
-use crate::lipc::{self, Property};
+use crate::lipc::{self, Property, Watch};
+use crate::system::CHARGING;
 
 const SERVICE: &str = "volumd";
 /// Where the drive is mounted, under the place that programs know.
@@ -26,6 +29,10 @@ const MODE: Property = Property::new("com.lab126.volumd", "driveModeState");
 /// What that is once the drive is here, and once the computer has it.
 const HERE: i32 = 0;
 const GIVEN: i32 = 1;
+
+/// The service that tells what happens at the port.
+pub const PORT: &str = "com.lab126.hal";
+const POWER: &str = "com.lab126.powerd";
 
 const STEP: Duration = Duration::from_millis(500);
 /// The service waits for the other programs for up to 2.4 seconds.
@@ -56,6 +63,28 @@ fn serve(mode: i32, patience: Duration) -> bool {
     thread::sleep(STEP);
     lipc::run("killall", &["-STOP", SERVICE]);
     is_done
+}
+
+/// Tells when a cable that was plugged in leads to a computer, until it is dropped. One
+/// that was there before does not count until it is unplugged: the computer has ejected
+/// the drive, and is found again each time the device sleeps.
+pub fn watch_cable(tell: impl Fn() + Send + 'static) -> io::Result<[Watch; 2]> {
+    let is_old = Arc::new(AtomicBool::new(true));
+    let unplugged = Arc::clone(&is_old);
+    let power = lipc::watch(POWER, "notCharging", move |event| {
+        if event.is_some() {
+            unplugged.store(false, Ordering::Relaxed);
+        }
+    })?;
+    if CHARGING.number() == Some(0) {
+        is_old.store(false, Ordering::Relaxed);
+    }
+    let port = lipc::watch(PORT, "usbConfigured", move |event| {
+        if event.is_some() && !is_old.load(Ordering::Relaxed) {
+            tell();
+        }
+    })?;
+    Ok([power, port])
 }
 
 /// What is mounted there, when something is.

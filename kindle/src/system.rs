@@ -20,7 +20,8 @@ use crate::lipc::{self, Property, Table, Value, Watch};
 use bathynomos_paper::device::{Event, Found, Joining, Light, Network, Status, Tell, Wifi};
 
 const BATTERY: Property = Property::new("com.lab126.powerd", "battLevel");
-const CHARGING: Property = Property::new("com.lab126.powerd", "isCharging");
+/// Told for as long as there is a cable, with a battery that is full too.
+pub const CHARGING: Property = Property::new("com.lab126.powerd", "isCharging");
 const BRIGHTNESS: Property = Property::new("com.lab126.powerd", "flIntensity");
 /// That a Kindle whose light has one colour tells nothing here is unverified.
 const WARMTH: Property = Property::new("com.lab126.powerd", "currentAmberLevel");
@@ -57,8 +58,10 @@ pub const MOST_LIGHT: u8 = 24;
 /// is awake.
 const CODE: &str = "/var/local/system/userpasswdenabled";
 
+/// Unverified: that a real button that is held gives the last of these, as
+/// `powerd_test -h` does.
 const POWER_EVENTS: &str =
-    "goingToScreenSaver,readyToSuspend,outOfScreenSaver,charging,notCharging";
+    "goingToScreenSaver,readyToSuspend,outOfScreenSaver,charging,notCharging,PowerButtonHeld";
 const NETWORK_EVENTS: &str = "cmStateChange,cmConnected,cmConnectionFailed,scanComplete";
 /// How long a network has to let the device in: some never answer.
 const JOINING: Duration = Duration::from_secs(40);
@@ -667,6 +670,7 @@ impl System {
         let power = lipc::watch("com.lab126.powerd", POWER_EVENTS, move |event| {
             let what = match event {
                 Some("goingToScreenSaver") => Order::Asleep,
+                Some("PowerButtonHeld") => return tell_power(Event::Held),
                 Some("readyToSuspend") => return tell_power(Event::Stopping),
                 Some("outOfScreenSaver") => Order::Awake,
                 Some(_) => Order::Look,

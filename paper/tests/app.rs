@@ -5,9 +5,9 @@ use std::io::{self, BufRead as _, BufReader, Cursor, Read as _, Write};
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::Path;
 use std::process::Command;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -32,6 +32,9 @@ const SCREEN: (u16, u16) = (1236, 1648);
 const MIDDLE: (i32, i32) = (618, 1000);
 /// The first that is linked.
 const SERVER: ShelfId = 1;
+/// The third tab, and the black of its icon once it is open.
+const SETTINGS: (i32, i32) = (1014, 1540);
+const ON_SETTINGS: (i32, i32) = (959, 1518);
 const PATIENCE: Duration = Duration::from_secs(20);
 
 type Joined = (String, Option<String>);
@@ -49,6 +52,7 @@ fn network(name: &str, is_secured: bool) -> Found {
 struct Screen {
     show: Sender<(Canvas, Refresh)>,
     joined: Sender<Joined>,
+    network: Arc<Mutex<Network>>,
     has_answered: Arc<AtomicBool>,
 }
 
@@ -67,7 +71,7 @@ impl Device for Screen {
         Status {
             battery: Some(80),
             is_charging: false,
-            network: Network::Away,
+            network: *self.network.lock().unwrap_or_else(PoisonError::into_inner),
             network_name: None,
             wifi: Wifi {
                 found: vec![network("Harbour", true), network("Lantern", false)],
@@ -93,7 +97,10 @@ impl Device for Screen {
 
     fn set_airplane(&mut self, _: bool) {}
 
-    fn set_wifi(&mut self, _: bool) {}
+    fn set_wifi(&mut self, is_on: bool) {
+        *self.network.lock().unwrap_or_else(PoisonError::into_inner) =
+            if is_on { Network::Away } else { Network::Off };
+    }
 
     fn search_networks(&mut self) {}
 
@@ -123,6 +130,7 @@ struct Run {
     happen: Sender<Happening>,
     screens: Receiver<(Canvas, Refresh)>,
     joined: Receiver<Joined>,
+    network: Arc<Mutex<Network>>,
     has_answered: Arc<AtomicBool>,
     app: JoinHandle<anyhow::Result<End>>,
 }
@@ -135,24 +143,34 @@ impl Run {
         let (kept, books) = (kept.to_owned(), vec![books.to_owned()]);
         let tell = happen.clone();
         let has_answered = Arc::new(AtomicBool::new(false));
+        let network = Arc::new(Mutex::new(Network::Away));
         let screen = Screen {
             show,
             joined: join,
+            network: Arc::clone(&network),
             has_answered: Arc::clone(&has_answered),
         };
         let app = thread::spawn(move || {
             let opened = app::open(&kept, None, None, "en", &tell)?;
             let words = Language::English.words();
             let app = App::start(screen, words, opened, books, &tell)?;
-            Ok(app.run(&happenings)?)
+            Ok(app.run(&happenings)?.0)
         });
         Self {
             happen,
             screens,
             joined,
+            network,
             has_answered,
             app,
         }
+    }
+
+    /// The network of the device is so from now on.
+    fn turn(&self, network: Network) -> anyhow::Result<()> {
+        *self.network.lock().unwrap_or_else(PoisonError::into_inner) = network;
+        self.happen.send(Happening::Device(Event::Status))?;
+        Ok(())
     }
 
     fn tap(&self, at: (i32, i32)) -> anyhow::Result<()> {
@@ -527,9 +545,9 @@ fn a_book_that_is_resumed_shows_its_cover_first_if_it_is_wanted() -> anyhow::Res
     let run = Run::start(&kept, &books);
     // The switch is the first of a page of the settings.
     run.wait_for((167, 1518), 0)?;
-    run.tap((1014, 1540))?;
-    run.wait_for((959, 1518), 0)?;
-    run.tap((1110, 895))?;
+    run.tap(SETTINGS)?;
+    run.wait_for(ON_SETTINGS, 0)?;
+    run.tap((1110, 638))?;
     let switch = (1124, 415);
     run.wait_for(switch, 255)?;
     run.tap(switch)?;
@@ -659,9 +677,9 @@ fn a_network_is_joined_with_what_is_typed() -> anyhow::Result<()> {
     fs::create_dir_all(&books)?;
     let run = Run::start(&kept, &books);
     run.wait_for((167, 1518), 0)?;
-    run.tap((1014, 1540))?;
-    run.wait_for((959, 1518), 0)?;
-    run.tap((1086, 427))?;
+    run.tap(SETTINGS)?;
+    run.wait_for(ON_SETTINGS, 0)?;
+    run.tap((1086, 310))?;
     // The switch of the Wi-Fi, then the two networks.
     run.wait_for((1092, 438), 0)?;
     run.tap((400, 858))?;
@@ -683,6 +701,69 @@ fn a_network_is_joined_with_what_is_typed() -> anyhow::Result<()> {
     assert_eq!(
         run.joined.recv_timeout(PATIENCE)?,
         ("Harbour".to_owned(), typed)
+    );
+    run.quit()
+}
+
+#[test]
+fn the_reader_chooses_a_language_and_restarts_the_device() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    fs::create_dir_all(&books)?;
+    let run = Run::start(&kept, &books);
+    run.wait_for((167, 1518), 0)?;
+    run.tap(SETTINGS)?;
+    run.wait_for(ON_SETTINGS, 0)?;
+    // The language and the region, then the language, then the second one.
+    let back = (57, 170);
+    run.tap((400, 966))?;
+    run.wait_for(back, 0)?;
+    run.tap((400, 438))?;
+    let under_second = (560, 588);
+    run.wait_for(under_second, 187)?;
+    run.tap((200, 530))?;
+    run.wait_for(under_second, 255)?;
+    run.tap(SETTINGS)?;
+    run.wait_for(back, 255)?;
+
+    // The device only restarts once the reader agrees.
+    let (restart, agree) = ((420, 1314), (405, 872));
+    run.tap(restart)?;
+    run.wait_for(agree, 0)?;
+    run.tap((200, 872))?;
+    run.wait_for(agree, 255)?;
+    // The same from the button of the device: the edge of the card comes first.
+    run.happen.send(Happening::Device(Event::Held))?;
+    run.wait_for((271, 824), 0)?;
+    run.tap((618, 830))?;
+    run.wait_for(agree, 0)?;
+    run.tap(agree)?;
+    assert_eq!(run.end()?, End::Restarted);
+    let kept = fs::read_to_string(kept.join("options.json"))?;
+    let kept: serde_json::Value = serde_json::from_str(&kept)?;
+    assert_eq!(kept["language"], "French");
+    Ok(())
+}
+
+#[test]
+fn the_wifi_is_offered_when_it_is_needed() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    fs::create_dir_all(&books)?;
+    let run = Run::start(&kept, &books);
+    run.wait_for((167, 1518), 0)?;
+    run.turn(Network::Off)?;
+    run.tap(SETTINGS)?;
+    run.wait_for(ON_SETTINGS, 0)?;
+    // A server to link, whose address is typed under the question.
+    run.tap((400, 474))?;
+    let turn_on = (400, 872);
+    run.wait_for(turn_on, 0)?;
+    run.tap(turn_on)?;
+    run.wait_for(turn_on, 255)?;
+    assert_eq!(
+        *run.network.lock().unwrap_or_else(PoisonError::into_inner),
+        Network::Away
     );
     run.quit()
 }
@@ -858,8 +939,19 @@ fn the_volumes_of_a_server_are_picked_and_come_on_the_device() -> anyhow::Result
     run.tap(second)?;
     run.tap(last)?;
     run.wait_for(mark_of_last, 0)?;
+    run.turn(Network::Off)?;
     run.tap(done)?;
-    run.wait_for((380, 570), 0)?;
+    let turn_on = (400, 872);
+    run.wait_for(turn_on, 0)?;
+    run.tap(turn_on)?;
+    run.wait_for(turn_on, 255)?;
+    // The reader does not wait for it.
+    run.tap((254, 872))?;
+    run.wait_for(turn_on, 51)?;
+    assert_eq!(
+        *run.network.lock().unwrap_or_else(PoisonError::into_inner),
+        Network::Away
+    );
     let mut account = account();
     account["address"] = address.into();
     let owner = serde_json::from_value::<Account>(account)?;
@@ -881,6 +973,45 @@ fn the_volumes_of_a_server_are_picked_and_come_on_the_device() -> anyhow::Result
 }
 
 #[test]
+fn a_book_of_a_server_comes_once_there_is_a_network() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    fs::create_dir_all(&books)?;
+    let picture = page(51)?;
+    let port = serve(move |path| orchard(path, &picture))?;
+    let address = format!("http://127.0.0.1:{port}");
+    link(&kept, &address)?;
+
+    let run = Run::start(&kept, &books);
+    let second = (184, 1020);
+    run.wait_for(second, 51)?;
+    run.turn(Network::Off)?;
+    run.tap(second)?;
+    // A sleep leaves the question, and the book that waits for its answer.
+    let turn_on = (400, 872);
+    run.wait_for(turn_on, 0)?;
+    run.happen
+        .send(Happening::Device(Event::Asleep { is_lent: false }))?;
+    run.happen.send(Happening::Device(Event::Awake))?;
+    run.wait_for((380, 570), 0)?;
+    // From the page of its series, then.
+    run.tap((400, 700))?;
+    run.wait_for(turn_on, 0)?;
+    run.tap(turn_on)?;
+    run.wait_for(turn_on, 255)?;
+    run.turn(Network::Connected)?;
+    run.wait_for((618, 1600), 51)?;
+    run.quit()?;
+
+    let mut account = account();
+    account["address"] = address.into();
+    let owner = serde_json::from_value::<Account>(account)?.owner();
+    let copies = Store::new(kept.join("downloads")).open(&owner, SERVER)?;
+    assert!(copies.states().is_empty());
+    Ok(())
+}
+
+#[test]
 fn a_server_is_given_an_address_away_from_home() -> anyhow::Result<()> {
     let place = tempfile::tempdir()?;
     let (kept, books) = (place.path().join("kept"), place.path().join("books"));
@@ -891,9 +1022,9 @@ fn a_server_is_given_an_address_away_from_home() -> anyhow::Result<()> {
 
     let run = Run::start(&kept, &books);
     run.wait_for((167, 1518), 0)?;
-    run.tap((1014, 1540))?;
-    run.wait_for((959, 1518), 0)?;
-    run.tap((1134, 310))?;
+    run.tap(SETTINGS)?;
+    run.wait_for(ON_SETTINGS, 0)?;
+    run.tap((1134, 474))?;
     // The button below the servers, the last one of a server, then the keyboard.
     let link = (179, 613);
     run.wait_for(link, 0)?;

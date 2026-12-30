@@ -29,15 +29,15 @@ use bathynomos_reader_core::server::Tunnel;
 use bathynomos_reader_core::session::Session;
 use bathynomos_reader_core::shelf::{Book, Key};
 use bathynomos_reader_core::state::{
-    Asking, DRIVES, Grid, News, Page, Preferences, Question as Asked, Row, Sign, State, Subject,
-    Top,
+    Asking, DRIVES, Grid, News, Notice, Page, Preferences, Question as Asked, Row, SeriesPage,
+    Sign, State, Subject, Top,
 };
 use bathynomos_reader_core::worker::Kept;
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp, Zoned};
 use tracing::{error, warn};
 
-use crate::action::{Action, Gauge, Leaf, Networks, Pick, Queued, Side, Sort, Switch, Tab};
+use crate::action::{Action, Ask, Gauge, Leaf, Networks, Pick, Queued, Side, Sort, Switch, Tab};
 use crate::back::{Back, Place};
 use crate::books;
 use crate::choosing::Choosing;
@@ -88,6 +88,9 @@ const PATIENCE_FOR_NUMBER: Duration = Duration::from_millis(100);
 const PATIENCE_ASLEEP: Duration = Duration::from_secs(10);
 /// How long the cover of a book is seen before its page.
 const COVER_TIME: Duration = Duration::from_secs(2);
+/// How long a Wi-Fi that was turned on has to join a network, before the reader is told
+/// that it did not. It may still do so later.
+const JOINING_TIME: Duration = Duration::from_secs(45);
 const MINUTE: Duration = Duration::from_secs(60);
 /// The time of the device is not changed for less.
 const NEAR: SignedDuration = SignedDuration::from_secs(2);
@@ -130,6 +133,9 @@ pub enum End {
     Updated,
     /// A computer wants the drive of the books.
     Wanted,
+    /// The reader wants the device to restart, or to be off.
+    Restarted,
+    TurnedOff,
 }
 
 /// The lists that are open, one over the other, each where the reader left it.
@@ -284,6 +290,13 @@ pub struct App<D> {
     chosen: Chosen,
     leaf: Option<Leaf>,
     typing: Option<Typing>,
+    asked: Option<Ask>,
+    /// What is done once the Wi-Fi is there.
+    errand: Option<Action>,
+    /// When the Wi-Fi was turned on for it.
+    turned_on: Instant,
+    /// The reader opened something while the Wi-Fi was off, which a server may not answer.
+    has_chosen_offline: bool,
     /// The network that a question is about.
     network: Option<Found>,
     /// The book that was read last, to know when another is opened.
@@ -402,7 +415,8 @@ pub fn open(
 }
 
 impl<D: Device> App<D> {
-    /// Shows the books of these directories, and those of the server.
+    /// Shows the books of these directories, and those of the server. The `words` are
+    /// those of the device.
     pub fn start(
         device: D,
         words: &'static Words,
@@ -444,6 +458,7 @@ impl<D: Device> App<D> {
             state.rest();
         });
         let zone = clock::zone(chosen.options.zone.as_deref());
+        let words = chosen.options.words(words);
         let mut app = Self {
             now: Now::of(&device),
             words,
@@ -471,6 +486,10 @@ impl<D: Device> App<D> {
             chosen,
             leaf: None,
             typing: None,
+            asked: None,
+            errand: None,
+            turned_on: Instant::now(),
+            has_chosen_offline: false,
             network: None,
             opened: None,
             resume: None,
@@ -510,20 +529,31 @@ impl<D: Device> App<D> {
         Ok(app)
     }
 
-    /// Until the reader leaves, or the system wants the screen back.
-    pub fn run(mut self, happenings: &Receiver<Happening>) -> io::Result<End> {
-        let tailscale = self.tailscale.clone();
-        let mut end = self.go_on(happenings).map(|()| self.end);
-        if matches!(end, Ok(End::Wanted)) {
-            end = self.show_cable().map(|()| End::Wanted);
-            self.keep_where();
-        }
+    /// Until the reader leaves, or the system wants the screen back. What is shown last
+    /// stays until the device is let go of.
+    pub fn run(mut self, happenings: &Receiver<Happening>) -> io::Result<(End, D)> {
+        let ended = self.go_on(happenings).and_then(|()| match self.end {
+            End::Wanted => {
+                self.keep_where();
+                self.show_cable()
+            }
+            End::Restarted => self.show_ending(self.words.restarting),
+            End::TurnedOff => self.show_ending(self.words.turned_off),
+            End::Left | End::Updated => Ok(()),
+        });
+        let Self {
+            device,
+            session,
+            tailscale,
+            end,
+            ..
+        } = self;
         // The servers are told where the reader is before it ends.
-        drop(self);
+        drop(session);
         if let Some(tailscale) = tailscale {
             tailscale.follow(Need::Over);
         }
-        end
+        ended.map(|()| (end, device))
     }
 
     fn go_on(&mut self, happenings: &Receiver<Happening>) -> io::Result<()> {
@@ -535,13 +565,13 @@ impl<D: Device> App<D> {
                 Err(RecvTimeoutError::Disconnected) => return Ok(()),
             };
             for happening in first.into_iter().chain(happenings.try_iter()) {
-                if !self.hear(happening) {
+                if !self.hear(happening) || self.end != End::Left {
                     return Ok(());
                 }
                 self.follow_tailscale();
             }
             self.keep_time();
-            if self.session.state.has_left() || self.end == End::Updated {
+            if self.session.state.has_left() || self.end != End::Left {
                 return Ok(());
             }
             if self.rest != Rest::Lent && self.next.is_some_and(|next| next <= Instant::now()) {
@@ -574,6 +604,7 @@ impl<D: Device> App<D> {
             patience,
             typing,
             self.long_press().map(|(_, due)| due),
+            self.end_of_joining(),
             Some(self.minute),
             self.bedtime(),
             self.next_try(),
@@ -627,9 +658,17 @@ impl<D: Device> App<D> {
                 self.look_at_status();
                 self.draw_in(Duration::ZERO);
             }
+            Happening::Device(Event::Held) if self.rest == Rest::Awake => {
+                self.now.is_open = false;
+                self.leave_question();
+                self.asked = Some(Ask::Power);
+                self.draw_in(Duration::ZERO);
+            }
+            Happening::Device(Event::Held) => {}
             Happening::Device(Event::Asleep { is_lent }) => {
                 self.rest = if is_lent { Rest::Lent } else { Rest::Shown };
                 (self.held, self.now.is_open) = (None, false);
+                self.leave_question();
                 if self.has_controls() {
                     self.change(|state| state.with_pages(|pages| pages.toggle_controls()));
                 }
@@ -690,6 +729,7 @@ impl<D: Device> App<D> {
         }
         self.session.learn(news);
         self.change(|_| {});
+        self.look_at_opening();
         self.pace.follow(&self.session.state, Instant::now());
         self.leave_what_is_gone();
         self.go_back_there();
@@ -904,6 +944,10 @@ impl<D: Device> App<D> {
             self.draw_in(Duration::ZERO);
         }
         self.wait_for_reader(now);
+        if self.end_of_joining().is_some_and(|end| now >= end) {
+            self.asked = Some(Ask::NoWifi);
+            self.draw_in(Duration::ZERO);
+        }
         if let Some((action, _)) = self.long_press().filter(|(_, due)| now >= *due) {
             self.held = Some(Held::Answered);
             self.answer(action);
@@ -1052,6 +1096,14 @@ impl<D: Device> App<D> {
         }
         if is_connected(self.now.status.network) != is_connected(network) {
             self.is_only_here = None;
+        }
+        let is_asked = matches!(self.asked, Some(Ask::Wifi | Ask::Joining | Ask::NoWifi));
+        if is_connected(self.now.status.network) && is_asked {
+            self.asked = None;
+            if let Some(errand) = self.errand.take() {
+                self.answer(errand);
+            }
+            self.draw_in(Duration::ZERO);
         }
         self.follow_network_time();
         self.tell_time();
@@ -1307,7 +1359,7 @@ impl<D: Device> App<D> {
     fn is_busy(&self) -> bool {
         let state = &self.session.state;
         let is_over = self.now.is_open || self.has_card() || self.resume.is_some();
-        let is_asked = self.network.is_some() || self.typing.is_some();
+        let is_asked = self.asked.is_some() || self.network.is_some() || self.typing.is_some();
         is_over || is_asked || state.dialog().is_some() || self.is_entering()
     }
 
@@ -1331,7 +1383,8 @@ impl<D: Device> App<D> {
     /// Whether a book is awaited, and not only one of its pages.
     fn is_entering(&self) -> bool {
         let state = &self.session.state;
-        state.is_opening() || read(state).is_some_and(|book| self.entered.as_ref() != Some(book))
+        let is_opening = state.is_opening() && !state.is_book_held();
+        is_opening || read(state).is_some_and(|book| self.entered.as_ref() != Some(book))
     }
 
     /// A finger that goes to the left, or up, brings what follows. From the top of the
@@ -1424,6 +1477,7 @@ impl<D: Device> App<D> {
         (self.browse.author, self.browse.card) = (None, None);
         (self.queue.card, self.choosing) = (None, None);
         (self.leaf, self.typing, self.network) = (None, None, None);
+        self.leave_question();
         let top = match tab {
             Tab::Home => Top::Home,
             Tab::Library => LIBRARY,
@@ -1528,9 +1582,114 @@ impl<D: Device> App<D> {
         }
     }
 
+    fn is_wifi_off(&self) -> bool {
+        matches!(self.now.status.network, Network::Airplane | Network::Off)
+    }
+
+    /// What the reader wants and that needs the network has them asked for the Wi-Fi
+    /// first when it is off.
     fn answer(&mut self, action: Action) {
         // It was seen.
         self.notice = None;
+        self.has_chosen_offline = self.is_wifi_off() && matches!(action, Action::Choose(..));
+        if !self.is_wifi_off() {
+            return self.obey(action);
+        }
+        let looks_for_version = matches!(action, Action::Update | Action::Leaf(Leaf::Update));
+        let is_looked_for = |updates: &Updates| match updates.standing() {
+            Standing::Ready(_) => false,
+            Standing::Failed(_) => action == Action::Update,
+            _ => true,
+        };
+        if looks_for_version && self.updates.as_ref().is_some_and(is_looked_for) {
+            if let Action::Leaf(leaf) = action {
+                self.leaf = Some(leaf);
+            }
+            return self.ask_for_wifi(Some(action));
+        }
+        let awaited = self.session.state.awaited_copies();
+        let was_linking = self.is_asked_a_server();
+        self.obey(action);
+        let is_needed = match action {
+            Action::Queue(Queued::PauseAll(false) | Queued::Pause(_, false)) => true,
+            Action::Switch(Switch::NetworkTime) => self.chosen.options.is_on_network_time,
+            Action::OnlyHere => !self.is_only_here(),
+            _ => {
+                self.session.state.awaited_copies() > awaited
+                    || (self.is_asked_a_server() && !was_linking)
+            }
+        };
+        if is_needed {
+            self.ask_for_wifi(None);
+        }
+        self.look_at_opening();
+    }
+
+    fn ask_for_wifi(&mut self, errand: Option<Action>) {
+        (self.asked, self.errand) = (Some(Ask::Wifi), errand);
+        self.has_chosen_offline = false;
+        self.draw_in(Duration::ZERO);
+    }
+
+    /// A book or a series of a server does not come while the Wi-Fi is off. What is
+    /// missing is asked for again by itself once there is a network.
+    fn look_at_opening(&mut self) {
+        if !self.is_wifi_off() || self.rest != Rest::Awake {
+            return;
+        }
+        let state = &self.session.state;
+        if state.is_opening_from_afar() && !state.is_book_held() {
+            // The device may wait for long before it tells that nothing answers.
+            self.change(State::hold_book);
+            return self.ask_for_wifi(None);
+        }
+        let is_unreachable = |page: &SeriesPage| page.trouble == Some(Notice::Unreachable);
+        if self.has_chosen_offline
+            && state.page() == Page::Series
+            && state.series().is_some_and(is_unreachable)
+        {
+            self.ask_for_wifi(None);
+        }
+    }
+
+    /// What the reader was asked is not to be done, nor what they wanted with it.
+    fn leave_question(&mut self) {
+        (self.asked, self.errand, self.has_chosen_offline) = (None, None, false);
+        if self.session.state.is_book_held() {
+            self.change(State::choose_back);
+        }
+    }
+
+    /// The reader agrees with what they were asked.
+    fn agree(&mut self) {
+        match self.asked.take() {
+            Some(Ask::Restart) => self.end = End::Restarted,
+            Some(Ask::TurnOff) => self.end = End::TurnedOff,
+            Some(Ask::Wifi) => {
+                (self.asked, self.turned_on) = (Some(Ask::Joining), Instant::now());
+                if self.is_only_here == Some(false) {
+                    // It counts from now on, as if there had been a network.
+                    let kept = self.chosen.change(|it| it.is_only_here = false);
+                    self.has_chosen(kept);
+                }
+                self.device.set_wifi(true);
+                self.look_at_status();
+            }
+            Some(Ask::NoWifi) => {
+                self.go_to(Tab::Settings);
+                self.obey(Action::Leaf(Leaf::Wifi));
+            }
+            Some(Ask::Power | Ask::Joining) | None => {}
+        }
+        self.draw_in(Duration::ZERO);
+    }
+
+    fn end_of_joining(&self) -> Option<Instant> {
+        let is_joining = self.asked == Some(Ask::Joining);
+        is_joining.then(|| self.turned_on + JOINING_TIME)
+    }
+
+    fn obey(&mut self, action: Action) {
         match action {
             Action::Nothing | Action::Keyboard | Action::Light(_) | Action::Seek => {}
             Action::Page => self.show_page(),
@@ -1571,6 +1730,7 @@ impl<D: Device> App<D> {
             Action::Queue(action) => self.answer_for_queue(action),
             Action::Pick(action) => self.pick(action),
             Action::Options(book) => self.act(|state| state.choose_long(book)),
+            Action::Mark(book, is_read) => self.act(|state| state.mark(book, is_read)),
             Action::Kind(kind) => self.browse(|browse| browse.kind = kind),
             Action::Shown(shown) => self.browse(|browse| browse.shown = shown),
             Action::Order(order) => self.browse(|browse| browse.order = order),
@@ -1612,6 +1772,7 @@ impl<D: Device> App<D> {
                     self.look_at_status();
                 }
                 if leaf == Leaf::Update
+                    && !self.is_wifi_off()
                     && let Some(updates) = &mut self.updates
                 {
                     updates.show(self.words.code());
@@ -1641,10 +1802,17 @@ impl<D: Device> App<D> {
                     self.set_time(time);
                 }
             }
+            Action::Language(language) => {
+                self.words = language.words();
+                self.leaf = Some(Leaf::Locale);
+                self.tell_time();
+                let kept = self.chosen.change(|it| it.language = Some(language));
+                self.has_chosen(kept);
+            }
             Action::Zone(zone) => {
                 self.zone = clock::zone(Some(zone));
                 if self.is_at_leaf() {
-                    self.leaf = Some(Leaf::Clock);
+                    self.leaf = Some(Leaf::Locale);
                 }
                 self.tell_time();
                 self.answer_zone(Some(zone));
@@ -1668,6 +1836,11 @@ impl<D: Device> App<D> {
                 state.with_novel(|novel| novel.choose(0, entry));
             }),
             Action::Quit => self.act(State::choose_quit),
+            Action::Ask(ask) => {
+                self.asked = Some(ask);
+                self.draw_in(Duration::ZERO);
+            }
+            Action::Agree => self.agree(),
             Action::Aside(side) => self.aside(side),
             Action::Contents => self.act(|state| open_over(state, Control::Contents)),
             Action::Text => self.act(|state| open_over(state, Control::Text)),
@@ -1684,6 +1857,10 @@ impl<D: Device> App<D> {
                 self.draw_in(Duration::ZERO);
             }
             Action::NoZone => self.answer_zone(None),
+            Action::Dismiss if self.asked.is_some() => {
+                self.leave_question();
+                self.draw_in(Duration::ZERO);
+            }
             Action::Dismiss if self.network.is_some() => {
                 self.network = None;
                 self.draw_in(Duration::ZERO);
@@ -1816,6 +1993,7 @@ impl<D: Device> App<D> {
             time: &self.time,
             leaf: self.leaf,
             typing: self.typing.as_ref(),
+            asked: self.asked,
             network: self.network.as_ref(),
             stage: self.stage.as_ref(),
             is_unknown: self.is_unknown,
@@ -1965,6 +2143,14 @@ impl<D: Device> App<D> {
     fn show_cable(&mut self) -> io::Result<()> {
         let mut paint = Painter::new(self.device.size(), &mut self.writer);
         cable::draw(&mut paint, &self.now, self.words, Cable::Given);
+        let (canvas, _) = paint.finish();
+        self.device.show(&canvas, canvas.bounds(), Refresh::Clean)
+    }
+
+    /// What the ink keeps while the device stops.
+    fn show_ending(&mut self, told: &str) -> io::Result<()> {
+        let mut paint = Painter::new(self.device.size(), &mut self.writer);
+        screen::ending(&mut paint, told);
         let (canvas, _) = paint.finish();
         self.device.show(&canvas, canvas.bounds(), Refresh::Clean)
     }

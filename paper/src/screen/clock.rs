@@ -5,11 +5,12 @@ use bathynomos_ink::text::Align;
 use jiff::Zoned;
 
 use super::Scene;
-use super::parts::{Answer, entry, foot, pages, tabs};
+use super::choices::choices;
+use super::parts::{Answer, entry, tabs};
 use super::settings::leaf;
 use crate::action::{Action, Leaf, Switch};
 use crate::clock::Part;
-use crate::paint::{BUTTON, FADED, Painter, SIDE, Size, icon_only};
+use crate::paint::{BUTTON, FADED, Painter, Size, icon_only};
 use crate::zones::{self, Region};
 
 /// The middle of what turns, from the left of the screen, and what is between.
@@ -26,23 +27,13 @@ const NUMBER: i32 = 110;
 /// How far its buttons are from the middle of the year.
 const BESIDE: i32 = 172;
 
-/// The height of the line of a city, and what is between the two columns.
-const LINE: i32 = 116;
-const GAP: i32 = 56;
-const CHECK: i32 = 44;
-
 pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     let (words, options) = (scene.words, scene.options);
-    let top = leaf(paint, scene, words.date_and_time, words.settings);
+    let top = leaf(paint, scene, words.date_and_time, words.locale);
     let told = (words.network_time, "");
     let switch = Action::Switch(Switch::NetworkTime);
     let answer = (Answer::Switch(options.is_on_network_time), switch);
     let top = entry(paint, top, told, answer);
-    let zone = scene.time.time_zone().iana_name();
-    let zone = zone.map_or(words.zone_of_device, |it| zones::name(it, words.language()));
-    let told = (words.time_zone, zone);
-    let change = (Answer::Open, Action::Leaf(Leaf::Regions));
-    let top = entry(paint, top, told, change);
     if !options.is_on_network_time {
         turned(paint, scene, top);
     }
@@ -127,7 +118,7 @@ fn centred(
 
 pub fn regions(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     let words = scene.words;
-    let top = leaf(paint, scene, words.time_zone, words.date_and_time);
+    let top = leaf(paint, scene, words.time_zone, words.locale);
     let mut regions = Region::ALL.map(|it| (words.region(it), Action::Leaf(Leaf::Cities(it))));
     regions.sort_by_key(|(name, _)| *name);
     choices(paint, scene, top, &regions, None);
@@ -141,42 +132,4 @@ pub fn cities(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, region: Re
     let current = cities.iter().position(|it| Some(it.zone) == zone);
     let cities = cities.iter().map(|it| (it.name, Action::Zone(it.zone)));
     choices(paint, scene, top, &cities.collect::<Vec<_>>(), current);
-}
-
-/// In two columns, one after the other.
-fn choices(
-    paint: &mut Painter<'_, Action>,
-    scene: &mut Scene<'_>,
-    top: i32,
-    all: &[(&str, Action)],
-    current: Option<usize>,
-) {
-    let side = paint.px(SIDE);
-    let (height, gap) = (paint.px(LINE), paint.px(GAP));
-    let width = (paint.canvas.bounds().width - 2 * side - gap) / 2;
-    let foot = foot(paint);
-    let lines = ((foot - top) / height).max(1) as usize;
-    let seen = 2 * lines;
-    scene.list.open_at(current.unwrap_or(0) / seen);
-    scene.list.cut(all.len(), seen);
-    let first = scene.list.at * seen;
-    let check = paint.px(CHECK);
-    for column in 0..2 {
-        let left = side + column * (width + gap);
-        paint.rule(Rect::new(left, top, width, 0));
-    }
-    for (place, (name, action)) in all.iter().skip(first).take(seen).enumerate() {
-        let left = side + (place / lines) as i32 * (width + gap);
-        let row = Rect::new(left, top + (place % lines) as i32 * height, width, height);
-        let text = Rect::new(row.x, row.y, width - check - paint.px(12), height);
-        paint.middle_line(name, Size::Body, BLACK, text);
-        if current == Some(first + place) {
-            let place = Rect::new(row.right() - check, row.y, check, height);
-            paint.icon("check", check, BLACK, place);
-        }
-        paint.rule(Rect::new(left, row.bottom(), width, 0));
-        paint.answer(row, *action);
-    }
-    pages(paint, foot, *scene.list, scene.words);
-    tabs(paint, scene);
 }

@@ -7,6 +7,7 @@ use bathynomos_kit::files;
 use serde::{Deserialize, Serialize};
 
 use crate::library::Look;
+use crate::words::{Language, Words};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -20,6 +21,8 @@ pub struct Options {
     /// How the library is shown, and whether it only has what is on the device.
     pub look: Look,
     pub is_only_here: bool,
+    /// That of the device until the reader chooses.
+    pub language: Option<Language>,
     /// The network sets the time when it is there.
     pub is_on_network_time: bool,
     /// By its name, or that of the device.
@@ -34,6 +37,11 @@ pub struct Options {
 const PATIENCES: [u8; 5] = [5, 10, 15, 30, 60];
 
 impl Options {
+    /// In the language of the reader, or `those` of the device.
+    pub fn words(&self, those: &'static Words) -> &'static Words {
+        self.language.map_or(those, Language::words)
+    }
+
     /// The shorter one and the longer one, unless it is at an end.
     pub fn patience_beside(&self) -> [Option<u8>; 2] {
         let mut sorted = PATIENCES.into_iter();
@@ -52,6 +60,7 @@ impl Default for Options {
             line: false,
             look: Look::Covers,
             is_only_here: false,
+            language: None,
             is_on_network_time: true,
             zone: None,
             is_zone_asked: false,

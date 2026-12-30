@@ -110,7 +110,7 @@ fn buttons(paint: &mut Painter<'_, Action>, top: i32, is_searching: bool, words:
     let search = Pill {
         icon: Some("arrow-clockwise"),
         is_off: is_searching,
-        ..label(words.look_for_networks, false)
+        ..label(words.search_now, false)
     };
     let action = if is_searching {
         Action::Nothing

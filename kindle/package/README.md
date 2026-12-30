@@ -6,7 +6,7 @@ To install it, extract the archive at the root of the Kindle's drive. BathynomOS
 
 ## Update it
 
-"Update", in the settings of Paper, finds the new versions and installs them over Wi-Fi. The last one comes back by itself if the new one does not start. A package can also be copied over the last one with a computer, and is then the one that opens. "Go back to the copied version of Paper", in KUAL, removes what was fetched. [ADR 0007](../../docs/adr/0007-updates-beside-the-version-that-runs.md) tells how.
+"Update", under "System" in the settings of Paper, finds the new versions and installs them over Wi-Fi. The last one comes back by itself if the new one does not start. A package can also be copied over the last one with a computer, and is then the one that opens. "Go back to the copied version of Paper", in KUAL, removes what was fetched. [ADR 0007](../../docs/adr/0007-updates-beside-the-version-that-runs.md) tells how.
 
 ## Copy books with a cable
 

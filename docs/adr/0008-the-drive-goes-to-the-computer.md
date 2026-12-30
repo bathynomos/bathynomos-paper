@@ -22,11 +22,11 @@ Paper showed its books to a computer as a phone does, with MTP, so as to stay op
 ## Consequences
 - Paper takes some seconds to give the drive, and some more to come back.
 - Books are only read, and copied from a server, while the Kindle has its drive.
-- Only a cable that is plugged in while Paper is open counts. Plugged in as Paper starts, or left there after an eject, it is to be plugged in again.
+- Only a cable that is plugged in while Paper is open counts. Plugged in as Paper starts, or left there after an eject, it is to be unplugged and plugged in again: the computer finds the Kindle again each time that it sleeps, which gave it the drive by itself in 0.4.
 - The programs are twice on the device, about 20 MB.
 - The interface of the maker still holds some files of the drive as it goes, as it does without Paper: `volumd` unmounts it all the same.
 
 ## How it was tried
 On the firmware 5.14.2 of a Paperwhite 5, in [eink-emulator](https://github.com/katadelos/eink-emulator), with the module of the drive in place of that of the network, and a script for a computer: a book copied, then the drive ejected, and the cable pulled with a comic open. `kindle/package/check-startup.sh` tries `start.sh` with a computer that wants the drive, and with a drive that does not come back.
 
-Unverified: a real cable, a real computer, and the charge meanwhile.
+A false cable, found again after an eject, does not take the drive. Unverified: a real computer that finds a Kindle again as it sleeps, a cable that is unplugged during a sleep, and the charge meanwhile.

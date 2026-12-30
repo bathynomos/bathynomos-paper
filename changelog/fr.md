@@ -1,5 +1,18 @@
 # Nouveautés
 
+## 0.5.0
+
+### Paper
+
+- Les paramètres sont rangés par catégories, chacune avec sa page : Wi-Fi, serveurs, lecture, écran, langue et région, système.
+- La veille, le redémarrage et l’extinction sont en bas des paramètres, ou par un appui long sur le bouton d’alimentation.
+- L’interface d’origine de la liseuse se retrouve dans « Système ».
+- Choisissez la langue de Paper dans « Langue et région ».
+- Quand il faut le réseau et que le Wi-Fi est désactivé, Paper propose de l’activer, puis continue tout seul.
+- « Marquer comme lu » a son propre bouton sur la page d’une série.
+- La bibliothèque montre les romans d’abord, puis les comics, puis les mangas.
+- Une fois éjectée par l’ordinateur, la liseuse garde ses livres tant que le câble n’est pas rebranché.
+
 ## 0.4.1
 
 ### Paper

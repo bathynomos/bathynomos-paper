@@ -1,6 +1,7 @@
 //! What each screen shows.
 
 pub mod cable;
+mod choices;
 mod clock;
 mod comic;
 mod dialog;
@@ -30,7 +31,7 @@ use bathynomos_reader_core::shelves::Shelves;
 use bathynomos_reader_core::state::{Asking, Dialog, Page, Question, State, Subject, Top};
 use jiff::Zoned;
 
-use crate::action::{Action, Leaf};
+use crate::action::{Action, Ask, Leaf};
 use crate::choosing::Choosing;
 use crate::device::Found;
 use crate::library::Browse;
@@ -73,6 +74,8 @@ pub struct Scene<'a> {
     pub leaf: Option<Leaf>,
     /// What the reader types for the device.
     pub typing: Option<&'a Typing>,
+    /// What the reader is asked by the device.
+    pub asked: Option<Ask>,
     /// The network that a question is about.
     pub network: Option<&'a Found>,
     /// What is awaited to go through Tailscale, when it is.
@@ -185,7 +188,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) -> bool {
             scene.settle(paint, true);
             true
         }
-        _ if scene.state.is_opening() => {
+        _ if scene.state.is_opening() && !scene.state.is_book_held() => {
             scene.settle(paint, false);
             false
         }
@@ -236,6 +239,11 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) -> bool {
     }
     dialog::draw(paint, scene);
     is_whole
+}
+
+/// Alone on the screen, until the device is off.
+pub fn ending(paint: &mut Painter<'_, Action>, told: &str) {
+    parts::alone(paint, told);
 }
 
 /// Said over a page while the next one is awaited.

@@ -19,14 +19,16 @@ mod system;
 mod run {
     use std::env;
     use std::path::PathBuf;
+    use std::process::Command;
     use std::sync::mpsc::RecvTimeoutError;
     use std::sync::{Arc, mpsc};
+    use std::thread;
     use std::time::Duration;
 
     use crate::device::Kindle;
-    use crate::drive::Drive;
+    use crate::drive::{self, Drive, PORT};
     use crate::lipc;
-    use anyhow::{Context, anyhow};
+    use anyhow::{Context, anyhow, ensure};
     use bathynomos_paper::app::{self, App, End, Happening};
     use bathynomos_paper::cable::Waiting;
     use bathynomos_paper::device::{Event, Tell};
@@ -34,7 +36,7 @@ mod run {
     use bathynomos_paper::update::Package;
     use bathynomos_paper::words::{Language, Words};
     use clap::Parser;
-    use tracing::warn;
+    use tracing::{error, warn};
 
     #[derive(Debug, Parser)]
     #[command(version, about)]
@@ -76,7 +78,6 @@ mod run {
     /// What `start.sh` tells of the cable: a computer may ask for the drive, or it is to
     /// have it now. Versions that know nothing of it are not disturbed.
     const CABLE: &str = "PAPER_CABLE";
-    const USB: &str = "com.lab126.hal";
 
     pub fn run() -> anyhow::Result<End> {
         let cli = Cli::parse();
@@ -102,7 +103,7 @@ mod run {
         });
         let device = Kindle::open(&hear, Vec::new(), None).context("cannot take the screen")?;
         let mut waiting = Waiting::start(device, words, &cli.kept)?;
-        let _watch = lipc::watch(USB, "usbUnconfigured", move |event| {
+        let _watch = lipc::watch(PORT, "usbUnconfigured", move |event| {
             if event.is_some() {
                 left.send(None).ok();
             }
@@ -156,18 +157,34 @@ mod run {
             && Drive::find()
                 .inspect_err(|error| warn!(%error, "a computer cannot have the drive"))
                 .is_ok();
-        let _watch = gives_drive
-            .then(|| {
-                lipc::watch(USB, "usbConfigured", move |event| {
-                    if event.is_some() {
-                        hear(Event::Computer);
-                    }
-                })
-            })
+        let _watches = gives_drive
+            .then(|| drive::watch_cable(move || hear(Event::Computer)))
             .transpose()?;
-        App::start(device, words, opened, cli.directories, &tell)?
+        let (end, device) = App::start(device, words, opened, cli.directories, &tell)?
             .run(&happenings)
-            .map_err(|error| anyhow!(error).context("the screen shows nothing any more"))
+            .map_err(|error| anyhow!(error).context("the screen shows nothing any more"))?;
+        let stopped = match end {
+            End::Restarted => stop("-r"),
+            End::TurnedOff => stop("-P"),
+            End::Left | End::Updated | End::Wanted => Ok(()),
+        };
+        if let Err(error) = stopped {
+            error!("the device goes on: {error:#}");
+        }
+        drop(device);
+        Ok(end)
+    }
+
+    /// The system stops all that runs, then the device, or starts it again. The screen
+    /// stays taken until then: the interface of the maker would come back for a moment.
+    fn stop(how: &str) -> anyhow::Result<()> {
+        /// It ends this program long before.
+        const STOPS_WITHIN: Duration = Duration::from_secs(60);
+
+        let status = Command::new("/sbin/shutdown").args([how, "now"]).status()?;
+        ensure!(status.success(), "{status}");
+        thread::sleep(STOPS_WITHIN);
+        Ok(())
     }
 }
 
@@ -189,7 +206,7 @@ fn main() -> std::process::ExitCode {
         .with_ansi(false)
         .init();
     match run::run() {
-        Ok(End::Left) => ExitCode::SUCCESS,
+        Ok(End::Left | End::Restarted | End::TurnedOff) => ExitCode::SUCCESS,
         Ok(End::Updated) => ExitCode::from(START_AGAIN),
         Ok(End::Wanted) => ExitCode::from(DRIVE_WANTED),
         Err(error) => {

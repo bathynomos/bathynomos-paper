@@ -49,13 +49,23 @@ const FRENCH_MONTHS: [&str; 12] = [
     "décembre",
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Language {
     English,
     French,
 }
 
 impl Language {
+    pub const ALL: [Self; 2] = [Self::English, Self::French];
+
+    /// As those who read it call it.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::English => "English",
+            Self::French => "Français",
+        }
+    }
+
     /// Of a locale, as the system writes it.
     pub fn of_locale(locale: &str) -> Self {
         if locale.starts_with("fr") {
@@ -152,10 +162,10 @@ words! {
     saved: "Saved", "Enregistré";
     not_supported: "Not supported", "Pas pris en charge";
     not_joined: "Could not connect", "Connexion impossible";
-    look_for_networks: "Search", "Rechercher";
+    search_now: "Search", "Rechercher";
     searching: "Searching…", "Recherche…";
     no_network: "No network was found.", "Aucun réseau trouvé.";
-    patience: "Sleep", "Veille";
+    patience: "Sleep", "Mise en veille";
     date_and_time: "Date and time", "Date et heure";
     network_time: "Set automatically", "Régler automatiquement";
     time_zone: "Time zone", "Fuseau horaire";
@@ -235,8 +245,33 @@ words! {
         "Un problème est survenu avec vos BD.";
     sign_in: "Sign in", "Se connecter";
     try_again: "Try again", "Réessayer";
-    quit: "Quit", "Quitter";
-    quit_question: "Quit BathynomOS Paper?", "Quitter BathynomOS Paper\u{a0}?";
+    original: "Original interface of the e-reader", "Interface d’origine de la liseuse";
+    original_question: "Go back to the original interface?",
+        "Revenir à l’interface d’origine\u{a0}?";
+    go_back: "Go back", "Revenir";
+    power: "Power", "Alimentation";
+    sleep: "Sleep", "Veille";
+    restart: "Restart", "Redémarrer";
+    restart_question: "Restart the e-reader?", "Redémarrer la liseuse\u{a0}?";
+    restarting: "Restarting…", "Redémarrage…";
+    turn_off: "Power off", "Éteindre";
+    turn_off_question: "Power off the e-reader?", "Éteindre la liseuse\u{a0}?";
+    // It stays on the ink for as long as the device is off.
+    turned_off: "The e-reader is off", "La liseuse est éteinte";
+    wifi_question: "Turn on Wi-Fi to continue?", "Activer le Wi-Fi pour continuer\u{a0}?";
+    turn_on: "Turn on", "Activer";
+    no_wifi: "The Wi-Fi did not connect", "Le Wi-Fi ne s’est pas connecté";
+    choose_network: "Choose a network", "Choisir un réseau";
+    display: "Display", "Écran";
+    brightness: "Brightness", "Luminosité";
+    warmth: "Warmth", "Chaleur";
+    locale: "Language and region", "Langue et région";
+    of_interface: "Language", "Langue";
+    system: "System", "Système";
+    about: "About", "À propos";
+    free_space: "Free space", "Espace libre";
+    licence: "Licence", "Licence";
+    source_code: "Source code", "Code source";
     sign_out: "Sign out", "Se déconnecter";
     sign_out_detail: "The downloads are removed.", "Les téléchargements seront supprimés.";
     sign_out_detail_places: "Your place in each book and the downloads are removed.",
@@ -433,13 +468,6 @@ impl Words {
         }
     }
 
-    pub fn version(&self, version: &str) -> String {
-        match self.language {
-            Language::English => format!("You have Paper {version}."),
-            Language::French => format!("Vous avez Paper {version}."),
-        }
-    }
-
     pub fn fetched(&self, share: u8) -> String {
         let share = self.percent(share);
         match self.language {
@@ -613,18 +641,6 @@ impl Words {
         self.counted(count, ["page", "pages"])
     }
 
-    /// What the first button of a series does with a book.
-    pub fn read_book(&self, book: &str, progress: &Progress) -> String {
-        match self.language {
-            Language::English if progress.finished => format!("Read {book} again"),
-            Language::English if progress.is_started() => format!("Resume {book}"),
-            Language::English => format!("Read {book}"),
-            Language::French if progress.finished => format!("Relire {book}"),
-            Language::French if progress.is_started() => format!("Reprendre {book}"),
-            Language::French => format!("Lire {book}"),
-        }
-    }
-
     pub fn quoted(&self, text: &str) -> String {
         match self.language {
             Language::English => format!("“{text}”"),
@@ -680,8 +696,8 @@ impl Words {
 
     pub fn sleep_after(&self, minutes: u8) -> String {
         match self.language {
-            Language::English => format!("After {minutes} minutes without a touch."),
-            Language::French => format!("Après {minutes} minutes sans toucher l’écran."),
+            Language::English => format!("After {minutes} minutes"),
+            Language::French => format!("Après {minutes} minutes"),
         }
     }
 
