@@ -755,7 +755,8 @@ fn an_empty_battery_is_told_until_the_reader_goes_on() -> anyhow::Result<()> {
     run.wait_for(home, 0)?;
     run.happen.send(Happening::Device(Event::Emptied))?;
     assert_eq!(run.wait_for(home, WHITE)?, Refresh::Clean);
-    run.tap(MIDDLE)?;
+    // What is under the finger is not shown, and does not open.
+    run.tap(SETTINGS)?;
     assert_eq!(run.wait_for(home, 0)?, Refresh::Clean);
     run.quit()
 }
