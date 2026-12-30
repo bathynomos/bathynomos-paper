@@ -71,7 +71,9 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
         let asked = Asked {
             title: title(asking.question, words),
             detail: &match scene.stage {
-                Some(Stage::Failed) if is_wrong => words.tailscale_failed.to_owned(),
+                Some(Stage::Failed) if is_wrong && asking.question == Question::Away => {
+                    words.tailscale_failed.to_owned()
+                }
                 _ => detail(asking, words),
             },
             is_wrong,

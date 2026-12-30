@@ -272,6 +272,8 @@ words! {
         "Pour lire vos livres quand vous n’êtes pas chez vous, par exemple avec Tailscale.";
     tailscale_rests: "Tailscale is only on away from home.",
         "Tailscale ne s’allume que loin de la maison.";
+    tailscale_unknown: "Tailscale no longer knows this e-reader. Edit this address to link it again.",
+        "Tailscale ne connaît plus cette liseuse. Modifiez cette adresse pour la relier.";
     account: "Account", "Compte";
     name: "Name", "Nom";
     add: "Add", "Ajouter";
@@ -284,8 +286,8 @@ words! {
     another_server: "The server at this address doesn’t know your account.",
         "Le serveur à cette adresse ne connaît pas votre compte.";
     link_tailscale: "Link Tailscale", "Relier Tailscale";
-    link_tailscale_detail: "This address goes through Tailscale. Point your phone at this code, sign in, and accept this e-reader. You only do it once.",
-        "Cette adresse passe par Tailscale. Visez ce code avec votre téléphone, connectez-vous, et acceptez cette liseuse. C’est à faire une seule fois.";
+    link_tailscale_detail: "This address goes through Tailscale. Point your phone at this code, sign in, and accept this e-reader. It is not asked each time.",
+        "Cette adresse passe par Tailscale. Visez ce code avec votre téléphone, connectez-vous, et acceptez cette liseuse. Ce ne sera pas demandé à chaque fois.";
     or_open: "Or open this page:", "Ou ouvrez cette page\u{a0}:";
     awaiting_you: "Waiting for you to accept…", "En attente de votre accord…";
     tailscale_failed: "Tailscale could not be installed or linked. Check the Wi-Fi, then try again.",

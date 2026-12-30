@@ -7,11 +7,11 @@ A server at home has a second address, for when the reader is elsewhere: the cor
 
 ## Decision
 - **The program of its makers is used**, for 32-bit ARM, and nothing of it is in the package. Paper fetches it from `pkgs.tailscale.com` when the reader first gives an address that is within Tailscale, and only keeps the one whose sum is written in the code.
-- **It runs without a part in the kernel** (`--tun=userspace-networking`): only what Paper sends to its proxy goes through it. The rest of the device does not see that network.
+- **It runs without a part in the kernel** (`--tun=userspace-networking`): only what is sent to its proxy, which this device alone can ask, goes through it. Nothing comes in (`ShieldsUp`): the other devices of the reader do not reach this one.
 - **It runs only when needed**: the core opens it when the server does not answer at home, and lets it go when it does. It also ends with the network, and with Paper.
-- **The reader lets the device in from their phone**: the page that Tailscale asks to open is on the screen, as a code. That happens only while they wait for the address that they just gave.
+- **The reader lets the device in from their phone**: the page that Tailscale asks to open is on the screen, as a code. That happens only while they give an address.
 - **Its makers are told nothing of what it does** (`--no-logs-no-support`).
-- **It is put where programs can run**, which each maker's part of Paper tells. On a Kindle, that is `/var/local/bathynomos-paper`: the drive of the books refuses programs, and is shown to computers, when what Tailscale keeps opens the network of the reader. It is removed with the last server that needs it.
+- **It is put where programs can run**, which each maker's part of Paper tells. On a Kindle, that is `/var/local/bathynomos-paper`: the drive of the books refuses programs, and is shown to computers, when what Tailscale keeps opens the network of the reader. All of it is removed with the last server that needs it, and what it keeps goes from one version to the next.
 
 ## Alternatives rejected
 - **To build a smaller one:** half the size, but a program to build again and to answer for at each of its versions.
@@ -20,6 +20,7 @@ A server at home has a second address, for when the reader is elsewhere: the cor
 
 ## Consequences
 - A new version of Tailscale comes with a new version of Paper, which fetches it at the next need.
+- The keys of Tailscale end after a time, unless their owner says otherwise. The page of the server then says that this device is not known any more, and giving the address again asks for a new one.
 - The device stays in the list of the reader's own on tailscale.com until they take it out.
 - A server is first signed in to at home: an address of Tailscale can only be its second one.
 

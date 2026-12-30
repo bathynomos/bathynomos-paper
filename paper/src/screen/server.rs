@@ -13,7 +13,7 @@ use super::parts::{Answer, back, entry, label, tabs, titled};
 use crate::action::Action;
 use crate::paint::{FADED, Painter, Pill, SIDE, Size};
 use crate::status;
-use crate::tailscale::{self, Stage};
+use crate::tailscale;
 
 pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, server: ShelfId) {
     let (state, words) = (scene.state, scene.words);
@@ -53,7 +53,12 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, server: ShelfId)
         );
         let (detail, answer) = match account.away.as_deref().map(bare) {
             Some(away) if tailscale::is_within(away) => {
-                (format!("{away}\n{}", words.tailscale_rests), words.modify)
+                let told = if scene.is_unknown {
+                    words.tailscale_unknown
+                } else {
+                    words.tailscale_rests
+                };
+                (format!("{away}\n{told}"), words.modify)
             }
             Some(away) => (away.to_owned(), words.modify),
             None => (words.address_away_detail.to_owned(), words.add),
@@ -117,8 +122,9 @@ pub fn standing(scene: &Scene<'_>, server: ShelfId) -> &'static str {
 /// How large a square of the code is.
 const SQUARE: i32 = 18;
 
-/// What the reader waits for the first time that a server is asked through Tailscale.
-pub fn link(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, stage: &Stage) {
+/// The title of a page that is there until Tailscale leads to a server. Tells what is
+/// left below.
+fn linking(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) -> Rect {
     let words = scene.words;
     status::line(paint, scene.now, words);
     let side = paint.px(SIDE);
@@ -132,16 +138,20 @@ pub fn link(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, stage: &Stage) {
     let top = titled(paint, top, words.link_tailscale);
     let screen = paint.canvas.bounds();
     let line = paint.look(Size::Body, BLACK).line;
-    let mut row = Rect::new(side, top, screen.width - 2 * side, 5 * line);
-    let page = match stage {
-        Stage::Asking(page) => page,
-        Stage::Fetching(share) => {
-            let told = words.fetching_tailscale(*share);
-            paint.text(&told, Size::Body, BLACK, row);
-            return;
-        }
-        Stage::Failed => return,
-    };
+    Rect::new(side, top, screen.width - 2 * side, 5 * line)
+}
+
+pub fn fetching(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, share: u8) {
+    let row = linking(paint, scene);
+    let told = scene.words.fetching_tailscale(share);
+    paint.text(&told, Size::Body, BLACK, row);
+}
+
+/// The reader is to open this page, to let the device in.
+pub fn link(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, page: &str) {
+    let mut row = linking(paint, scene);
+    let words = scene.words;
+    let line = paint.look(Size::Body, BLACK).line;
     row.y += paint.text(words.link_tailscale_detail, Size::Body, BLACK, row) + paint.px(64);
     // Without it, the page can still be opened by hand.
     if let Ok(code) = QrCode::with_error_correction_level(page, EcLevel::M) {

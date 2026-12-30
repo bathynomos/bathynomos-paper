@@ -33,7 +33,7 @@ use crate::options::Options;
 use crate::paint::{BUTTON, Painter, Size};
 use crate::pictures::Pictures;
 use crate::status::{self, Now};
-use crate::tailscale::Stage;
+use crate::tailscale::{self, Stage};
 use crate::typing::Typing;
 use crate::words::Words;
 
@@ -66,6 +66,8 @@ pub struct Scene<'a> {
     pub network: Option<&'a Found>,
     /// What is awaited to go through Tailscale, when it is.
     pub stage: Option<&'a Stage>,
+    /// Tailscale does not know this device any more.
+    pub is_unknown: bool,
     pub shelves: &'a Shelves,
     /// The time zone is asked.
     pub is_zone_asked: bool,
@@ -85,10 +87,12 @@ impl Scene<'_> {
         *self.state.home.menu.page() == LIBRARY
     }
 
-    /// Whether a server is looked for at its second address.
-    fn is_away_awaited(&self) -> bool {
-        let asking = self.state.asking();
-        asking.is_some_and(|it| it.question == Question::Away && it.is_waiting())
+    /// What the reader waits for to have the address that they gave.
+    fn awaited_stage(&self) -> Option<&Stage> {
+        let asking = self.state.asking()?;
+        let is_through = tailscale::is_within(&asking.entry.text());
+        let is_awaited = asking.question == Question::Away && asking.is_waiting();
+        self.stage.filter(|_| is_awaited && is_through)
     }
 
     /// The page is drawn, and what is over it comes next. The last one stays until
@@ -163,8 +167,9 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) -> bool {
                 },
                 Page::Downloads => downloads::draw(paint, scene),
                 Page::Series => series::draw(paint, scene),
-                Page::Asking => match scene.stage {
-                    Some(stage) if scene.is_away_awaited() => server::link(paint, scene, stage),
+                Page::Asking => match scene.awaited_stage() {
+                    Some(Stage::Fetching(share)) => server::fetching(paint, scene, *share),
+                    Some(Stage::Asking(page)) => server::link(paint, scene, page),
                     _ => keyboard::draw(paint, scene),
                 },
                 Page::Settings => settings::draw(paint, scene),

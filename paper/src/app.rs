@@ -27,7 +27,7 @@ use bathynomos_reader_core::server::Tunnel;
 use bathynomos_reader_core::session::Session;
 use bathynomos_reader_core::shelf::Key;
 use bathynomos_reader_core::state::{
-    DRIVES, News, Page, Preferences, Question as Asked, Sign, State, Subject, Top,
+    Asking, DRIVES, News, Page, Preferences, Question as Asked, Sign, State, Subject, Top,
 };
 use bathynomos_reader_core::worker::Kept;
 use jiff::tz::TimeZone;
@@ -46,7 +46,7 @@ use crate::pictures::{Came, Pictures};
 use crate::screen::resume::{self, Drawn};
 use crate::screen::{self, LIBRARY, List, Queue, Scene, Strip, keyboard, sleep};
 use crate::status::{self, Now};
-use crate::tailscale::{self, Stage, Tailscale};
+use crate::tailscale::{self, Need, Stage, Tailscale};
 use crate::typing::{Question, Typing};
 use crate::vigil::{self, Vigil};
 use crate::words::Words;
@@ -219,6 +219,10 @@ pub struct App<D> {
     session: Session,
     tailscale: Option<Arc<Tailscale>>,
     stage: Option<Stage>,
+    /// Tailscale does not know this device any more.
+    is_unknown: bool,
+    /// The second address that the reader gave is right, and is about to be kept.
+    is_linking: bool,
     books: Books,
     pictures: Pictures,
     now: Now,
@@ -380,6 +384,8 @@ impl<D: Device> App<D> {
             session,
             tailscale,
             stage: None,
+            is_unknown: false,
+            is_linking: false,
             books,
             pictures: Pictures::new(gallery, tell),
             lists: Lists::default(),
@@ -422,7 +428,7 @@ impl<D: Device> App<D> {
             device,
         };
         app.look_at_status();
-        app.forget_tailscale();
+        app.follow_tailscale();
         Ok(app)
     }
 
@@ -430,8 +436,10 @@ impl<D: Device> App<D> {
     pub fn run(mut self, happenings: &Receiver<Happening>) -> io::Result<()> {
         let tailscale = self.tailscale.clone();
         let end = self.go_on(happenings);
+        // The servers are told where the reader is before it ends.
+        drop(self);
         if let Some(tailscale) = tailscale {
-            tailscale.rest();
+            tailscale.follow(Need::Over);
         }
         end
     }
@@ -448,6 +456,7 @@ impl<D: Device> App<D> {
                 if !self.hear(happening) {
                     return Ok(());
                 }
+                self.follow_tailscale();
             }
             self.keep_time();
             if self.session.state.has_left() {
@@ -536,6 +545,11 @@ impl<D: Device> App<D> {
             Happening::Device(Event::Books) => self.books.look_again(),
             Happening::News(news) => self.learn(news),
             Happening::Tailscale(stage) => {
+                match stage {
+                    Stage::Unknown => self.is_unknown = true,
+                    Stage::Linked => self.is_unknown = false,
+                    _ => {}
+                }
                 self.stage = Some(stage);
                 self.draw_in(Duration::ZERO);
             }
@@ -555,12 +569,13 @@ impl<D: Device> App<D> {
         if matches!(news, News::Drives { .. }) {
             self.pictures.forget(DRIVES);
         }
-        let is_linked = matches!(news, News::Linked { .. });
+        match news {
+            News::SignedIn(_, Ok(_)) => self.is_linking = self.is_asked_away(),
+            News::Linked { .. } => self.is_linking = false,
+            _ => {}
+        }
         self.session.learn(news);
         self.change(|_| {});
-        if is_linked {
-            self.forget_tailscale();
-        }
         self.leave_what_is_gone();
         self.draw_in(if is_only_copied && copied == self.is_copied() {
             GATHER_COPIED
@@ -628,24 +643,30 @@ impl<D: Device> App<D> {
         self.draw_in(Duration::ZERO);
     }
 
-    /// Only while the reader waits for a server that they gave an address may they be
-    /// asked to let this device in.
-    fn follow_tailscale(&self, is_awaited: bool) {
-        if let Some(tailscale) = &self.tailscale {
-            tailscale.allow_asking(is_awaited);
-        }
+    /// Whether the reader is asked for the second address of a server.
+    fn is_asked_away(&self) -> bool {
+        let asking = self.session.state.asking();
+        asking.is_some_and(|it| it.question == Asked::Away)
     }
 
-    /// Nothing of it stays once no server needs it.
-    fn forget_tailscale(&self) {
-        let mut servers = self.session.state.servers().iter();
-        let needs = |away: &String| tailscale::is_within(away);
-        let is_needed = servers.any(|(_, it)| it.account.away.as_ref().is_some_and(needs));
-        if let Some(tailscale) = self.tailscale.as_ref().filter(|_| !is_needed)
-            && let Err(error) = tailscale.remove()
-        {
-            warn!(%error, "Tailscale is left on the device");
+    fn follow_tailscale(&mut self) {
+        let is_asked = self.is_asked_away();
+        if !is_asked {
+            self.stage = None;
         }
+        let Some(tailscale) = &self.tailscale else {
+            return;
+        };
+        let mut servers = self.session.state.servers().iter();
+        let leads_through = |away: &String| tailscale::is_within(away);
+        let has_one = servers.any(|(_, it)| it.account.away.as_ref().is_some_and(leads_through));
+        tailscale.follow(if is_asked {
+            Need::Asked
+        } else if has_one || self.is_linking {
+            Need::Kept
+        } else {
+            Need::Nothing
+        });
     }
 
     /// Turns on what is off.
@@ -926,20 +947,12 @@ impl<D: Device> App<D> {
                 Reply::Done(text) => self.typed(&text),
             }
         } else {
-            let away = |state: &State| {
-                let asking = state.asking().filter(|it| it.question == Asked::Away);
-                asking.map(|it| it.is_waiting())
-            };
-            let was_waiting = away(&self.session.state);
-            if was_waiting == Some(false) {
-                self.follow_tailscale(true);
-            }
+            let is_waiting = |state: &State| state.asking().is_some_and(Asking::is_waiting);
+            let was_waiting = is_waiting(&self.session.state);
             self.session.type_in(input);
-            let is_waiting = away(&self.session.state) == Some(true);
-            if was_waiting == Some(false) && is_waiting {
-                self.stage = None;
+            if !was_waiting && is_waiting(&self.session.state) {
+                self.stage.take_if(|stage| *stage == Stage::Failed);
             }
-            self.follow_tailscale(is_waiting);
         }
         self.draw_in(Duration::ZERO);
     }
@@ -1437,6 +1450,7 @@ impl<D: Device> App<D> {
             typing: self.typing.as_ref(),
             network: self.network.as_ref(),
             stage: self.stage.as_ref(),
+            is_unknown: self.is_unknown,
             shelves: self.library.shelves(),
             is_zone_asked,
             letter: &mut self.letter,
