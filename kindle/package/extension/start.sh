@@ -30,6 +30,8 @@ if [ "$0" != "$running/start.sh" ]; then
   if ! mkdir "$running" 2> /dev/null; then
     pidof bathynomos-paper-kindle > /dev/null && exit 0
     grep -q start.sh "/proc/$(cat "$running/pid")/cmdline" 2> /dev/null && exit 0
+    # That run may have left it frozen, and it is asked for the drive.
+    killall -CONT volumd
   fi
   echo $$ > "$running/pid"
   touch "$stopped"
@@ -68,9 +70,12 @@ take_out() {
   if [ -z "$told" ] || [ "$told" != "$(cat "$fetched/copied/told")" ]; then
     rm "$fetched/copied"/*
     # Without room for them, the drive stays with Paper.
-    left=$(df -kP /var/local | awk 'END { print $4 }')
-    if [ -z "$told" ] || [ "$left" -lt "$room" ] || ! (cd "$copied" && cp "$@" "$fetched/copied") || ! sync; then
+    left=$(df -kP /var/local | tail -n 1 | tr -s ' ' | cut -d ' ' -f 4)
+    if [ -z "$told" ] || ! [ "$left" -ge "$room" ] \
+      || ! (cd "$copied" && cp "$@" "$fetched/copied") || ! sync; then
       rm -rf "$fetched/copied"
+      echo "No room for a copy of the programs: a computer cannot have the drive." \
+        >> "$extension/log.txt"
       return
     fi
     echo "$told" > "$fetched/copied/told"
