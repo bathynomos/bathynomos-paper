@@ -1,5 +1,11 @@
 # What is new
 
+## 0.2.0
+
+### Paper
+
+- Away from home, link a server by its address on Tailscale. The one at home can come later, with the same books.
+
 ## 0.1.0
 
 ### Paper

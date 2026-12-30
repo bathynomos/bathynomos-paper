@@ -23,6 +23,7 @@ pub use parts::{sheet, top};
 
 use bathynomos_ink::canvas::{BLACK, Canvas, Rect};
 use bathynomos_ink::text::Align;
+use bathynomos_reader_core::server::Side;
 use bathynomos_reader_core::shelves::Shelves;
 use bathynomos_reader_core::state::{Asking, DRIVES, Dialog, Page, Question, State, Subject, Top};
 use jiff::Zoned;
@@ -96,12 +97,20 @@ impl Scene<'_> {
         self.state.asking().is_some_and(Asking::is_waiting)
     }
 
-    /// How far Tailscale is from the address that the reader gives.
+    /// How far Tailscale is from the server that the reader is asked about.
     fn stage_of_away(&self) -> Option<&Stage> {
         let asking = self.state.asking()?;
-        let is_through = tailscale::is_within(&asking.entry.text());
-        let is_away = asking.question == Question::Away;
-        self.stage.filter(|_| is_away && is_through)
+        let is_through = match asking.question {
+            Question::Address | Question::OtherAddress(Side::Away) => {
+                tailscale::is_within(&asking.entry.text())
+            }
+            Question::Password => {
+                let away = asking.found().and_then(|found| found.at(Side::Away));
+                away.is_some_and(tailscale::is_within)
+            }
+            _ => false,
+        };
+        self.stage.filter(|_| is_through)
     }
 
     /// The page is drawn, and what is over it comes next. The last one stays until

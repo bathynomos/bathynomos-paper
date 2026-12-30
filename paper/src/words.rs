@@ -267,6 +267,8 @@ words! {
     connected_by_tailscale: "Connected through Tailscale", "Connecté par Tailscale";
     address: "Address", "Adresse";
     address_home: "Address at home", "Adresse à la maison";
+    address_home_detail: "Quicker at home, and without Tailscale. Add it once you are there.",
+        "Plus rapide à la maison, et sans Tailscale. Ajoutez-la une fois sur place.";
     address_away: "Address away from home", "Adresse loin de la maison";
     address_away_detail: "To read your books when you are not at home, with Tailscale for example.",
         "Pour lire vos livres quand vous n’êtes pas chez vous, par exemple avec Tailscale.";
@@ -279,6 +281,10 @@ words! {
     add: "Add", "Ajouter";
     modify: "Edit", "Modifier";
     change: "Change", "Changer";
+    ask_home: "What is the address of this server at home?",
+        "Quelle est l’adresse de ce serveur à la maison\u{a0}?";
+    home_detail: "The one it has on your own Wi-Fi, such as 192.168.1.5. Leave it empty if there is none.",
+        "Celle qu’il a sur votre Wi-Fi, par exemple 192.168.1.5. Laissez vide s’il n’en a pas.";
     ask_away: "What is the address of this server away from home?",
         "Quelle est l’adresse de ce serveur loin de la maison\u{a0}?";
     away_detail: "The one it has on Tailscale, for example. Leave it empty if there is none.",
@@ -327,8 +333,8 @@ words! {
     ask_server_name: "What do you want to call this server?",
         "Comment voulez-vous appeler ce serveur\u{a0}?";
     ask_password: "What is the password?", "Quel est le mot de passe\u{a0}?";
-    address_detail: "Komga, Kavita, Jellyfin or an OPDS catalogue, such as 192.168.1.5 or comics.example.org",
-        "Komga, Kavita, Jellyfin ou un catalogue OPDS, par exemple 192.168.1.5 ou comics.example.org";
+    address_detail: "Komga, Kavita, Jellyfin or an OPDS catalogue, such as 192.168.1.5 or comics.example.org. Away from home, its address on Tailscale, except for a catalogue.",
+        "Komga, Kavita, Jellyfin ou un catalogue OPDS, par exemple 192.168.1.5 ou comics.example.org. Loin de la maison, son adresse sur Tailscale, sauf pour un catalogue.";
     no_answer: "Nothing answers at this address.", "Rien ne répond à cette adresse.";
     untrusted: "The certificate of this server cannot be trusted.",
         "Le certificat de ce serveur n’est pas fiable.";

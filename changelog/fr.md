@@ -1,5 +1,11 @@
 # Nouveautés
 
+## 0.2.0
+
+### Paper
+
+- Loin de la maison, un serveur se relie par son adresse Tailscale. Celle de la maison s’ajoute plus tard, avec les mêmes livres.
+
 ## 0.1.0
 
 ### Paper

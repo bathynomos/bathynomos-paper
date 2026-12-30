@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bathynomos_reader_core::server::{Passage, Tunnel};
+use bathynomos_reader_core::server::{Account, Passage, Side, Tunnel};
 use flate2::read::GzDecoder;
 use serde::Deserialize;
 use serde_json::json;
@@ -414,6 +414,11 @@ impl Local {
             Err(io::Error::other(format!("Tailscale answers {status}")))
         }
     }
+}
+
+/// Whether it takes Tailscale to reach the server of this account away from home.
+pub fn leads_to(account: &Account) -> bool {
+    account.at(Side::Away).is_some_and(is_within)
 }
 
 /// Whether this address is one that Tailscale gives.
