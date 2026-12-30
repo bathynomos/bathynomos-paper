@@ -22,6 +22,41 @@ const ASKED: u8 = 4 << 3 | 3;
 /// What the mode is when a server answers.
 const ANSWERED: u8 = 4;
 
+/// How long a network that does not tell the time is let be: twice as long each time.
+const REST: Duration = Duration::from_secs(60);
+const LONGEST_REST: Duration = Duration::from_secs(60 * 60);
+
+/// When the network is to be asked for the time, if it is.
+pub struct Due {
+    at: Option<Instant>,
+    rest: Duration,
+}
+
+impl Due {
+    pub fn now() -> Self {
+        Self {
+            at: Some(Instant::now()),
+            rest: REST,
+        }
+    }
+
+    pub fn is_now(&self) -> bool {
+        self.at.is_some_and(|at| Instant::now() >= at)
+    }
+
+    pub fn asked(&mut self) {
+        self.at = None;
+    }
+
+    /// It is due again after a while, unless it became so since the network was asked.
+    pub fn not_told(&mut self) {
+        if self.at.is_none() {
+            self.at = Some(Instant::now() + self.rest);
+            self.rest = (self.rest * 2).min(LONGEST_REST);
+        }
+    }
+}
+
 /// A part of the date and the time that can be set.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
@@ -143,6 +178,26 @@ mod tests {
         let from: Zoned = from.parse().ok()?;
         let turned = turn(&from, part, is_up)?.to_zoned(from.time_zone().clone());
         Some(turned.strftime("%Y-%m-%d %H:%M:%S").to_string())
+    }
+
+    #[test]
+    fn a_network_that_does_not_tell_the_time_is_asked_less_and_less() {
+        let mut due = Due::now();
+        assert!(due.is_now());
+        let mut rests = Vec::new();
+        for _ in 0..8 {
+            due.asked();
+            assert!(!due.is_now());
+            rests.push(due.rest.as_secs() / 60);
+            due.not_told();
+            assert!(!due.is_now());
+        }
+        assert_eq!(rests, [1, 2, 4, 8, 16, 32, 60, 60]);
+        // The network came back meanwhile.
+        due.asked();
+        due = Due::now();
+        due.not_told();
+        assert!(due.is_now());
     }
 
     #[test]

@@ -1,5 +1,13 @@
 # Nouveautés
 
+## 0.4.1
+
+### Paper
+
+- L’accueil tient en une page : le dernier livre ouvert, puis jusqu’à trois autres lectures en cours. Le reste est dans la bibliothèque.
+- Revenir en arrière dans une BD est aussi rapide que d’avancer.
+- La batterie dure un peu plus : Tailscale se ferme quand rien ne passe par lui, et une heure introuvable sur le réseau est demandée de moins en moins souvent.
+
 ## 0.4.0
 
 ### Paper

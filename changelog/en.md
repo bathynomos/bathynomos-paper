@@ -1,5 +1,13 @@
 # What is new
 
+## 0.4.1
+
+### Paper
+
+- Home is a single page: the last book you opened, then up to three others you have started. The rest is in the library.
+- Going back in a comic is as fast as going forward.
+- The battery lasts a little longer: Tailscale closes when nothing goes through it, and a network that does not tell the time is asked less and less often.
+
 ## 0.4.0
 
 ### Paper

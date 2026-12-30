@@ -1,16 +1,15 @@
-//! The home screen: the book that was read last, the others that are under way, and what
-//! came last on the device.
+//! The home screen, a single page: the book that was read last, then those that are under
+//! way, or what came last on the device when there is no other.
 
 use bathynomos_ink::canvas::{BLACK, Rect};
 use bathynomos_ink::text::Align;
 use bathynomos_kit::rows::Row as _;
 use bathynomos_reader_core::shelf::{Book, Cover, Series};
-use bathynomos_reader_core::state::Row;
+use bathynomos_reader_core::state::{Notice, Row};
 
 use super::Scene;
 use super::parts::{
-    COLUMNS, Card, Trouble, card, card_place, cover_of, foot, label, pages, place_in, read, tabs,
-    trouble,
+    COLUMNS, Card, Trouble, card, card_place, cover_of, label, place_in, read, tabs, trouble,
 };
 use crate::action::{Action, Tab};
 use crate::paint::{BUTTON, FADED, Painter, Pill, SIDE, Size};
@@ -53,48 +52,41 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
         _ => None,
     };
     let before = usize::from(last.is_some());
-    let strips = strips(scene, PARTS.len() - before);
-    scene.list.cut(strips.len() + before, PARTS.len());
-    let first = scene.list.at * PARTS.len();
-    let mut above = None;
-    for (at, top) in PARTS.into_iter().enumerate() {
-        let top = paint.px(top);
-        match (first + at).checked_sub(before) {
-            None => {
-                if let Some(book) = last {
-                    read_last(paint, scene, book, top);
-                }
-            }
-            Some(strip) => {
-                let Some(strip) = strips.get(strip) else {
-                    break;
-                };
-                // A row that goes on is told once.
-                let title = (above != Some(strip.row)).then_some(strip.title);
-                draw_strip(paint, scene, strip, title.unwrap_or_default(), top);
-                above = Some(strip.row);
-            }
-        }
+    if let Some(book) = last {
+        read_last(paint, scene, book, paint.px(PARTS[0]));
     }
-    let foot = foot(paint);
-    pages(paint, foot, *scene.list, scene.words);
+    let mut above = None;
+    for (top, strip) in PARTS.into_iter().skip(before).zip(strips(scene)) {
+        // A row that goes on is told once.
+        let title = (above != Some(strip.row)).then_some(strip.title);
+        draw_strip(
+            paint,
+            scene,
+            &strip,
+            title.unwrap_or_default(),
+            paint.px(top),
+        );
+        above = Some(strip.row);
+    }
 }
 
-/// The rows, cut to the width of the screen, with `recent` lines at most of what came
-/// last on the device.
-fn strips(scene: &Scene<'_>, recent: usize) -> Vec<Part> {
+/// The rows, cut to the width of the screen. The page has the first ones, and the library
+/// has the others.
+fn strips(scene: &Scene<'_>) -> Vec<Part> {
     let words = scene.words;
     let mut strips = Vec::new();
-    for (at, row) in scene.state.home.rows.all().iter().enumerate() {
-        // The first book is over the rows, and the library has the others of the device.
-        let (title, first, lines) = match row {
-            Row::Started(_) => (words.under_way, 1, usize::MAX),
-            Row::Latest(..) | Row::Copies(_) => (words.recently_added, 0, recent),
-            Row::Link | Row::Notice(..) => ("", 0, 1),
+    let mut rows: Vec<_> = scene.state.home.rows.all().iter().enumerate().collect();
+    // Nothing else on the page tells that a server waits for the reader.
+    rows.sort_by_key(|(_, row)| !matches!(row, Row::Notice(_, Notice::SignInAgain)));
+    for (at, row) in rows {
+        // The first book is over the rows.
+        let (title, first) = match row {
+            Row::Started(_) => (words.under_way, 1),
+            Row::Latest(..) | Row::Copies(_) => (words.recently_added, 0),
+            Row::Link | Row::Notice(..) => ("", 0),
         };
         let columns: Vec<usize> = (first..row.count()).collect();
-        let lines = columns.chunks(COLUMNS).take(lines);
-        strips.extend(lines.map(|columns| Part {
+        strips.extend(columns.chunks(COLUMNS).map(|columns| Part {
             title,
             row: at,
             columns: columns.to_vec(),

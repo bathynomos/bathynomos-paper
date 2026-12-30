@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bathynomos_reader_core::server::{Account, Passage, Side, Tunnel};
+use bathynomos_reader_core::server::{Account, Hold, Passage, Side, Tunnel};
 use flate2::read::GzDecoder;
 use rustix::process::{Pid, Signal, kill_process};
 use serde::Deserialize;
@@ -38,6 +38,9 @@ const NAME: &str = "bathynomos-paper";
 const CONNECTS_WITHIN: Duration = Duration::from_secs(20);
 const LET_IN_WITHIN: Duration = Duration::from_secs(10 * 60);
 const ENDS_WITHIN: Duration = Duration::from_secs(2);
+/// How long it stays open for nothing at least: it wakes the processor several times a second,
+/// and takes a few seconds to open again.
+pub const OPEN_FOR: Duration = Duration::from_secs(2 * 60);
 const LOOK_AGAIN: Duration = Duration::from_millis(300);
 
 /// What it is there for.
@@ -82,17 +85,60 @@ pub struct Tailscale {
 struct Open {
     child: Mutex<Child>,
     proxy: String,
+    traffic: Arc<Mutex<Traffic>>,
+}
+
+/// What comes through it.
+struct Traffic {
+    holds: usize,
+    /// When the last of them ended.
+    since: Instant,
+    /// Nothing comes through it any more.
+    is_closed: bool,
+}
+
+struct Held(Arc<Mutex<Traffic>>);
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let mut traffic = lock(&self.0);
+        traffic.holds -= 1;
+        traffic.since = Instant::now();
+    }
 }
 
 impl Passage for Open {
     fn proxy(&self) -> &str {
         &self.proxy
     }
+
+    fn hold(&self) -> Option<Hold> {
+        let mut traffic = lock(&self.traffic);
+        if traffic.is_closed || !self.is_running() {
+            return None;
+        }
+        traffic.holds += 1;
+        Some(Box::new(Held(Arc::clone(&self.traffic))))
+    }
 }
 
 impl Open {
     fn is_running(&self) -> bool {
         matches!(lock(&self.child).try_wait(), Ok(None))
+    }
+
+    /// Something is about to come through it.
+    fn awaits(&self) {
+        lock(&self.traffic).since = Instant::now();
+    }
+
+    fn end_if_idle(&self, after: Duration) {
+        let mut traffic = lock(&self.traffic);
+        if traffic.holds == 0 && traffic.since.elapsed() >= after {
+            traffic.is_closed = true;
+            drop(traffic);
+            self.end();
+        }
     }
 
     fn end(&self) {
@@ -122,12 +168,14 @@ impl Tunnel for Tailscale {
         self.go_on()?;
         let open = lock(&self.open).upgrade();
         if let Some(open) = open.filter(|open| open.is_running()) {
+            open.awaits();
             return Ok(Some(open));
         }
         let open = self.start().inspect_err(|error| {
             warn!(%error, "no server is reached through Tailscale");
             (self.tell)(Stage::Failed);
         })?;
+        open.awaits();
         (self.tell)(Stage::Linked);
         Ok(Some(open))
     }
@@ -172,6 +220,22 @@ impl Tailscale {
         let open = lock(&self.open).upgrade();
         if let Some(open) = open {
             open.end();
+        }
+    }
+
+    /// Ends it if nothing has come through it for a while, unless the reader is giving
+    /// the address of a server. To be called now and then.
+    pub fn rest_when_idle(&self, after: Duration) {
+        if self.need() == Need::Asked {
+            return;
+        }
+        // It may be opening, which waits for the network.
+        let Ok(_opening) = self.opening.try_lock() else {
+            return;
+        };
+        let open = lock(&self.open).upgrade();
+        if let Some(open) = open {
+            open.end_if_idle(after);
         }
     }
 
@@ -222,6 +286,11 @@ impl Tailscale {
         let open = Arc::new(Open {
             child: Mutex::new(child),
             proxy: format!("http://{port}"),
+            traffic: Arc::new(Mutex::new(Traffic {
+                holds: 0,
+                since: Instant::now(),
+                is_closed: false,
+            })),
         });
         *last = Arc::downgrade(&open);
         drop(last);
@@ -579,6 +648,26 @@ mod tests {
             thread::sleep(Duration::from_millis(10));
         }
         assert!(fake.tailscale.open("100.64.0.2").is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn it_ends_once_nothing_comes_through() -> anyhow::Result<()> {
+        let fake = fake(RUNNING)?;
+        let passage = fake.tailscale.open("100.64.0.2")?.context("no passage")?;
+        fake.tailscale.rest_when_idle(OPEN_FOR);
+        let hold = passage.hold().context("closed too early")?;
+        fake.tailscale.rest_when_idle(Duration::ZERO);
+        assert!(passage.hold().is_some());
+        drop(hold);
+        fake.tailscale.follow(Need::Asked);
+        fake.tailscale.rest_when_idle(Duration::ZERO);
+        assert!(passage.hold().is_some());
+        fake.tailscale.follow(Need::Kept);
+        fake.tailscale.rest_when_idle(Duration::ZERO);
+        assert!(passage.hold().is_none());
+        let again = fake.tailscale.open("100.64.0.2")?.context("no passage")?;
+        assert!(again.hold().is_some());
         Ok(())
     }
 

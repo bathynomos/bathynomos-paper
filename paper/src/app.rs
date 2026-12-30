@@ -327,8 +327,8 @@ pub struct App<D> {
     vigil: Vigil,
     time: Zoned,
     zone: TimeZone,
-    /// Whether the network is to be asked for the time.
-    is_time_due: bool,
+    /// When the network is to be asked for the time.
+    time_due: clock::Due,
     is_time_asked: bool,
     /// The network set the time, and where the reader is was never told.
     is_zone_due: bool,
@@ -498,7 +498,7 @@ impl<D: Device> App<D> {
             vigil: Vigil::new(Instant::now()),
             time: Zoned::now(),
             zone,
-            is_time_due: true,
+            time_due: clock::Due::now(),
             is_time_asked: false,
             is_zone_due: false,
             happen: happen.clone(),
@@ -865,7 +865,7 @@ impl<D: Device> App<D> {
     /// Turns on what is off.
     fn switch(&mut self, switch: Switch) {
         if switch == Switch::NetworkTime {
-            self.is_time_due = true;
+            self.time_due = clock::Due::now();
         }
         let kept = match switch {
             Switch::NetworkTime => self
@@ -898,6 +898,9 @@ impl<D: Device> App<D> {
             self.device.look();
             self.tell_time();
             self.follow_network_time();
+            if let Some(tailscale) = &self.tailscale {
+                tailscale.rest_when_idle(tailscale::OPEN_FOR);
+            }
             self.draw_in(Duration::ZERO);
         }
         self.wait_for_reader(now);
@@ -953,17 +956,19 @@ impl<D: Device> App<D> {
         self.draw_in(Duration::ZERO);
     }
 
-    /// Asks the network once each time it is there, and again until it answers.
+    /// Asks the network once each time it is there, and again until it answers, less
+    /// and less often.
     fn follow_network_time(&mut self) {
         let is_there = self.now.status.network == Network::Connected;
-        if !self.is_time_due
+        if !self.time_due.is_now()
             || self.is_time_asked
             || !is_there
             || !self.chosen.options.is_on_network_time
         {
             return;
         }
-        (self.is_time_due, self.is_time_asked) = (false, true);
+        self.time_due.asked();
+        self.is_time_asked = true;
         let tell = self.happen.clone();
         let asked = thread::Builder::new()
             .name("time".to_owned())
@@ -984,7 +989,10 @@ impl<D: Device> App<D> {
     fn learn_time(&mut self, told: Option<Told>) {
         self.is_time_asked = false;
         match told.map(|it| it.behind()) {
-            None => self.is_time_due = true,
+            None => {
+                self.time_due.not_told();
+                self.follow_network_time();
+            }
             Some(behind) if self.chosen.options.is_on_network_time => {
                 let options = &self.chosen.options;
                 self.is_zone_due = options.zone.is_none() && !options.is_zone_asked;
@@ -1039,7 +1047,7 @@ impl<D: Device> App<D> {
         if is_connected(self.now.status.network) && !is_connected(network) {
             self.pictures.retry();
             self.library.reconnect();
-            self.is_time_due = true;
+            self.time_due = clock::Due::now();
             self.act(State::reconnect);
         }
         if is_connected(self.now.status.network) != is_connected(network) {
