@@ -6,6 +6,8 @@ use std::path::PathBuf;
 use bathynomos_kit::files;
 use serde::{Deserialize, Serialize};
 
+use crate::library::Look;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Options {
@@ -15,6 +17,9 @@ pub struct Options {
     pub chapters: bool,
     /// A thin line under the page of a novel is as long as what is read.
     pub line: bool,
+    /// How the library is shown, and whether it only has what is on the device.
+    pub look: Look,
+    pub is_only_here: bool,
     /// The network sets the time when it is there.
     pub is_on_network_time: bool,
     /// By its name, or that of the device.
@@ -45,6 +50,8 @@ impl Default for Options {
             cover: false,
             chapters: true,
             line: false,
+            look: Look::Covers,
+            is_only_here: false,
             is_on_network_time: true,
             zone: None,
             is_zone_asked: false,

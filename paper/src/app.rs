@@ -29,21 +29,23 @@ use bathynomos_reader_core::server::Tunnel;
 use bathynomos_reader_core::session::Session;
 use bathynomos_reader_core::shelf::Key;
 use bathynomos_reader_core::state::{
-    Asking, DRIVES, News, Page, Preferences, Question as Asked, Sign, State, Subject, Top,
+    Asking, DRIVES, Grid, News, Page, Preferences, Question as Asked, Sign, State, Subject, Top,
 };
 use bathynomos_reader_core::worker::Kept;
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp, Zoned};
 use tracing::{error, warn};
 
-use crate::action::{Action, Gauge, Leaf, Networks, Queued, Side, Sort, Switch, Tab};
+use crate::action::{Action, Gauge, Leaf, Networks, Pick, Queued, Side, Sort, Switch, Tab};
 use crate::books::Books;
+use crate::choosing::Choosing;
 use crate::clock::{self, Told};
 use crate::device::{Device, Event, Found, Light, Network, Refresh};
 use crate::finishing::{Finishing, PUT_OFF};
 use crate::last::{Last, Named};
 use crate::library::Browse;
 use crate::options::Chosen;
+use crate::pace::Pace;
 use crate::paint::{DRAWN_FOR, Painter, share_at, share_of};
 use crate::pictures::{Came, Pictures};
 use crate::screen::resume::{self, Drawn};
@@ -129,6 +131,7 @@ enum Listed {
     Grid(Subject),
     Downloads(Sort, Option<String>),
     Series(Key),
+    Picking,
     Reading,
     Contents,
     Servers,
@@ -144,7 +147,7 @@ impl Listed {
         match state.page() {
             Page::Home => Self::Home,
             Page::Grid => match state.grid().map(|it| &it.subject) {
-                Some(Subject::Category(DRIVES, None)) => Self::Library(Browse {
+                Some(Subject::Everything) => Self::Library(Browse {
                     card: None,
                     ..browse.clone()
                 }),
@@ -261,6 +264,10 @@ pub struct App<D> {
     strip: Strip,
     browse: Browse,
     queue: Queue,
+    pace: Pace,
+    choosing: Option<Choosing>,
+    /// Whether only what is on the device is shown, until the network comes or goes.
+    is_only_here: Option<bool>,
     letter: Option<char>,
     chosen: Chosen,
     leaf: Option<Leaf>,
@@ -411,7 +418,7 @@ impl<D: Device> App<D> {
         session.act(|state| {
             state.resize((f64::from(size.0), f64::from(size.1)), 1.0);
             state.frame_novels(screen::FRAME);
-            state.keep_drives_in_menu();
+            state.join_shelves();
             state.rest();
         });
         let zone = clock::zone(chosen.options.zone.as_deref());
@@ -441,6 +448,9 @@ impl<D: Device> App<D> {
             strip: Strip::default(),
             browse: Browse::default(),
             queue: Queue::default(),
+            pace: Pace::default(),
+            choosing: None,
+            is_only_here: None,
             letter: None,
             chosen,
             leaf: None,
@@ -647,6 +657,7 @@ impl<D: Device> App<D> {
         }
         self.session.learn(news);
         self.change(|_| {});
+        self.pace.follow(&self.session.state, Instant::now());
         self.leave_what_is_gone();
         self.draw_in(if is_only_copied && copied == self.is_copied() {
             GATHER_COPIED
@@ -665,6 +676,9 @@ impl<D: Device> App<D> {
 
     /// The list that is open.
     fn listed(&self) -> Listed {
+        if self.choosing.is_some() {
+            return Listed::Picking;
+        }
         let sort = self.queue.sort;
         Listed::of(&self.session.state, &self.browse, sort, self.leaf)
     }
@@ -702,6 +716,8 @@ impl<D: Device> App<D> {
                 Sign::Nudge(_) | Sign::Start => {}
             }
         }
+        let state = &self.session.state;
+        self.choosing.take_if(|choosing| !choosing.is_open(state));
         self.look_at_book();
         self.forget_who_left();
     }
@@ -953,6 +969,9 @@ impl<D: Device> App<D> {
             self.library.reconnect();
             self.is_time_due = true;
             self.act(State::reconnect);
+        }
+        if is_connected(self.now.status.network) != is_connected(network) {
+            self.is_only_here = None;
         }
         self.follow_network_time();
         self.tell_time();
@@ -1290,7 +1309,7 @@ impl<D: Device> App<D> {
             }
         }
         (self.browse.author, self.browse.card) = (None, None);
-        self.queue.card = None;
+        (self.queue.card, self.choosing) = (None, None);
         (self.leaf, self.typing, self.network) = (None, None, None);
         let top = match tab {
             Tab::Home => Top::Home,
@@ -1305,6 +1324,26 @@ impl<D: Device> App<D> {
         // A page that was open already goes back to its start.
         let listed = self.listed();
         *self.lists.open(listed) = List::default();
+    }
+
+    /// Whether the library only shows what is on the device: what the reader chose, but
+    /// where there is no network to have the others.
+    fn is_only_here(&self) -> bool {
+        let is_away = self.now.status.network != Network::Connected;
+        let is_chosen = self.chosen.options.is_only_here;
+        let is_only_here = self.is_only_here.unwrap_or(is_chosen || is_away);
+        is_only_here && !self.session.state.servers().is_empty()
+    }
+
+    fn turn_only_here(&mut self) {
+        let is_only_here = !self.is_only_here();
+        if self.now.status.network == Network::Connected {
+            let kept = self.chosen.change(|it| it.is_only_here = is_only_here);
+            self.has_chosen(kept);
+        } else {
+            self.is_only_here = Some(is_only_here);
+        }
+        self.draw_in(Duration::ZERO);
     }
 
     /// Looks at the library in another way.
@@ -1323,12 +1362,13 @@ impl<D: Device> App<D> {
         if self.queue.card.as_ref().is_some_and(|card| !is_there(card)) {
             self.queue.card = None;
         }
-        let drives = Subject::Category(DRIVES, None);
         let grid = self.session.state.grid();
-        let Some(grid) = grid.filter(|it| it.subject == drives && !it.waiting) else {
+        let is_library = |it: &&Grid| it.subject == Subject::Everything && !it.waiting;
+        let Some(grid) = grid.filter(is_library) else {
             return;
         };
-        if self.browse.of_author(&grid.series).is_none() {
+        let held = self.browse.held(&self.session.state, &grid.series);
+        if self.browse.of_author(&held).is_none() {
             self.browse.author = None;
         }
         if grid.series.is_empty() {
@@ -1416,13 +1456,20 @@ impl<D: Device> App<D> {
                 self.act(|state| state.choose_top(top));
             }
             Action::Queue(action) => self.answer_for_queue(action),
+            Action::Pick(action) => self.pick(action),
             Action::Options(book) => self.act(|state| state.choose_long(book)),
             Action::Kind(kind) => self.browse(|browse| browse.kind = kind),
             Action::Shown(shown) => self.browse(|browse| browse.shown = shown),
             Action::Order(order) => self.browse(|browse| browse.order = order),
+            Action::Look(look) => {
+                let kept = self.chosen.change(|it| it.look = look);
+                self.has_chosen(kept);
+            }
+            Action::OnlyHere => self.turn_only_here(),
             Action::Author(at) => {
-                let all = self.session.state.grid().map(|grid| &grid.series);
-                let authors = all.map(|all| self.browse.authors(all));
+                let state = &self.session.state;
+                let all = state.grid().map(|it| self.browse.held(state, &it.series));
+                let authors = all.map(|all| self.browse.authors(&all));
                 let author = authors.and_then(|all| all.into_iter().nth(at));
                 self.browse(|browse| browse.author = author.map(|it| it.name));
             }
@@ -1433,6 +1480,10 @@ impl<D: Device> App<D> {
             Action::Letter(letter) => {
                 self.letter = Some(letter);
                 self.browse(|_| {});
+            }
+            Action::Back if self.choosing.is_some() => {
+                self.choosing = None;
+                self.draw_in(Duration::ZERO);
             }
             Action::Back if self.is_at_author() => self.browse(|browse| browse.author = None),
             Action::Back if self.is_at_leaf() => {
@@ -1537,6 +1588,32 @@ impl<D: Device> App<D> {
         }
     }
 
+    fn pick(&mut self, action: Pick) {
+        let state = &self.session.state;
+        let details = state.series().and_then(|page| page.details.as_ref());
+        let Some(details) = details else {
+            return;
+        };
+        match (action, &mut self.choosing) {
+            (Pick::Open, choosing) => *choosing = Choosing::open(state),
+            (Pick::Book(at), Some(choosing)) => {
+                if let Some(book) = details.books.get(at) {
+                    choosing.turn(book.key.clone());
+                }
+            }
+            (Pick::Several(several), Some(choosing)) => {
+                choosing.books = several.of(state, details);
+            }
+            (Pick::Done, Some(choosing)) => {
+                let books = choosing.in_order(details);
+                self.choosing = None;
+                self.change(|state| state.copy_books(books));
+            }
+            (_, None) => {}
+        }
+        self.draw_in(Duration::ZERO);
+    }
+
     fn answer_for_queue(&mut self, action: Queued) {
         let seen = |at| self.queue.seen(at);
         let (book, change): (_, fn(&mut State, &Key)) = match action {
@@ -1584,6 +1661,9 @@ impl<D: Device> App<D> {
             self.is_told_to_wait = false;
             self.awaited = Some(Instant::now() + PATIENCE_FOR_NUMBER);
         }
+        // As it is seen, until it is drawn again.
+        self.browse.is_only_here = self.is_only_here();
+        self.browse.look = self.chosen.options.look;
         let listed = self.listed();
         let (patience, comic_page) = (self.patience(), self.comic_page());
         let is_bare = self.is_bare();
@@ -1598,6 +1678,8 @@ impl<D: Device> App<D> {
             strip: &mut self.strip,
             browse: &self.browse,
             queue: &mut self.queue,
+            left: self.pace.left(&self.session.state, Instant::now()),
+            choosing: self.choosing.as_ref(),
             options: &self.chosen.options,
             time: &self.time,
             leaf: self.leaf,

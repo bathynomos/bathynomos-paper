@@ -102,9 +102,7 @@ macro_rules! words {
 
 words! {
     home: "Home", "Accueil";
-    see_all: "See all", "Tout voir";
     resume: "Continue reading", "Reprendre";
-    downloaded: "Downloaded", "Téléchargées";
     downloads: "Downloads", "Téléchargements";
     to_download: "To download", "À télécharger";
     whole_downloads: "Downloaded", "Téléchargés";
@@ -119,7 +117,7 @@ words! {
     pause: "Pause", "Mettre en pause";
     go_on: "Resume", "Reprendre";
     give_up: "Remove", "Retirer";
-    on_device: "On this device", "Sur cet appareil";
+    on_device: "On the device", "Sur l’appareil";
     search: "Search for a series", "Rechercher une série";
     library: "Library", "Bibliothèque";
     recently_added: "Recently added", "Ajoutés récemment";
@@ -200,7 +198,9 @@ words! {
     read_on: "Read on", "Lire la suite";
     close_book: "Close the book", "Fermer le livre";
     download: "Download", "Télécharger";
-    download_series: "Download the series", "Télécharger la série";
+    next_three: "The next 3", "Les 3 prochains";
+    all_unread: "All unread", "Tous les non lus";
+    whole_series: "The whole series", "Toute la série";
     cancel_download: "Cancel the download", "Annuler le téléchargement";
     cancel_downloads: "Cancel the downloads", "Annuler les téléchargements";
     remove_download: "Remove the download", "Supprimer le téléchargement";
@@ -541,17 +541,39 @@ impl Words {
         }
     }
 
-    pub fn titles(&self, count: usize) -> String {
+    /// What the button does with those that are chosen.
+    pub fn download_all(&self, count: usize, are_novels: bool) -> String {
+        let books = if are_novels {
+            self.books(count)
+        } else {
+            self.volumes(count)
+        };
+        format!("{} {books}", self.download)
+    }
+
+    /// In what is said of a book that comes.
+    pub fn time_left(&self, minutes: u64) -> String {
+        let time = self.duration(minutes);
         match self.language {
-            Language::English => self.counted(count, ["title", "titles"]),
-            Language::French => self.counted(count, ["titre", "titres"]),
+            Language::English => format!("{time} left"),
+            Language::French => format!("encore {time}"),
         }
     }
 
-    pub fn count_authors(&self, count: usize) -> String {
+    /// Of all those that come.
+    pub fn about_time_left(&self, minutes: u64) -> String {
+        let time = self.duration(minutes);
         match self.language {
-            Language::English => self.counted(count, ["author", "authors"]),
-            Language::French => self.counted(count, ["auteur", "auteurs"]),
+            Language::English => format!("About {time} left"),
+            Language::French => format!("Encore {time} environ"),
+        }
+    }
+
+    fn duration(&self, minutes: u64) -> String {
+        match (minutes / 60, minutes % 60) {
+            (0, minutes) => format!("{minutes}{NO_BREAK}min"),
+            (hours, 0) => format!("{hours}{NO_BREAK}h"),
+            (hours, minutes) => format!("{hours}{NO_BREAK}h{NO_BREAK}{minutes:02}"),
         }
     }
 
@@ -593,13 +615,6 @@ impl Words {
             Language::French if progress.finished => format!("Relire {book}"),
             Language::French if progress.is_started() => format!("Reprendre {book}"),
             Language::French => format!("Lire {book}"),
-        }
-    }
-
-    pub fn recent(&self, library: &str) -> String {
-        match self.language {
-            Language::English => format!("Recently added: {library}"),
-            Language::French => format!("Ajoutées récemment{NO_BREAK}: {library}"),
         }
     }
 

@@ -397,7 +397,7 @@ fn a_book_that_a_computer_brings_is_there_at_once() -> anyhow::Result<()> {
     comic(&books.join("Harbour T01.cbz"), &[51, 102])?;
     run.happen.send(Happening::Device(Event::Copying))?;
     run.happen.send(Happening::Device(Event::Books))?;
-    run.wait_for((1144, 380), 51)?;
+    run.wait_for((180, 500), 51)?;
     run.quit()
 }
 
@@ -417,10 +417,11 @@ fn the_library_leads_from_an_author_to_a_series_and_its_volumes() -> anyhow::Res
     let run = Run::start(&kept, &books);
     run.wait_for((167, 1518), 0)?;
     run.tap((618, 1540))?;
-    // The cover of the second series, at the end of the line of their author.
-    run.wait_for((1144, 380), 153)?;
-    run.tap((300, 380))?;
-    let harbour = (180, 580);
+    // The cover of the second series, in the frame of their author.
+    run.wait_for((240, 450), 153)?;
+    run.tap((180, 450))?;
+    // Between the covers in the frame of the author.
+    let harbour = (188, 450);
     run.wait_for(harbour, 51)?;
     run.tap(harbour)?;
     let second = (380, 800);
@@ -448,8 +449,8 @@ fn a_book_that_is_resumed_shows_its_cover_first_if_it_is_wanted() -> anyhow::Res
     run.wait_for((167, 1518), 0)?;
     run.tap((1014, 1540))?;
     run.wait_for((959, 1518), 0)?;
-    run.tap((1110, 1010))?;
-    let switch = (1124, 438);
+    run.tap((1110, 895))?;
+    let switch = (1124, 415);
     run.wait_for(switch, 255)?;
     run.tap(switch)?;
     run.wait_for(switch, 0)?;
@@ -489,7 +490,7 @@ fn a_list_stays_where_it_is_as_the_panel_closes() -> anyhow::Result<()> {
     }
     let run = Run::start(&kept, &books);
     // The cover of the first author of the library, and a button of the panel.
-    let (first, button) = ((1144, 380), (775, 170));
+    let (first, button) = ((180, 500), (775, 170));
     // The home screen is there, under its tab.
     run.wait_for((167, 1518), 0)?;
     run.tap((618, 1540))?;
@@ -559,8 +560,8 @@ fn the_panel_opens_over_a_page_and_leads_to_the_settings() -> anyhow::Result<()>
 
     // The controls of a book lead home from wherever it was opened.
     run.tap((618, 1540))?;
-    run.wait_for((1144, 380), 51)?;
-    run.tap((300, 380))?;
+    run.wait_for((180, 500), 51)?;
+    run.tap((180, 500))?;
     run.wait_for(read, 0)?;
     run.tap(read)?;
     run.wait_for((618, 1300), 51)?;
@@ -580,7 +581,7 @@ fn a_network_is_joined_with_what_is_typed() -> anyhow::Result<()> {
     run.wait_for((167, 1518), 0)?;
     run.tap((1014, 1540))?;
     run.wait_for((959, 1518), 0)?;
-    run.tap((1086, 518))?;
+    run.tap((1086, 427))?;
     // The switch of the Wi-Fi, then the two networks.
     run.wait_for((1092, 438), 0)?;
     run.tap((400, 858))?;
@@ -613,7 +614,7 @@ fn the_time_zone_is_asked_once() -> anyhow::Result<()> {
     fs::create_dir_all(&books)?;
     let told = || Happening::Time(Some(Told::new(Timestamp::now())));
     // In the black of the answer that leads to the cities.
-    let (choose, not_now) = ((418, 932), (260, 932));
+    let (choose, not_now) = ((418, 872), (260, 872));
     let run = Run::start(&kept, &books);
     let home = (167, 1518);
     run.wait_for(home, 0)?;
@@ -641,17 +642,20 @@ fn the_time_zone_is_asked_once() -> anyhow::Result<()> {
     run.quit()
 }
 
+/// Where nothing answers.
+const NOBODY: &str = "http://127.0.0.1:1";
+
 fn account() -> serde_json::Value {
     serde_json::json!({
         "kind": "komga",
-        "address": "http://127.0.0.1:1",
+        "address": NOBODY,
         "name": "reader",
         "key": "none",
     })
 }
 
-/// A Komga without books, for as long as the test runs. Gives its port.
-fn empty_server() -> io::Result<u16> {
+/// A Komga that answers this at each path, for as long as the test runs. Gives its port.
+fn serve(answer: impl Fn(&str) -> Vec<u8> + Send + 'static) -> io::Result<u16> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     let port = listener.local_addr()?.port();
     thread::spawn(move || -> io::Result<()> {
@@ -673,19 +677,127 @@ fn empty_server() -> io::Result<u16> {
             }
             // One that is not read would cut the answer.
             io::copy(&mut request.take(length), &mut io::sink())?;
-            let answer = match asked.split(' ').nth(1) {
-                Some("/api/v1/claim") => r#"{"isClaimed":true}"#,
-                Some(path) if path.starts_with("/api/v1/libraries") => "[]",
-                _ => r#"{"content":[],"last":true}"#,
-            };
+            let path = asked.split(' ').nth(1).unwrap_or_default();
+            let answer = answer(path.split('?').next().unwrap_or_default());
             let length = answer.len();
             write!(
                 stream,
-                "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{answer}"
+                "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
             )?;
+            // The reader may not wait for all of it.
+            stream.write_all(&answer).ok();
         }
     });
     Ok(port)
+}
+
+/// What one without books answers.
+fn nothing(path: &str) -> Vec<u8> {
+    let answer = match path {
+        "/api/v1/claim" => r#"{"isClaimed":true}"#,
+        "/api/v1/libraries" => "[]",
+        _ => r#"{"content":[],"last":true}"#,
+    };
+    answer.into()
+}
+
+/// What one with a series of five volumes answers: all its pictures are of this grey.
+fn orchard(path: &str, picture: &[u8]) -> Vec<u8> {
+    let book = |number: usize| {
+        serde_json::json!({
+            "id": format!("orchard-{number}"),
+            "seriesId": "orchard",
+            "seriesTitle": "Orchard",
+            "media": { "status": "READY", "mediaProfile": "DIVINA", "pagesCount": 2 },
+            "metadata": { "title": format!("Orchard T{number}"), "number": number.to_string() },
+            "readProgress": null,
+        })
+    };
+    let series = serde_json::json!({
+        "id": "orchard",
+        "libraryId": "comics",
+        "booksCount": 5,
+        "booksReadCount": 0,
+        "metadata": { "title": "Orchard", "summary": "", "readingDirection": "", "genres": [] },
+        "booksMetadata": {
+            "authors": [{ "name": "Ada Morel", "role": "writer" }],
+            "summary": "",
+        },
+    });
+    let page = serde_json::json!({ "width": 300, "height": 400 });
+    let answer = match path {
+        "/api/v1/series/orchard" => series,
+        "/api/v1/series/list" => serde_json::json!({ "content": [series], "last": true }),
+        "/api/v1/books/list" => {
+            let books: Vec<_> = (1..=5).map(book).collect();
+            serde_json::json!({ "content": books, "last": true })
+        }
+        path if path.ends_with("/pages") => serde_json::json!([page, page]),
+        path if path.contains("/pages/") || path.ends_with("/thumbnail") => {
+            return picture.to_vec();
+        }
+        _ => return nothing(path),
+    };
+    answer.to_string().into()
+}
+
+fn link(kept: &Path, address: &str) -> anyhow::Result<()> {
+    fs::create_dir_all(kept)?;
+    let mut account = account();
+    account["address"] = address.into();
+    let servers = serde_json::json!([{ "name": null, "account": account }]);
+    fs::write(kept.join("servers.json"), servers.to_string())?;
+    Ok(())
+}
+
+#[test]
+fn the_volumes_of_a_server_are_picked_and_come_on_the_device() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    fs::create_dir_all(&books)?;
+    let picture = page(51)?;
+    let port = serve(move |path| orchard(path, &picture))?;
+    let address = format!("http://127.0.0.1:{port}");
+    link(&kept, &address)?;
+
+    let run = Run::start(&kept, &books);
+    run.wait_for((167, 1518), 0)?;
+    run.tap((618, 1540))?;
+    // Without a network, only what is on the device is shown.
+    let (switch, first_card) = ((400, 276), (180, 500));
+    run.wait_for((372, 276), 0)?;
+    run.tap(switch)?;
+    run.wait_for(first_card, 51)?;
+    run.tap(first_card)?;
+    run.wait_for((380, 570), 0)?;
+    run.tap((1100, 168))?;
+    // The next three are picked already; the second goes, and the last comes.
+    let (second, last, done) = ((380, 700), (1080, 700), (618, 1396));
+    let mark_of_last = (1108, 565);
+    run.wait_for((380, 1396), 0)?;
+    run.tap(second)?;
+    run.tap(last)?;
+    run.wait_for(mark_of_last, 0)?;
+    run.tap(done)?;
+    run.wait_for((380, 570), 0)?;
+    let mut account = account();
+    account["address"] = address.into();
+    let owner = serde_json::from_value::<Account>(account)?;
+    let start = Instant::now();
+    let whole = || -> anyhow::Result<Vec<String>> {
+        let copies = Store::new(kept.join("downloads")).open(&owner.owner(), SERVER)?;
+        let states = copies.states().into_iter();
+        let whole = states.filter(|(_, it)| *it == Copy::Whole);
+        let mut whole: Vec<String> = whole.map(|(book, _)| book.id).collect();
+        whole.sort();
+        Ok(whole)
+    };
+    while whole()?.len() < 3 {
+        assert!(start.elapsed() < PATIENCE);
+        thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(whole()?, ["orchard-1", "orchard-3", "orchard-5"]);
+    run.quit()
 }
 
 #[test]
@@ -693,11 +805,9 @@ fn a_server_is_given_an_address_away_from_home() -> anyhow::Result<()> {
     let place = tempfile::tempdir()?;
     let (kept, books) = (place.path().join("kept"), place.path().join("books"));
     fs::create_dir_all(&books)?;
-    fs::create_dir_all(&kept)?;
     let servers = kept.join("servers.json");
-    let linked = serde_json::json!([{ "name": null, "account": account() }]);
-    fs::write(&servers, linked.to_string())?;
-    let address = format!("127.0.0.1:{}", empty_server()?);
+    link(&kept, NOBODY)?;
+    let address = format!("127.0.0.1:{}", serve(nothing)?);
 
     let run = Run::start(&kept, &books);
     run.wait_for((167, 1518), 0)?;
@@ -708,8 +818,8 @@ fn a_server_is_given_an_address_away_from_home() -> anyhow::Result<()> {
     let link = (179, 613);
     run.wait_for(link, 0)?;
     run.tap((1134, 460))?;
-    run.wait_for((233, 1246), 0)?;
-    run.tap((1100, 676))?;
+    run.wait_for((238, 1110), 0)?;
+    run.tap((1100, 630))?;
     run.wait_for((118, 1430), 0)?;
     for sign in address.chars() {
         run.tap(match sign {
@@ -739,9 +849,7 @@ fn open_copies(kept: &Path) -> anyhow::Result<Copies> {
 
 /// Three volumes that a server which does not answer is to give.
 fn downloads_to_come(kept: &Path) -> anyhow::Result<Vec<Key>> {
-    fs::create_dir_all(kept)?;
-    let servers = serde_json::json!([{ "name": null, "account": account() }]);
-    fs::write(kept.join("servers.json"), servers.to_string())?;
+    link(kept, NOBODY)?;
     let key = |id: String| Key { shelf: SERVER, id };
     let series = Series {
         key: key("orchard".to_owned()),

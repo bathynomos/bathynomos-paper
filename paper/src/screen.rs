@@ -4,13 +4,14 @@ mod clock;
 mod comic;
 mod dialog;
 mod downloads;
-mod grid;
 mod home;
 pub mod keyboard;
 mod library;
 mod novel;
 mod parts;
+mod pick;
 pub mod resume;
+mod search;
 mod series;
 mod server;
 mod servers;
@@ -25,13 +26,15 @@ use bathynomos_ink::canvas::{BLACK, Canvas, Rect};
 use bathynomos_ink::text::Align;
 use bathynomos_reader_core::server::Side;
 use bathynomos_reader_core::shelves::Shelves;
-use bathynomos_reader_core::state::{Asking, DRIVES, Dialog, Page, Question, State, Subject, Top};
+use bathynomos_reader_core::state::{Asking, Dialog, Page, Question, State, Subject, Top};
 use jiff::Zoned;
 
 use crate::action::{Action, Leaf};
+use crate::choosing::Choosing;
 use crate::device::Found;
 use crate::library::Browse;
 use crate::options::Options;
+use crate::pace::Left;
 use crate::paint::{BUTTON, Painter, Size};
 use crate::pictures::Pictures;
 use crate::status::{self, Now};
@@ -44,8 +47,8 @@ pub use comic::Strip;
 pub use downloads::Queue;
 pub use novel::FRAME;
 
-/// The books of the device, in the menu.
-pub const LIBRARY: Top = Top::Category(DRIVES, None);
+/// All the books, in the menu.
+pub const LIBRARY: Top = Top::Everything;
 
 /// All that a screen shows.
 pub struct Scene<'a> {
@@ -58,6 +61,10 @@ pub struct Scene<'a> {
     pub strip: &'a mut Strip,
     pub browse: &'a Browse,
     pub queue: &'a mut Queue,
+    /// How long the downloads still take.
+    pub left: Left,
+    /// The books that the reader picks, over the page of their series.
+    pub choosing: Option<&'a Choosing>,
     pub options: &'a Options,
     /// Where the reader is.
     pub time: &'a Zoned,
@@ -87,7 +94,7 @@ pub struct Scene<'a> {
 }
 
 impl Scene<'_> {
-    /// Whether the page is under the library of the device.
+    /// Whether the page is under the library.
     fn is_from_library(&self) -> bool {
         *self.state.home.menu.page() == LIBRARY
     }
@@ -186,15 +193,21 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) -> bool {
         page => {
             match page {
                 Page::Home | Page::Reading => home::draw(paint, scene),
-                Page::Grid | Page::Search => match scene.state.grid() {
-                    Some(grid) if grid.subject == Subject::Category(DRIVES, None) => {
-                        library::draw(paint, scene, grid);
+                Page::Grid | Page::Search => match scene.state.grid().map(|it| (it, &it.subject)) {
+                    Some((grid, Subject::Search(text))) => {
+                        search::draw(paint, scene, grid, text);
                     }
-                    Some(grid) => grid::draw(paint, scene, grid),
+                    Some((grid, _)) => library::draw(paint, scene, grid),
                     None => {}
                 },
                 Page::Downloads => downloads::draw(paint, scene),
-                Page::Series => series::draw(paint, scene),
+                Page::Series => {
+                    let details = scene.state.series().and_then(|it| it.details.as_ref());
+                    match details.zip(scene.choosing) {
+                        Some((details, choosing)) => pick::draw(paint, scene, details, choosing),
+                        None => series::draw(paint, scene),
+                    }
+                }
                 Page::Asking => match scene.stage_of_away().filter(|_| scene.is_waiting()) {
                     Some(Stage::Fetching(share)) => server::fetching(paint, scene, *share),
                     Some(Stage::Asking(page)) => server::link(paint, scene, page),
