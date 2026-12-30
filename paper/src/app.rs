@@ -48,6 +48,7 @@ use crate::screen::{self, LIBRARY, List, Queue, Scene, Strip, keyboard, sleep};
 use crate::status::{self, Now};
 use crate::tailscale::{self, Need, Stage, Tailscale};
 use crate::typing::{Question, Typing};
+use crate::update::{Package, Standing, Updates};
 use crate::vigil::{self, Vigil};
 use crate::words::Words;
 
@@ -99,6 +100,16 @@ pub enum Happening {
     Came(Came),
     /// What is awaited to go through Tailscale.
     Tailscale(Stage),
+    /// How far a newer version is.
+    Update(Standing),
+}
+
+/// Why the application ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    Left,
+    /// A newer version is there, and is to start in its place.
+    Updated,
 }
 
 /// The lists that are open, one over the other, each where the reader left it.
@@ -210,6 +221,7 @@ pub struct Opened {
     drives: Arc<Drives>,
     tailscale: Option<Arc<Tailscale>>,
     are_all_servers: bool,
+    updates: Option<Updates>,
 }
 
 pub struct App<D> {
@@ -227,6 +239,8 @@ pub struct App<D> {
     /// None of the servers was lost with a damaged file: one of those may still need
     /// what Tailscale keeps.
     are_all_servers: bool,
+    updates: Option<Updates>,
+    end: End,
     books: Books,
     pictures: Pictures,
     now: Now,
@@ -284,10 +298,11 @@ pub struct App<D> {
 }
 
 /// What was kept in this directory by the last run. Programs that are fetched are put in
-/// that of the `programs`, if there is one.
+/// that of the `programs`, if there is one. Newer versions are for the `package`.
 pub fn open(
     kept: &Path,
     programs: Option<&Path>,
+    package: Option<Package>,
     locale: &str,
     happen: &Sender<Happening>,
 ) -> anyhow::Result<Opened> {
@@ -333,6 +348,7 @@ pub fn open(
         drives,
         tailscale,
         are_all_servers,
+        updates: package.map(|package| Updates::new(package, happen.clone())),
     })
 }
 
@@ -354,6 +370,7 @@ impl<D: Device> App<D> {
             drives,
             tailscale,
             are_all_servers,
+            updates,
         } = opened;
         let news = happen.clone();
         let learn = Arc::new(move |it| news.send(Happening::News(it)).is_ok());
@@ -394,6 +411,8 @@ impl<D: Device> App<D> {
             is_unknown: false,
             is_linking: false,
             are_all_servers,
+            updates,
+            end: End::Left,
             books,
             pictures: Pictures::new(gallery, tell),
             lists: Lists::default(),
@@ -441,9 +460,9 @@ impl<D: Device> App<D> {
     }
 
     /// Until the reader leaves, or the system wants the screen back.
-    pub fn run(mut self, happenings: &Receiver<Happening>) -> io::Result<()> {
+    pub fn run(mut self, happenings: &Receiver<Happening>) -> io::Result<End> {
         let tailscale = self.tailscale.clone();
-        let end = self.go_on(happenings);
+        let end = self.go_on(happenings).map(|()| self.end);
         // The servers are told where the reader is before it ends.
         drop(self);
         if let Some(tailscale) = tailscale {
@@ -467,7 +486,7 @@ impl<D: Device> App<D> {
                 self.follow_tailscale();
             }
             self.keep_time();
-            if self.session.state.has_left() {
+            if self.session.state.has_left() || self.end == End::Updated {
                 return Ok(());
             }
             if self.rest != Rest::Lent && self.next.is_some_and(|next| next <= Instant::now()) {
@@ -523,7 +542,10 @@ impl<D: Device> App<D> {
     /// False when the application is to end.
     fn hear(&mut self, happening: Happening) -> bool {
         match happening {
-            Happening::Device(Event::Quit) => return false,
+            Happening::Device(Event::Quit) => {
+                self.end = End::Left;
+                return false;
+            }
             Happening::Device(Event::Touch(touch)) => self.touch(touch),
             Happening::Device(Event::Status) => {
                 self.look_at_status();
@@ -560,6 +582,18 @@ impl<D: Device> App<D> {
                 }
                 self.stage = Some(stage);
                 self.draw_in(Duration::ZERO);
+            }
+            Happening::Update(standing) => {
+                if let Some(updates) = &mut self.updates {
+                    let was_fetching = matches!(updates.standing(), Standing::Fetching(..));
+                    updates.learn(standing);
+                    // The reader who went elsewhere is not disturbed.
+                    let is_ready = matches!(updates.standing(), Standing::Ready(_));
+                    if is_ready && was_fetching && self.is_at_update() {
+                        self.end = End::Updated;
+                    }
+                    self.draw_in(Duration::ZERO);
+                }
             }
             Happening::Came(came) => {
                 if self.pictures.take(came) {
@@ -1235,6 +1269,12 @@ impl<D: Device> App<D> {
         self.leaf.is_some() && self.session.state.page() == Page::Settings
     }
 
+    /// Whether the reader looks at how far the newer version is.
+    fn is_at_update(&self) -> bool {
+        let is_page = self.leaf == Some(Leaf::Update) && self.is_at_leaf();
+        is_page && self.rest == Rest::Awake && !self.is_busy()
+    }
+
     fn go_through_list(&mut self, forward: bool) {
         let listed = self.listed();
         self.lists.open(listed).go(forward);
@@ -1331,7 +1371,27 @@ impl<D: Device> App<D> {
                     self.device.search_networks();
                     self.look_at_status();
                 }
+                if leaf == Leaf::Update
+                    && let Some(updates) = &mut self.updates
+                {
+                    updates.show(self.words.code());
+                }
                 self.draw_in(Duration::ZERO);
+            }
+            Action::Update => {
+                if let Some(updates) = &mut self.updates {
+                    match updates.standing() {
+                        Standing::Ready(_) => self.end = End::Updated,
+                        _ => updates.go_on(self.words.code()),
+                    }
+                    self.draw_in(Duration::ZERO);
+                }
+            }
+            Action::NoUpdate => {
+                if let Some(updates) = &mut self.updates {
+                    updates.give_up();
+                    self.draw_in(Duration::ZERO);
+                }
             }
             Action::Switch(switch) => self.switch(switch),
             Action::Networks(action) => self.answer_for_networks(action),
@@ -1463,6 +1523,7 @@ impl<D: Device> App<D> {
             network: self.network.as_ref(),
             stage: self.stage.as_ref(),
             is_unknown: self.is_unknown,
+            update: self.updates.as_ref().map(Updates::standing),
             shelves: self.library.shelves(),
             is_zone_asked,
             letter: &mut self.letter,

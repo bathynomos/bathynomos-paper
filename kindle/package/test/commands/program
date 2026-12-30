@@ -1,10 +1,31 @@
 #!/bin/sh
 # Takes the place of the program: does what the test asks for.
 echo "read $*" >> /mnt/us/calls
-answer() { rm -f /var/local/bathynomos-paper-starts/*; }
-case $(cat /mnt/us/does) in
+dirname "$0" >> /mnt/us/ran
+answer() { rm -f /var/local/bathynomos-paper-starts/* /var/local/bathynomos-paper-fetched/paper/trial/*; }
+fetched=/var/local/bathynomos-paper-fetched
+# A version that was fetched has its own.
+does=$(dirname "$0")/does
+[ -e "$does" ] || does=/mnt/us/does
+case $(cat "$does") in
+  "updates")
+    # As Paper does once it has fetched a version, which does what `next` tells. The one
+    # that did it is used if it comes back.
+    echo "is used" > "$does"
+    mkdir -p $fetched/paper.new/trial
+    cp "$(dirname "$0")"/*.sh "$0" $fetched/paper.new
+    cp /mnt/us/next $fetched/paper.new/does
+    [ "$(cat /mnt/us/next)" != "has a broken script" ] || echo 'exit (' > $fetched/paper.new/run.sh
+    cp /var/local/bathynomos-paper/version $fetched/paper.new/over
+    echo 9.9.9 > $fetched/paper.new/version
+    : > $fetched/paper.new/trial/new
+    [ ! -e $fetched/paper ] || mv $fetched/paper $fetched/paper-before
+    mv $fetched/paper.new $fetched/paper
+    exit 75
+    ;;
   "is used") answer; exec /bin/sleep 1000 ;;
   "is left") answer; exit 0 ;;
+  "is left untouched") exit 0 ;;
   "fails once used") answer; /bin/sleep 0.5; exit 1 ;;
   "fails at once") exit 1 ;;
   "shows nothing") exec /bin/sleep 1000 ;;

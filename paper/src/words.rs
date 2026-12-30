@@ -155,7 +155,7 @@ words! {
     not_supported: "Not supported", "Pas pris en charge";
     not_joined: "Could not connect", "Connexion impossible";
     look_for_networks: "Search", "Rechercher";
-    looking_for_networks: "Searching…", "Recherche…";
+    searching: "Searching…", "Recherche…";
     no_network: "No network was found.", "Aucun réseau trouvé.";
     patience: "Sleep", "Veille";
     date_and_time: "Date and time", "Date et heure";
@@ -306,6 +306,15 @@ words! {
     book_line: "Line under the page", "Trait sous la page";
     book_line_detail: "It gets longer as you read, and a mark shows where the chapter ends.",
         "Il s’allonge avec le livre, et une marque montre la fin du chapitre.";
+    update: "Update", "Mise à jour";
+    update_now: "Update", "Mettre à jour";
+    update_detail: "Your books, your settings and your place in each book do not change. If the new version does not start, the one before comes back by itself.",
+        "Vos livres, vos réglages et l’endroit où vous en êtes ne changent pas. Si la nouvelle version ne démarre pas, l’ancienne revient d’elle-même.";
+    newest: "There is no newer version.", "Il n’y a pas de version plus récente.";
+    update_not_found: "The search failed. Check the Wi-Fi, then try again.",
+        "La recherche a échoué. Vérifiez le Wi-Fi, puis réessayez.";
+    update_failed: "The new version could not be installed. Check the Wi-Fi, then try again.",
+        "La nouvelle version n’a pas pu être installée. Vérifiez le Wi-Fi, puis réessayez.";
     printed: "Pages of the printed book", "Pages du livre imprimé";
     printed_detail: "The numbers of the paper edition, or an estimate.",
         "Les numéros de l’édition papier, ou une estimation.";
@@ -432,6 +441,47 @@ impl Words {
         };
         let tenths = bytes / 100_000_000;
         format!("{}{point}{}{NO_BREAK}{giga}", tenths / 10, tenths % 10)
+    }
+
+    /// As the changelogs name the language.
+    pub fn code(&self) -> &'static str {
+        match self.language {
+            Language::English => "en",
+            Language::French => "fr",
+        }
+    }
+
+    pub fn version(&self, version: &str) -> String {
+        match self.language {
+            Language::English => format!("You have Paper {version}."),
+            Language::French => format!("Vous avez Paper {version}."),
+        }
+    }
+
+    pub fn fetched(&self, share: u8) -> String {
+        let share = self.percent(share);
+        match self.language {
+            Language::English => format!("Downloading: {share}"),
+            Language::French => format!("Téléchargement{NO_BREAK}: {share}"),
+        }
+    }
+
+    pub fn has_not_started(&self, version: &str) -> String {
+        match self.language {
+            Language::English => format!("Paper {version} could not start."),
+            Language::French => format!("Paper {version} n’a pas pu démarrer."),
+        }
+    }
+
+    pub fn is_back(&self, version: &str) -> String {
+        match self.language {
+            Language::English => {
+                format!("Version {version} is back, with everything you had.")
+            }
+            Language::French => {
+                format!("La version {version} est revenue, avec tout ce que vous aviez.")
+            }
+        }
     }
 
     pub fn free(&self, bytes: u64) -> String {

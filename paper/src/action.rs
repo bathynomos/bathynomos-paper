@@ -59,6 +59,10 @@ pub enum Action {
     Leaf(Leaf),
     Switch(Switch),
     Networks(Networks),
+    /// Looks for a newer version, fetches it or starts it, whichever comes next.
+    Update,
+    /// Stops fetching it.
+    NoUpdate,
     Queue(Queued),
     /// Turns this part of the time, up or down.
     Clock(Part, bool),
@@ -103,13 +107,14 @@ pub enum Leaf {
     Regions,
     Cities(Region),
     Reading,
+    Update,
 }
 
 impl Leaf {
     /// The one that leads to it, but for the settings.
     pub const fn above(self) -> Option<Self> {
         match self {
-            Self::Wifi | Self::Clock | Self::Reading => None,
+            Self::Wifi | Self::Clock | Self::Reading | Self::Update => None,
             Self::Regions => Some(Self::Clock),
             Self::Cities(_) => Some(Self::Regions),
         }

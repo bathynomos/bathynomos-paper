@@ -16,6 +16,7 @@ mod server;
 mod servers;
 mod settings;
 pub mod sleep;
+mod update;
 mod wifi;
 
 pub use parts::{sheet, top};
@@ -35,6 +36,7 @@ use crate::pictures::Pictures;
 use crate::status::{self, Now};
 use crate::tailscale::{self, Stage};
 use crate::typing::Typing;
+use crate::update::Standing;
 use crate::words::Words;
 
 pub use comic::Strip;
@@ -68,6 +70,8 @@ pub struct Scene<'a> {
     pub stage: Option<&'a Stage>,
     /// Tailscale does not know this device any more.
     pub is_unknown: bool,
+    /// How far a newer version is, where one can be put.
+    pub update: Option<&'a Standing>,
     pub shelves: &'a Shelves,
     /// The time zone is asked.
     pub is_zone_asked: bool,

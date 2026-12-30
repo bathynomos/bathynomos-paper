@@ -25,14 +25,14 @@ pub struct Kindle {
     screen: Screen,
     system: System,
     has_stayed_awake: Option<Instant>,
-    /// A directory with a file for each start that may have been no good.
-    starts: Option<PathBuf>,
+    /// Directories with a file for each start that may have been no good.
+    starts: Vec<PathBuf>,
 }
 
 impl Kindle {
     /// Takes the screen and the finger until it ends, and tells what happens.
     /// Empties `starts` once the reader was answered.
-    pub fn open(tell: &Tell, starts: Option<PathBuf>) -> io::Result<Self> {
+    pub fn open(tell: &Tell, starts: Vec<PathBuf>) -> io::Result<Self> {
         let screen = Screen::open()?;
         let cover = Cover::lay(Arc::clone(tell))?;
         let grip = finger::follow(screen.size(), Arc::clone(tell))?;
@@ -111,10 +111,10 @@ impl Device for Kindle {
     }
 
     fn has_answered(&mut self) {
-        if let Some(starts) = self.starts.take()
-            && let Err(error) = empty(&starts)
-        {
-            warn!(%error, "this start counts as a failure");
+        for starts in self.starts.drain(..) {
+            if let Err(error) = empty(&starts) {
+                warn!(%error, "this start counts as a failure");
+            }
         }
     }
 

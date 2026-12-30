@@ -14,6 +14,11 @@
       "name": "No longer open Paper as the Kindle starts",
       "action": "./startup/remove.sh",
       "exitmenu": false
+    },
+    {
+      "name": "Go back to the copied version of Paper",
+      "action": "./forget.sh",
+      "exitmenu": false
     }
   ]
 }
