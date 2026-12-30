@@ -26,7 +26,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     let words = scene.words;
     match scene.update {
         Some(standing @ (Standing::Found(found) | Standing::Ready(found))) => {
-            let place = version(paint, scene, found, words.update_detail);
+            let place = version(paint, scene, found, "");
             let pill = label(words.update_now, true);
             let left = paint.pill(place, pill, Action::Update).right();
             let told = match standing {
@@ -36,7 +36,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
             beside(paint, (left, place.1), &told, BUTTON);
         }
         Some(Standing::Fetching(found, share)) => {
-            let place = version(paint, scene, found, words.update_detail);
+            let place = version(paint, scene, found, "");
             let pill = label(words.cancel, false);
             let left = paint.pill(place, pill, Action::NoUpdate).right();
             beside(paint, (left, place.1), &words.fetched(*share), BUTTON / 2);

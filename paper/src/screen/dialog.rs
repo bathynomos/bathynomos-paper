@@ -26,11 +26,7 @@ fn question(state: &State, dialog: Dialog, words: &Words) -> Option<Question> {
         answers: answers.iter().map(ToString::to_string).collect(),
     };
     let question = match dialog {
-        Dialog::Quit => ask(
-            words.quit_question,
-            words.quit_detail,
-            &[words.cancel, words.quit],
-        ),
+        Dialog::Quit => ask(words.quit_question, "", &[words.cancel, words.quit]),
         // It has a page of its own.
         Dialog::Server(_) => return None,
         Dialog::SignOut(server) | Dialog::Replace(server) => {
@@ -54,7 +50,7 @@ fn question(state: &State, dialog: Dialog, words: &Words) -> Option<Question> {
                 Some(book) if !of_series => words.remove_download_of(&words.volume(&book.name)),
                 _ => words.remove_downloads_of(state.whole_copies()),
             };
-            ask(&title, words.to_read_away, &[words.cancel, words.remove])
+            ask(&title, "", &[words.cancel, words.remove])
         }
         Dialog::Book { on_server } => {
             let book = state.book_with_focus()?;
@@ -84,11 +80,11 @@ fn question(state: &State, dialog: Dialog, words: &Words) -> Option<Question> {
                 &words.on_this_device(&place(here)),
                 &words.on_another_device(&place(book.progress)),
             ];
-            ask(words.places_question, words.places_detail, &answers)
+            ask(words.places_question, "", &answers)
         }
         Dialog::Unreadable(why) => {
             let (title, detail) = match why {
-                Unreadable::Damaged => (words.damaged, words.damaged_detail),
+                Unreadable::Damaged => (words.damaged, ""),
                 Unreadable::Unsupported => (words.cannot_open, words.unsupported),
                 Unreadable::Refused => (words.cannot_open, words.refused),
                 Unreadable::Unreachable => (words.unreachable, words.check_server),
@@ -127,7 +123,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
         answers.push((words.choose_zone, Action::Zones));
         let question = Question {
             title: words.zone_question.to_owned(),
-            detail: words.zone_detail,
+            detail: "",
             answers: answers.iter().map(|(it, _)| (*it).to_owned()).collect(),
         };
         ask(paint, words, &question, false, |at| answers[at].1);

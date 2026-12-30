@@ -577,7 +577,8 @@ pub fn entry(
     let place = Rect::new(side, top + paint.px(32), text, line);
     paint.line(title, Size::Body, BLACK, place, Align::Left);
     let caption = paint.look(Size::Caption, FADED).line;
-    let place = Rect::new(side, place.bottom() + paint.px(4), text, 3 * caption);
+    let between = paint.px(if detail.is_empty() { 0 } else { 4 });
+    let place = Rect::new(side, place.bottom() + between, text, 3 * caption);
     let used = paint.text(detail, Size::Caption, FADED, place);
     let bottom = place.y + used + paint.px(32);
     let middle = |height| (top + bottom - height) / 2;

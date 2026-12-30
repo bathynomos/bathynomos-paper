@@ -3,7 +3,7 @@
 use bathynomos_ink::canvas::{BLACK, Rect};
 use bathynomos_ink::text::Align;
 use bathynomos_kit::servers::Account as _;
-use bathynomos_reader_core::server::{Account, Side};
+use bathynomos_reader_core::server::Side;
 use bathynomos_reader_core::shelf::ShelfId;
 use bathynomos_reader_core::state::{Notice, ServerOption};
 use qrcode::{Color, EcLevel, QrCode};
@@ -44,9 +44,9 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, server: ShelfId)
         top = entry(paint, top, (title, detail), answer);
     };
     if options.contains(&ServerOption::OtherAddress) {
-        for (side, title, missing) in [
-            (Side::Home, words.address_home, words.address_home_detail),
-            (Side::Away, words.address_away, words.address_away_detail),
+        for (side, title) in [
+            (Side::Home, words.address_home),
+            (Side::Away, words.address_away),
         ] {
             let option = if side == account.side {
                 ServerOption::Account
@@ -54,11 +54,13 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, server: ShelfId)
                 ServerOption::OtherAddress
             };
             let Some(address) = account.at(side).map(bare) else {
-                row(title, missing, words.add, option);
+                row(title, "", words.add, option);
                 continue;
             };
             let told = match side {
-                Side::Away if tailscale::is_within(address) => told_of_tailscale(scene, account),
+                Side::Away if scene.is_unknown && tailscale::is_within(address) => {
+                    Some(words.tailscale_unknown)
+                }
                 _ => None,
             };
             let detail = told.map(|told| format!("{address}\n{told}"));
@@ -94,16 +96,6 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, server: ShelfId)
     let sign_out = choose(ServerOption::SignOut);
     paint.pill(place, label(words.sign_out, false), sign_out);
     tabs(paint, scene);
-}
-
-/// What is to be known of Tailscale, which leads to this server.
-fn told_of_tailscale(scene: &Scene<'_>, account: &Account) -> Option<&'static str> {
-    if scene.is_unknown {
-        Some(scene.words.tailscale_unknown)
-    } else {
-        let has_home = account.at(Side::Home).is_some();
-        has_home.then_some(scene.words.tailscale_rests)
-    }
 }
 
 /// Without how it is reached, which tells its reader nothing.
