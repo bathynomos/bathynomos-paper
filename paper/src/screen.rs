@@ -94,6 +94,10 @@ pub struct Scene<'a> {
     pub is_unknown: bool,
     /// How far a newer version is, where one can be put.
     pub update: Option<&'a Standing>,
+    /// The version that the reader can go back to.
+    pub before: Option<&'a str>,
+    /// Whether Paper opens as the device starts, where it can.
+    pub opens_at_start: Option<bool>,
     pub shelves: &'a Shelves,
     /// The time zone is asked.
     pub is_zone_asked: bool,

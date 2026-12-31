@@ -1,10 +1,16 @@
 #!/bin/sh
-# Leaves the Kindle to its usual interface: takes back all that install.sh put.
+# Leaves the Kindle to its usual interface: takes back all that install.sh put. With
+# `PAPER_OPEN`, Paper has the screen and may run from those programs: they stay, and start.sh
+# removes them the next time.
 
 job=/etc/upstart/bathynomos-paper.conf
 
+say() {
+  echo "$1"
+  [ -n "$PAPER_OPEN" ] || eips 2 2 "$1"
+}
 give_up() {
-  eips 2 2 "$1"
+  say "$1"
   exit 1
 }
 
@@ -25,6 +31,6 @@ if [ -e "$job" ] || [ -e "$job.new" ]; then
   fi
   close || give_up "Paper is removed. Restart the Kindle now."
 fi
-rm -rf /var/local/bathynomos-paper /var/local/bathynomos-paper.new \
+[ -n "$PAPER_OPEN" ] || rm -rf /var/local/bathynomos-paper /var/local/bathynomos-paper.new \
   /var/local/bathynomos-paper-starts
-eips 2 2 "Paper no longer opens by itself."
+say "Paper no longer opens by itself."

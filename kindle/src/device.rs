@@ -21,6 +21,7 @@ use crate::framework;
 use crate::hold::Hold;
 use crate::screen::Screen;
 use crate::sound;
+use crate::startup::Startup;
 use crate::system::{self, MOST_LIGHT, System};
 use bathynomos_paper::device::{Address, Device, Light, Refresh, Status, Tell};
 use bathynomos_paper::player::Output;
@@ -28,6 +29,30 @@ use bathynomos_paper::player::Output;
 /// What opens Paper, and the menu that KUAL reads: they follow the version that is fetched.
 const START: &[u8] = include_bytes!("../package/extension/start.sh");
 const MENU: &[u8] = include_bytes!("../package/extension/menu.json");
+/// The scripts that Paper runs from the drive are its own, wherever it opened from.
+const SCRIPTS: [(&str, &[u8]); 6] = [
+    (
+        "startup/install.sh",
+        include_bytes!("../package/extension/startup/install.sh"),
+    ),
+    (
+        "startup/remove.sh",
+        include_bytes!("../package/extension/startup/remove.sh"),
+    ),
+    (
+        "startup/boot.sh",
+        include_bytes!("../package/extension/startup/boot.sh"),
+    ),
+    (
+        "startup/bathynomos-paper.conf",
+        include_bytes!("../package/extension/startup/bathynomos-paper.conf"),
+    ),
+    (
+        "uninstall.sh",
+        include_bytes!("../package/extension/uninstall.sh"),
+    ),
+    ("start.sh", START),
+];
 
 /// The system only sleeps after minutes without a finger.
 const STAY_AWAKE_EVERY: Duration = Duration::from_secs(30);
@@ -40,12 +65,13 @@ pub struct Kindle {
     starts: Vec<PathBuf>,
     /// Files that are to be those of this version, until they are.
     renewed: Vec<(PathBuf, &'static [u8])>,
+    startup: Option<Startup>,
 }
 
 impl Kindle {
     /// Takes the screen and the finger until it ends, and tells what happens.
     /// Once the reader was answered, empties `starts`, has the `package` open as this version
-    /// does, and the `extension` of KUAL show its menu.
+    /// does, and the `extension` of the drive have its menu and its scripts.
     pub fn open(
         tell: &Tell,
         hold: &Hold,
@@ -54,7 +80,10 @@ impl Kindle {
         extension: Option<&Path>,
     ) -> io::Result<Self> {
         let script = package.map(|package| (package.join("start.sh"), START));
-        let menu = extension.map(|extension| (extension.join("menu.json"), MENU));
+        let of_drive = extension.map(|extension| {
+            let files = SCRIPTS.into_iter().chain([("menu.json", MENU)]);
+            files.map(|(file, content)| (extension.join(file), content))
+        });
         let screen = Screen::open()?;
         if let Err(error) = framework::stand_in() {
             warn!(%error, "the interface of the maker has no stand-in");
@@ -69,15 +98,37 @@ impl Kindle {
             system: System::start(grip, cover, hold.clone(), tell)?,
             has_stayed_awake: None,
             starts,
-            renewed: script.into_iter().chain(menu).collect(),
+            renewed: script
+                .into_iter()
+                .chain(of_drive.into_iter().flatten())
+                .collect(),
+            startup: extension.map(|extension| Startup::find(extension, tell)),
         })
+    }
+
+    /// Before the Kindle stops.
+    pub fn finish(&mut self) {
+        if let Some(startup) = &mut self.startup {
+            startup.finish();
+        }
+    }
+
+    /// Removes Paper, and all that it kept. Tells whether it is gone.
+    pub fn uninstall(&mut self) -> bool {
+        self.startup.as_mut().is_some_and(Startup::uninstall)
     }
 }
 
 /// Has this file hold this, if it does not. A script that runs goes on as it was.
 fn renew(file: &Path, content: &[u8]) -> io::Result<()> {
-    if fs::read(file)? == content {
-        return Ok(());
+    match fs::read(file) {
+        Ok(before) if before == content => return Ok(()),
+        // A package that is older may not have it.
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    if let Some(directory) = file.parent() {
+        fs::create_dir_all(directory)?;
     }
     let new = file.with_added_extension("new");
     fs::write(&new, content)?;
@@ -183,6 +234,16 @@ impl Device for Kindle {
 
     fn set_time(&mut self, time: Timestamp) {
         system::set_time(time);
+    }
+
+    fn opens_at_start(&self) -> Option<bool> {
+        self.startup.as_ref().and_then(Startup::is_on)
+    }
+
+    fn set_opens_at_start(&mut self, is_wanted: bool) {
+        if let Some(startup) = &mut self.startup {
+            startup.set(is_wanted);
+        }
     }
 
     fn sleep(&mut self) {

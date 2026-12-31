@@ -142,6 +142,8 @@ pub enum End {
     /// The reader wants the device to restart, or to be off.
     Restarted,
     TurnedOff,
+    /// The reader wants Paper removed from the device, which then restarts.
+    Removed,
 }
 
 /// The lists that are open, one over the other, each where the reader left it.
@@ -384,13 +386,14 @@ pub fn open(
     locale: &str,
     happen: &Sender<Happening>,
 ) -> anyhow::Result<Opened> {
+    let chosen = chosen(kept)?;
     let tailscale = programs.map(|programs| {
         let tell = happen.clone();
         // Once the application has ended, nobody waits for it any more.
         let tell = move |stage| {
             tell.send(Happening::Tailscale(stage)).ok();
         };
-        let tailscale = Tailscale::new(programs.join("tailscale"), tell);
+        let tailscale = Tailscale::new(programs.join("tailscale"), chosen.options.name(), tell);
         tailscale.end_what_is_left();
         Arc::new(tailscale)
     });
@@ -400,7 +403,6 @@ pub fn open(
     let of_drives = files::covers_of_drives(kept.join("covers-of-drives"));
     let last = Last::open(kept.join("last-cover"));
     let back = Back::new(kept.join("back.json"));
-    let chosen = chosen(kept)?;
     let directory = kept.to_owned();
     let kept = Kept::new(kept.to_owned());
     let places = kept
@@ -573,6 +575,7 @@ impl<D: Device> App<D> {
                 self.show_cable()
             }
             End::Restarted => self.show_ending(self.words.restarting),
+            End::Removed => self.show_ending(self.words.removing),
             End::TurnedOff => self.show_ending(self.words.turned_off),
             End::Left | End::Updated => Ok(()),
         });
@@ -705,6 +708,13 @@ impl<D: Device> App<D> {
                 self.draw_in(Duration::ZERO);
             }
             Happening::Device(Event::Held) => {}
+            Happening::Device(Event::Refused(refusal)) => {
+                // Asleep, the switch alone tells it once the device wakes.
+                if self.rest == Rest::Awake && !self.is_busy() {
+                    self.asked = Some(Ask::NoStart(refusal));
+                }
+                self.draw_in(Duration::ZERO);
+            }
             Happening::Device(Event::Asleep { is_lent }) => {
                 self.rest = if is_lent { Rest::Lent } else { Rest::Shown };
                 self.session.set_down();
@@ -976,6 +986,14 @@ impl<D: Device> App<D> {
             self.time_due = clock::Due::now();
         }
         let kept = match switch {
+            Switch::Start => {
+                if self.device.opens_at_start() == Some(true) {
+                    self.device.set_opens_at_start(false);
+                } else {
+                    self.asked = Some(Ask::Start);
+                }
+                return self.draw_in(Duration::ZERO);
+            }
             Switch::NetworkTime => self
                 .chosen
                 .change(|it| it.is_on_network_time = !it.is_on_network_time),
@@ -1368,6 +1386,7 @@ impl<D: Device> App<D> {
             Some(Question::Password { network, .. }) => {
                 self.join(&network, Some(text).filter(|it| !it.is_empty()));
             }
+            Some(Question::Name(_)) => self.name(text),
             None => {}
         }
     }
@@ -1375,6 +1394,18 @@ impl<D: Device> App<D> {
     fn ask(&mut self, question: Question) {
         let arrangement = self.session.state.preferences().arrangement;
         self.typing = Some(Typing::new(question, arrangement));
+    }
+
+    /// Names the device on Tailscale.
+    fn name(&mut self, typed: &str) {
+        let name = tailscale::name_of(typed);
+        let kept = self.chosen.change(|it| it.name = name);
+        if let Err(error) = kept {
+            error!(%error, "what the reader chose is not kept");
+        }
+        if let Some(tailscale) = &self.tailscale {
+            tailscale.rename(self.chosen.options.name());
+        }
     }
 
     fn join(&mut self, network: &str, password: Option<&str>) {
@@ -1897,6 +1928,8 @@ impl<D: Device> App<D> {
         match self.asked.take() {
             Some(Ask::Restart) => self.end = End::Restarted,
             Some(Ask::TurnOff) => self.end = End::TurnedOff,
+            Some(Ask::Start) => self.device.set_opens_at_start(true),
+            Some(Ask::Removal) => self.end = End::Removed,
             Some(Ask::Wifi) => {
                 (self.asked, self.turned_on) = (Some(Ask::Joining), Instant::now());
                 if self.is_only_here == Some(false) {
@@ -1911,7 +1944,7 @@ impl<D: Device> App<D> {
                 self.go_to(Tab::Settings);
                 self.obey(Action::Leaf(Leaf::Wifi));
             }
-            Some(Ask::Power | Ask::Joining) | None => {}
+            Some(Ask::Power | Ask::Joining | Ask::NoStart(_)) | None => {}
         }
         self.draw_in(Duration::ZERO);
     }
@@ -2047,7 +2080,19 @@ impl<D: Device> App<D> {
                     self.draw_in(Duration::ZERO);
                 }
             }
+            Action::GoBack => {
+                if let Some(updates) = &mut self.updates {
+                    match updates.go_back() {
+                        Ok(()) => self.end = End::Updated,
+                        Err(error) => warn!(%error, "the version before does not come back"),
+                    }
+                }
+            }
             Action::Switch(switch) => self.switch(switch),
+            Action::Name => {
+                let name = self.chosen.options.name().to_owned();
+                self.ask(Question::Name(name));
+            }
             Action::Networks(action) => self.answer_for_networks(action),
             Action::Devices(action) => self.answer_for_devices(action),
             Action::Clock(part, is_up) => {
@@ -2352,6 +2397,8 @@ impl<D: Device> App<D> {
             stage: self.stage.as_ref(),
             is_unknown: self.is_unknown,
             update: self.updates.as_ref().map(Updates::standing),
+            before: self.updates.as_ref().and_then(Updates::before),
+            opens_at_start: self.device.opens_at_start(),
             shelves: self.library.shelves(),
             is_zone_asked,
             letter: &mut self.letter,

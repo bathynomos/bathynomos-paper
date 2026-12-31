@@ -151,9 +151,18 @@ fn alone(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, told: &str, again: 
     let line = paint.look(Size::Body, BLACK).line;
     let place = Rect::new(side, top, paint.canvas.bounds().width - 2 * side, 5 * line);
     let used = paint.text(told, Size::Body, BLACK, place);
+    let mut top = top + used + paint.px(56);
     if let Some(again) = again {
-        let place = (side, top + used + paint.px(56));
-        paint.pill(place, again, Action::Update);
+        top = paint.pill((side, top), again, Action::Update).bottom() + paint.px(28);
+    }
+    let is_busy = matches!(scene.update, Some(Standing::Looking));
+    if let Some(before) = scene.before.filter(|_| !is_busy) {
+        let told = words.back_to_version(before);
+        let pill = Pill {
+            icon: Some("arrow-counter-clockwise"),
+            ..label(&told, false)
+        };
+        paint.pill((side, top), pill, Action::GoBack);
     }
 }
 

@@ -6,6 +6,7 @@ use bathynomos_reader_core::shelf::Kind;
 
 use crate::choosing::Several;
 use crate::clock::Part;
+use crate::device::Refusal;
 use crate::library::{Card, Look, Order, Shown};
 use crate::words::Language;
 use crate::zones::Region;
@@ -30,6 +31,8 @@ pub enum Action {
     Known(Radio),
     Airplane,
     Sleep,
+    /// Asks for the name of the device on Tailscale.
+    Name,
     /// Closes the notice.
     Notice,
     /// What is at this row and this column of the page, as the state counts them.
@@ -86,6 +89,8 @@ pub enum Action {
     Update,
     /// Stops fetching it.
     NoUpdate,
+    /// To the version before.
+    GoBack,
     Queue(Queued),
     Pick(Pick),
     /// Turns this part of the time, up or down.
@@ -134,6 +139,12 @@ pub enum Ask {
     Power,
     Restart,
     TurnOff,
+    /// To open as the device starts.
+    Start,
+    /// It does not, after all.
+    NoStart(Refusal),
+    /// To remove Paper from the device.
+    Removal,
     /// The Wi-Fi is off, and what they want needs it.
     Wifi,
     /// They turned it on, and it is on its way.
@@ -287,6 +298,8 @@ pub enum Switch {
     NetworkTime,
     /// The numbers of the pages are those of the printed book.
     Printed,
+    /// Paper opens as the device starts.
+    Start,
 }
 
 /// What the reader changes by steps.

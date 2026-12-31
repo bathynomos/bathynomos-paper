@@ -115,6 +115,7 @@ macro_rules! words {
 words! {
     home: "Home", "Accueil";
     resume: "Continue reading", "Reprendre";
+    resume_listening: "Continue listening", "Reprendre";
     downloads: "Downloads", "Téléchargements";
     to_download: "To download", "À télécharger";
     whole_downloads: "Downloaded", "Téléchargés";
@@ -277,6 +278,21 @@ words! {
     restart: "Restart", "Redémarrer";
     restart_question: "Restart the e-reader?", "Redémarrer la liseuse\u{a0}?";
     restarting: "Restarting…", "Redémarrage…";
+    start: "Open Paper as the e-reader starts", "Ouvrir Paper au démarrage";
+    start_question: "Open Paper as the e-reader starts?", "Ouvrir Paper au démarrage ?";
+    start_detail: "The e-reader will open Paper directly, without its original interface. This can be undone here.",
+        "La liseuse s’allumera directement sur Paper, sans passer par son interface d’origine. Ce réglage s’annule ici.";
+    enable: "Turn on", "Activer";
+    no_start: "The start could not be changed", "Le démarrage n’a pas pu être changé";
+    needs_charge: "Charge it above 50%, then try again.", "Chargez-la à plus de 50 %, puis réessayez.";
+    needs_room: "There is not enough space in its system.", "Il n’y a pas assez de place dans son système.";
+    system_refuses: "Restart the e-reader, then try again.", "Redémarrez-la, puis réessayez.";
+    uninstall: "Uninstall", "Désinstaller";
+    uninstall_paper: "Uninstall Paper", "Désinstaller Paper";
+    uninstall_question: "Uninstall Paper?", "Désinstaller Paper ?";
+    uninstall_detail: "Your books and audiobooks stay on the e-reader. Your settings, your places and the downloads are erased, and it restarts with its original interface.",
+        "Vos livres et vos livres audio restent sur la liseuse. Vos réglages, vos avancements et les téléchargements sont effacés, et elle redémarre sur son interface d’origine.";
+    removing: "Uninstalling…", "Désinstallation…";
     turn_off: "Power off", "Éteindre";
     turn_off_question: "Power off the e-reader?", "Éteindre la liseuse\u{a0}?";
     // These stay on the ink for as long as the device is off.
@@ -323,6 +339,9 @@ words! {
     address: "Address", "Adresse";
     address_home: "Address at home", "Adresse à la maison";
     address_away: "Address away from home", "Adresse loin de la maison";
+    name_on_tailscale: "Name on Tailscale", "Nom sur Tailscale";
+    ask_name_on_tailscale: "What is this e-reader called on Tailscale?",
+        "Comment s’appelle cette liseuse sur Tailscale\u{a0}?";
     tailscale_unknown: "Edit this address to link Tailscale again.",
         "Modifiez cette adresse pour relier Tailscale à nouveau.";
     account: "Account", "Compte";
@@ -629,6 +648,14 @@ impl Words {
         match self.language {
             Language::English => format!("About {time} left"),
             Language::French => format!("Encore {time} environ"),
+        }
+    }
+
+    /// To a version of Paper that ran before.
+    pub fn back_to_version(&self, version: &str) -> String {
+        match self.language {
+            Language::English => format!("Go back to {version}"),
+            Language::French => format!("Revenir à la {version}"),
         }
     }
 

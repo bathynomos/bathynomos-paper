@@ -13,6 +13,9 @@ With [ADR 0003](0003-opened-above-the-interface-of-the-maker.md), a Kindle that 
 - **Paper stands in for that interface where the system asks for it.** powerd ignores its button until `com.lab126.kaf` says that it has started, and waits for `com.lab126.pillow` when the button is held. Paper takes these names on the bus of the system if nobody has them, answers to the first that it has started, and to all the rest that there is no such property. They are free again as soon as it ends.
 - **As the Kindle turns off, Paper stays until the windows are gone**, and the interface that waits is told to stop: it would start in the middle of it. Paper is ended if it is still there after 20 seconds. It tells an empty battery itself, for the same reason.
 
+- **The reader turns it on and off in Paper**, since the later jailbreaks have no KUAL. Paper runs the same scripts as KUAL, from the drive. The programs that it may run from stay until the next start, and the switch is not shown where the start is refused: a system that checks itself, or a Kindle with a code.
+- **Paper removes itself in the same way**: the file of the system first, for the Kindle to start as usual if the power goes from there, then its programs and its directory of the drive. It lets go of its log before that, and restarts the Kindle after.
+
 ## Alternatives rejected
 - **Start both, then stop the interface of the maker once Paper has answered:** the reader waits for both, and the way back has to be made by hand each time.
 - **Change or remove a file of the maker:** an update or a power cut can leave it broken.

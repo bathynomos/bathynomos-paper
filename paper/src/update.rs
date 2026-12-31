@@ -81,6 +81,8 @@ pub enum Standing {
 pub struct Updates {
     package: Package,
     standing: Standing,
+    /// The version that opens if the reader goes back.
+    before: Option<String>,
     is_given_up: Arc<AtomicBool>,
     /// What was asked last, which may still be under way once it is given up.
     work: Option<JoinHandle<()>>,
@@ -94,6 +96,7 @@ impl Updates {
         // A computer may have brought it, or a newer one, since then.
         let failed = failed.filter(|version| is_newer(version));
         Self {
+            before: before(&package),
             package,
             standing: failed.map_or(Standing::Unknown, Standing::Failed),
             is_given_up: Arc::default(),
@@ -104,6 +107,19 @@ impl Updates {
 
     pub fn standing(&self) -> &Standing {
         &self.standing
+    }
+
+    /// The version that ran before this one, if it is still there.
+    pub fn before(&self) -> Option<&str> {
+        self.before.as_deref()
+    }
+
+    /// Has the version before be the next to start.
+    pub fn go_back(&mut self) -> io::Result<()> {
+        let fetched = &self.package.fetched;
+        drop_at_once(fetched, &fetched.join("paper"))?;
+        self.before = None;
+        File::open(fetched)?.sync_all()
     }
 
     /// The reader wants to know. What a new version brings is told in this language.
@@ -203,6 +219,24 @@ impl Updates {
             work();
         }));
     }
+}
+
+/// What runs once the version that was fetched last is gone. That one is this version, or
+/// there is nothing to go back from.
+fn before(package: &Package) -> Option<String> {
+    let version = |directory: &Path, file| {
+        let told = fs::read_to_string(directory.join(file)).ok()?;
+        Some(told.trim().to_owned())
+    };
+    let [newest, before] = ["paper", "paper-before"].map(|name| package.fetched.join(name));
+    let copied = version(&package.copied, "version")?;
+    let runs = |directory: &Path| version(directory, "over").as_ref() == Some(&copied);
+    if !runs(&newest) || version(&newest, "version")? != VERSION {
+        return None;
+    }
+    let is_kept = runs(&before);
+    let before = version(&before, "version").filter(|_| is_kept);
+    Some(before.unwrap_or(copied))
 }
 
 /// Than this one.
@@ -418,6 +452,38 @@ mod tests {
         assert_eq!(device.read("failed"), None);
         let mode = fs::metadata(device.package.fetched.join("paper/program"))?;
         assert_eq!(mode.permissions().mode() & 0o777, 0o755);
+        Ok(())
+    }
+
+    #[test]
+    fn the_reader_goes_back_to_what_ran_before() -> anyhow::Result<()> {
+        let device = Device::new()?;
+        let updates = || {
+            let (happen, _) = std::sync::mpsc::channel();
+            Updates::new(device.package.clone(), happen)
+        };
+        assert_eq!(updates().before(), None);
+        // This version runs from the package itself.
+        device.install("999.0.0", &archive("999.0.0")?)?;
+        assert_eq!(updates().before(), None);
+
+        fs::remove_dir_all(&device.package.fetched)?;
+        device.install(VERSION, &archive(VERSION)?)?;
+        assert_eq!(updates().before(), Some("1.0.0"));
+
+        fs::remove_dir_all(&device.package.fetched)?;
+        device.install("0.1.0", &archive("0.1.0")?)?;
+        fs::remove_file(device.package.fetched.join("paper/trial/new"))?;
+        device.install(VERSION, &archive(VERSION)?)?;
+        let mut updates = updates();
+        assert_eq!(updates.before(), Some("0.1.0"));
+        updates.go_back()?;
+        assert_eq!(updates.before(), None);
+        assert_eq!(device.read("paper/version"), None);
+        assert_eq!(
+            device.read("paper-before/version").as_deref(),
+            Some("0.1.0")
+        );
         Ok(())
     }
 

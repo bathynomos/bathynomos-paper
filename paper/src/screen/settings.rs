@@ -227,10 +227,20 @@ fn system(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
         let told = (words.update, &*update::told(standing, words));
         top = entry(paint, top, told, (Answer::Open, Action::Leaf(Leaf::Update)));
     }
-    let open = (Answer::Open, Action::Leaf(Leaf::About));
-    top = entry(paint, top, (words.about, ""), open);
+    if let Some(is_on) = scene.opens_at_start {
+        let switch = (Answer::Switch(is_on), Action::Switch(Switch::Start));
+        top = entry(paint, top, (words.start, ""), switch);
+    }
     let leave = (Answer::Button(words.go_back), Action::Quit);
-    entry(paint, top, (words.original, ""), leave);
+    top = entry(paint, top, (words.original, ""), leave);
+    // What can be updated is a package, which can be removed.
+    if scene.update.is_some() {
+        let remove = Answer::Button(words.uninstall);
+        let remove = (remove, Action::Ask(Ask::Removal));
+        top = entry(paint, top, (words.uninstall_paper, ""), remove);
+    }
+    let open = (Answer::Open, Action::Leaf(Leaf::About));
+    entry(paint, top, (words.about, ""), open);
     tabs(paint, scene);
 }
 

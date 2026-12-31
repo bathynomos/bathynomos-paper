@@ -15,7 +15,7 @@ use jiff::Timestamp;
 use tracing::warn;
 
 use crate::bluetooth::Service;
-use crate::cover::Cover;
+use crate::cover::{self, Cover};
 use crate::finger::Grip;
 use crate::hold::Hold;
 use crate::lipc::{self, Property, Table, Value, Watch};
@@ -49,8 +49,6 @@ const POWER_BUTTON: Property = Property::new("com.lab126.powerd", "powerButton")
 const STATE: Property = Property::new("com.lab126.powerd", "state");
 const ACTIVE: &str = "active";
 const WAKE: Property = Property::new("com.lab126.powerd", "wakeUp");
-/// The window manager, which would put other windows above Paper.
-const WINDOWS: &str = "awesome";
 
 /// The strongest light, and the warmest.
 pub const MOST_LIGHT: u8 = 24;
@@ -529,7 +527,7 @@ impl Worker {
         if let Err(error) = self.cover.lift() {
             warn!(%error, "the system cannot have the screen");
         }
-        lipc::run("killall", &["-CONT", WINDOWS]);
+        cover::thaw();
     }
 
     /// False when it is to stay with the system after all.
@@ -538,8 +536,8 @@ impl Worker {
             return false;
         }
         self.hold.look();
-        lipc::run("killall", &["-STOP", WINDOWS]);
-        if let Err(error) = self.cover.lay_again() {
+        let laid = self.cover.freeze().and_then(|()| self.cover.lay_again());
+        if let Err(error) = laid {
             warn!(%error, "the system may draw over the pages");
         }
         if let Err(error) = self.grip.take() {

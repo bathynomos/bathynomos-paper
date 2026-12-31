@@ -166,8 +166,9 @@ impl<'a, A> Painter<'a, A> {
             side,
             side,
         );
-        self.canvas
-            .shape(icons::path(name), icons::VIEW, square, shade);
+        let path = icons::path(name);
+        debug_assert!(!path.is_empty(), "no icon {name}");
+        self.canvas.shape(path, icons::VIEW, square, shade);
     }
 
     pub fn pill_width(&mut self, pill: Pill<'_>) -> i32 {
@@ -304,8 +305,9 @@ impl<'a, A> Painter<'a, A> {
             .fill(Rect::new(rect.x, rect.y, rect.width, thick), LINE);
     }
 
-    /// A picture in the middle of this place, or its empty shape until it is there.
-    pub fn cover(&mut self, place: Rect, seen: &Seen) {
+    /// A picture in the middle of this place, or its empty shape until it is there. Tells
+    /// where it is.
+    pub fn cover(&mut self, place: Rect, seen: &Seen) -> Rect {
         let (radius, edge) = (self.px(14), self.px(2).max(1));
         if let Seen::There(picture) = seen {
             let (width, height) = (picture.width as i32, picture.height as i32);
@@ -314,12 +316,14 @@ impl<'a, A> Painter<'a, A> {
             let rect = Rect::new(left, top, width, height);
             self.canvas
                 .framed_picture(rect, radius, edge, &picture.pixels);
+            rect
         } else {
             self.canvas.framed(place, radius, edge, WHITE);
             if matches!(seen, Seen::Away | Seen::Missing) {
                 let side = self.px(96).min(place.width / 2);
                 self.icon("book-open", side, LINE, place);
             }
+            place
         }
     }
 

@@ -6,6 +6,7 @@ use bathynomos_design::icons;
 /// The side of the square that the path data is drawn in.
 pub const VIEW: f32 = icons::VIEW_BOX_SIZE as f32;
 
+const ARROW_BACK: &str = include_str!("../assets/phosphor/arrow-counter-clockwise-bold.svg");
 const BLUETOOTH: &str = include_str!("../assets/phosphor/bluetooth-bold.svg");
 const BOOK_OPEN: &str = include_str!("../assets/phosphor/book-open-bold.svg");
 const CAR: &str = include_str!("../assets/phosphor/car-profile-bold.svg");
@@ -25,6 +26,7 @@ const VOLUME: &str = include_str!("../assets/phosphor/speaker-high-bold.svg");
 /// The path data of an icon; empty for a name without one.
 pub fn path(name: &str) -> &'static str {
     match name {
+        "arrow-counter-clockwise" => path_data(ARROW_BACK),
         "bluetooth" => path_data(BLUETOOTH),
         "book-open" => path_data(BOOK_OPEN),
         "car-profile" => path_data(CAR),

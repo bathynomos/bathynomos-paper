@@ -46,6 +46,9 @@ starts=$2
 # The package that a computer copied. This script is always its own.
 copied=$3
 extension=$storage/extensions/bathynomos-paper
+# Where the package goes to open as the Kindle starts, and what has it do so.
+installed=/var/local/bathynomos-paper
+job=/etc/upstart/bathynomos-paper.conf
 
 # At once: a version of which only a part is left would still be run.
 drop() {
@@ -207,6 +210,8 @@ run() {
 
 mkdir -p "$extension/kept"
 : > "$extension/log.txt"
+# The reader told Paper to open no more as the Kindle starts, while it ran from there.
+[ -e "$job" ] || [ "$copied" = "$installed" ] || rm -rf "$installed" "$installed-starts"
 while :; do
   # A computer may have removed anything while it had the drive.
   [ -e "$copied/start.sh" ] || exit 1

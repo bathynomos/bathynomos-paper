@@ -550,13 +550,24 @@ pub fn done(paint: &mut Painter<'_, Action>, cover: Rect) {
 
 /// The mark of what cannot be read without the network, over the other corner.
 pub fn cloud(paint: &mut Painter<'_, Action>, cover: Rect) {
-    let (size, inset) = (paint.px(54), paint.px(12));
-    let place = Rect::new(cover.x + inset, cover.bottom() - size - inset, size, size);
+    let from_top = cover.height - paint.px(54 + 12);
+    mark(paint, cover, from_top, "cloud");
+}
+
+/// The mark of what is listened to, at the top of a cover.
+pub fn listened(paint: &mut Painter<'_, Action>, cover: Rect) {
+    let from_top = paint.px(12);
+    mark(paint, cover, from_top, "headphones");
+}
+
+fn mark(paint: &mut Painter<'_, Action>, cover: Rect, from_top: i32, icon: &str) {
+    let size = paint.px(54);
+    let place = Rect::new(cover.x + paint.px(12), cover.y + from_top, size, size);
     let around = place.inset(-paint.px(4));
     paint.canvas.round(around, around.height / 2, WHITE);
     let edge = paint.px(EDGE).max(1);
     paint.canvas.framed(place, size / 2, edge, WHITE);
-    paint.icon("cloud", paint.px(34), BLACK, place);
+    paint.icon(icon, paint.px(34), BLACK, place);
 }
 
 /// Whether a book can be read without the network.

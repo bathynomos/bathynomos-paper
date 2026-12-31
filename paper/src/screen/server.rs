@@ -92,6 +92,15 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, server: ShelfId)
         );
     }
     row(words.name, &name, words.rename, ServerOption::Rename);
+    if tailscale::leads_to(account) {
+        let rename = (Answer::Button(words.rename), Action::Name);
+        top = entry(
+            paint,
+            top,
+            (words.name_on_tailscale, scene.options.name()),
+            rename,
+        );
+    }
     let place = (side, top + paint.px(48));
     let sign_out = choose(ServerOption::SignOut);
     paint.pill(place, label(words.sign_out, false), sign_out);

@@ -26,6 +26,8 @@ mod screen;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod sound;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
+mod startup;
+#[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod system;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod run {
@@ -203,11 +205,14 @@ mod run {
             audiobooks: beside(&cli.directories),
             books: cli.directories,
         };
-        let (end, device) = App::start(device, words, opened, directories, &tell)?
+        let (end, mut device) = App::start(device, words, opened, directories, &tell)?
             .run(&happenings)
             .map_err(|error| anyhow!(error).context("the screen shows nothing any more"))?;
+        device.finish();
         let stopped = match end {
-            End::Restarted => stop("-r", &happenings),
+            // It opens again if it is still there.
+            End::Removed if !device.uninstall() => return Ok(End::Updated),
+            End::Restarted | End::Removed => stop("-r", &happenings),
             End::TurnedOff => stop("-P", &happenings),
             End::Left | End::Updated | End::Wanted => Ok(()),
         };
@@ -254,7 +259,7 @@ fn main() -> std::process::ExitCode {
         .with_ansi(false)
         .init();
     match run::run() {
-        Ok(End::Left | End::Restarted | End::TurnedOff) => ExitCode::SUCCESS,
+        Ok(End::Left | End::Restarted | End::TurnedOff | End::Removed) => ExitCode::SUCCESS,
         Ok(End::Updated) => ExitCode::from(START_AGAIN),
         Ok(End::Wanted) => ExitCode::from(DRIVE_WANTED),
         Err(error) => {

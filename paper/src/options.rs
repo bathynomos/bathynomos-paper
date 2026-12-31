@@ -7,6 +7,7 @@ use bathynomos_kit::files;
 use serde::{Deserialize, Serialize};
 
 use crate::library::Look;
+use crate::tailscale;
 use crate::words::{Language, Words};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,6 +32,8 @@ pub struct Options {
     pub is_zone_asked: bool,
     /// How long the device waits for the reader before it sleeps, in minutes.
     pub patience: u8,
+    /// How Tailscale names the device, once the reader has.
+    pub name: Option<String>,
 }
 
 /// Those that the reader goes through.
@@ -40,6 +43,10 @@ impl Options {
     /// In the language of the reader, or `those` of the device.
     pub fn words(&self, those: &'static Words) -> &'static Words {
         self.language.map_or(those, Language::words)
+    }
+
+    pub fn name(&self) -> &str {
+        self.name.as_deref().unwrap_or(tailscale::NAME)
     }
 
     /// The shorter one and the longer one, unless it is at an end.
@@ -65,6 +72,7 @@ impl Default for Options {
             zone: None,
             is_zone_asked: false,
             patience: 10,
+            name: None,
         }
     }
 }

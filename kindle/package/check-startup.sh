@@ -395,3 +395,47 @@ does "is used"
 cut_power
 sleep 1
 has_read 0 || fail "Paper opens"
+
+# As Paper does it, while it has the screen.
+asked() {
+  run env PAPER_OPEN=yes sh "/mnt/us/extensions/bathynomos-paper/$1.sh" > /dev/null
+}
+
+echo "The reader has Paper open no more, from Paper: it goes on until they leave."
+script install
+does "is used"
+cut_power
+until_true "Paper opens" is_open
+run sh -c ': > /mnt/us/calls'
+asked startup/remove
+is_open || fail "Paper is closed"
+run test -e /var/local/bathynomos-paper/start.sh || fail "its programs are gone under it"
+[ "$(calls '^eips')" -eq 0 ] || fail "something is written over Paper"
+cut_power
+until_true "the interface starts" is_there framework
+has_read 0 || fail "Paper opens"
+does "is left"
+run /mnt/us/extensions/bathynomos-paper/start.sh
+until_true "Paper is run" has_read 1
+run test ! -e /var/local/bathynomos-paper || fail "its programs stay"
+
+echo "The reader has Paper open again, from Paper, unless something is in the way."
+run sh -c 'echo 20 > /mnt/us/battery'
+status=0
+asked startup/install || status=$?
+[ "$status" -eq 2 ] || fail "the battery is not told"
+run sh -c 'echo 80 > /mnt/us/battery'
+asked startup/install
+does "is used"
+cut_power
+until_true "Paper opens" is_open
+
+echo "The reader removes Paper, from Paper: the books alone stay."
+run mkdir -p /mnt/us/books /mnt/us/documents /var/local/bathynomos-paper-fetched/paper
+run touch /mnt/us/books/book.epub /mnt/us/documents/bathynomos-paper.sh
+asked uninstall
+left=$(run find /etc /var/local /mnt/us -name '*bathynomos-paper*')
+[ -z "$left" ] || fail "this is left: $left"
+run test -e /mnt/us/books/book.epub || fail "a book is gone"
+cut_power
+until_true "the interface starts" is_there framework

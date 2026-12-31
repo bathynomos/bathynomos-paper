@@ -1,5 +1,14 @@
 # Nouveautés
 
+## 0.12.0
+
+### Paper
+
+- Les livres audio que vous avez commencés sont dans l’accueil, à côté de vos livres.
+- Dans Réglages > Système, choisissez si Paper s’ouvre au démarrage de la liseuse, ou désinstallez-le.
+- La page Mise à jour permet de revenir à la version d’avant.
+- Sur la page d’un serveur relié par Tailscale, choisissez le nom de la liseuse sur Tailscale.
+
 ## 0.11.0
 
 ### Paper
