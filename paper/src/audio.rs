@@ -16,7 +16,8 @@ use std::time::{Duration, Instant};
 use bathynomos_audio_core::book::{Book, Bookmark, Place};
 use bathynomos_kit::covers::AccountCovers;
 use bathynomos_kit::files as kept_files;
-use jiff::{SignedDuration, Unit, Zoned};
+use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp, Unit};
 use tracing::warn;
 
 use crate::app::Happening;
@@ -63,6 +64,13 @@ impl Bookmarks {
     pub fn keep(&mut self, book: &Audiobook, place: Place) {
         // Nothing here plays faster yet.
         let bookmark = Bookmark { place, speed: 1.0 };
+        let is_same = |it: &Place| {
+            let place = &bookmark.place;
+            (&it.file, it.at, it.is_finished) == (&place.file, place.at, place.is_finished)
+        };
+        if self.of(book).is_some_and(is_same) {
+            return;
+        }
         self.kept.insert(book.id.clone(), bookmark);
         if let Err(error) = kept_files::keep(&self.file, &self.kept) {
             warn!(%error, "the place in an audiobook is not kept");
@@ -118,7 +126,8 @@ pub struct Audio {
     shelf: Arc<Shelf>,
     bookmarks: Bookmarks,
     covers: Covers,
-    output: Arc<dyn Output>,
+    /// `None` where the device plays no sound.
+    output: Option<Arc<dyn Output>>,
     happen: Sender<Happening>,
     pub listening: Option<Listening>,
     /// Whether the page of the audiobooks is.
@@ -140,7 +149,7 @@ impl Audio {
         directory: PathBuf,
         kept: &Path,
         covers: Option<Arc<AccountCovers>>,
-        output: Arc<dyn Output>,
+        output: Option<Arc<dyn Output>>,
         happen: &Sender<Happening>,
     ) -> io::Result<Self> {
         let now = Instant::now();
@@ -158,6 +167,11 @@ impl Audio {
             next: now,
             kept: now,
         })
+    }
+
+    /// Whether the device plays what is listened to.
+    pub fn is_there(&self) -> bool {
+        self.output.is_some()
     }
 
     pub fn books(&self) -> Option<Vec<Arc<Audiobook>>> {
@@ -210,15 +224,15 @@ impl Audio {
 
     /// Opens the player of this book, and has it go on from where it was left.
     pub fn choose(&mut self, at: usize) {
-        let Some(book) = self.books().and_then(|it| it.get(at).cloned()) else {
+        let book = self.books().and_then(|it| it.get(at).cloned());
+        let Some((book, output)) = book.zip(self.output.clone()) else {
             return;
         };
         let listened = self.listening.as_ref().map(|it| &it.book.id);
         if listened != Some(&book.id) {
             self.keep_place();
             let place = self.bookmarks.of(&book);
-            let (output, happen) = (Arc::clone(&self.output), self.happen.clone());
-            match Listening::new(book, place, output, happen) {
+            match Listening::new(book, place, output, self.happen.clone()) {
                 Ok(listening) => self.listening = Some(listening),
                 Err(error) => return warn!(%error, "an audiobook is not played"),
             }
@@ -229,6 +243,17 @@ impl Audio {
     /// Follows what is played now, sooner than it was to.
     pub fn look(&mut self) {
         self.next = Instant::now();
+        if !self.is_playing() {
+            self.keep_time(self.next, false);
+        }
+    }
+
+    /// Keeps where the listener is, and waits for the device to be silent.
+    pub fn end(mut self) {
+        self.keep_place();
+        if let Some(listening) = self.listening {
+            listening.end();
+        }
     }
 
     pub fn next(&self) -> Option<Instant> {
@@ -248,7 +273,7 @@ impl Audio {
             };
             self.next = now + next;
         }
-        if now >= self.kept + EVERY {
+        if now >= self.kept + EVERY || !self.is_playing() {
             self.keep_place();
         }
     }
@@ -263,8 +288,9 @@ impl Audio {
     }
 
     /// The time at which the timer stops the sound.
-    pub fn end_of_timer(&self, listening: &Listening, now: &Zoned) -> Option<String> {
+    pub fn end_of_timer(listening: &Listening, zone: &TimeZone) -> Option<String> {
         let left = listening.left()?;
+        let now = Timestamp::now().to_zoned(zone.clone());
         let end = now.saturating_add(SignedDuration::try_from(left).unwrap_or_default());
         // It moves a little with the pace of the sound, and is told to the minute.
         let end = end.round(Unit::Minute).unwrap_or(end);

@@ -177,8 +177,8 @@ impl Device for Kindle {
         self.system.bluetooth.play_sound();
     }
 
-    fn output(&self) -> Arc<dyn Output> {
-        Arc::new(sound::System)
+    fn output(&self) -> Option<Arc<dyn Output>> {
+        Some(Arc::new(sound::System::find()?))
     }
 
     fn set_time(&mut self, time: Timestamp) {

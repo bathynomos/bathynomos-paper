@@ -103,11 +103,10 @@ pub fn tabs(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     paint.rule(Rect::new(0, top, screen.width, 0));
     let edge = paint.px(24);
     let audio = (Tab::Audio, "headphones", words.audio);
-    let has_audio = scene.now.status.bluetooth.is_some();
     let tabs = [
         Some((Tab::Home, "house", words.home)),
         Some((Tab::Library, "squares-four", words.library)),
-        has_audio.then_some(audio),
+        scene.audio.is_there().then_some(audio),
         Some((Tab::Settings, "gear-six", words.settings)),
     ];
     let tabs = tabs.into_iter().flatten();

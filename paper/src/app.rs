@@ -40,7 +40,7 @@ use crate::action::{
     Action, Ask, Audio as Listen, Devices, Gauge, Leaf, Networks, Pick, Queued, Radio, Side, Sort,
     Switch, Tab,
 };
-use crate::audio::{self, Audio, Listening};
+use crate::audio::{self, Audio};
 use crate::back::{Back, Place};
 use crate::books;
 use crate::choosing::Choosing;
@@ -566,7 +566,6 @@ impl<D: Device> App<D> {
     /// stays until the device is let go of.
     pub fn run(mut self, happenings: &Receiver<Happening>) -> io::Result<(End, D)> {
         let ended = self.go_on(happenings);
-        self.audio.keep_place();
         let ended = ended.and_then(|()| match self.end {
             End::Wanted => {
                 self.keep_where();
@@ -580,9 +579,11 @@ impl<D: Device> App<D> {
             device,
             session,
             tailscale,
+            audio,
             end,
             ..
         } = self;
+        audio.end();
         // The servers are told where the reader is before it ends.
         drop(session);
         if let Some(tailscale) = tailscale {
@@ -1777,7 +1778,8 @@ impl<D: Device> App<D> {
     /// Whether the reader looks at how far the newer version is.
     fn is_at_update(&self) -> bool {
         let is_page = self.leaf == Some(Leaf::Update) && self.is_at_leaf();
-        is_page && self.rest == Rest::Awake && !self.is_busy()
+        let is_seen = is_page && !self.audio.is_seen();
+        is_seen && self.rest == Rest::Awake && !self.is_busy()
     }
 
     fn go_through_list(&mut self, forward: bool) {
@@ -2218,11 +2220,10 @@ impl<D: Device> App<D> {
 
     /// Whether the time of what is listened to is on the screen, and passes.
     fn tells_what_is_heard(&self) -> bool {
-        let is_told = |it: &Listening| !it.is_volume_open;
         let is_shown =
             self.now.is_open || self.has_controls() || self.audio.over == Some(audio::Over::Player);
         let is_awake = self.rest == Rest::Awake;
-        is_awake && is_shown && self.audio.listening.as_ref().is_some_and(is_told)
+        is_awake && is_shown && self.audio.is_playing()
     }
 
     /// What is played stops with what it is heard with, and starts with it when it was
@@ -2470,7 +2471,7 @@ impl<D: Device> App<D> {
         let listening = self.audio.listening.as_ref();
         let playing = listening.filter(|it| it.is_playing()).map(|it| Playing {
             cover: self.audio.cover(&it.book, self.device.size().0.into()),
-            end: self.audio.end_of_timer(it, &self.time),
+            end: Audio::end_of_timer(it, self.time.time_zone()),
         });
         let mut paint = Painter::new(self.device.size(), &mut self.writer);
         let state = &self.session.state;

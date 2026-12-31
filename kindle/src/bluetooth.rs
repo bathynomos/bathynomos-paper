@@ -174,7 +174,6 @@ enum Told {
     /// The one that is wanted now.
     Volume,
     PlaySound,
-    /// Starts or ends an hour of sound.
     /// The events of the service do not come any more.
     Unheard,
     Stop,

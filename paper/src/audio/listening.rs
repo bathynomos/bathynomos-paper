@@ -35,7 +35,7 @@ impl Listening {
         happen: Sender<Happening>,
     ) -> io::Result<Self> {
         let start = place.map_or((0, Duration::ZERO), |place| book.book.resume(place));
-        let tell = Box::new(move |_| {
+        let tell = Box::new(move || {
             // The application may have ended.
             happen.send(Happening::Audio).ok();
         });
@@ -46,6 +46,11 @@ impl Listening {
             timer: None,
             is_volume_open: false,
         })
+    }
+
+    /// Waits for the device to be silent.
+    pub fn end(self) {
+        self.player.end();
     }
 
     pub fn told(&self) -> Told {
@@ -143,6 +148,10 @@ impl Listening {
     /// Has the timer follow what is heard.
     pub fn keep_time(&mut self, now: Instant) {
         if !self.is_playing() {
+            // It may have ended by itself.
+            if let Some(timer) = &mut self.timer {
+                timer.rest();
+            }
             return;
         }
         let heard = Heard {
@@ -166,5 +175,75 @@ impl Listening {
         let mut place = self.book.book.place(told.file, told.at, Timestamp::now())?;
         place.is_finished |= told.state == State::Over;
         Some(place)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+
+    use bathynomos_audio_core::book::{Book, File};
+
+    use super::*;
+    use crate::player::tests::{Stuck, file};
+
+    /// One of three files, whose sound stands where it was asked for.
+    fn listen(directory: &tempfile::TempDir) -> io::Result<Listening> {
+        let files = [1, 2, 3].map(|level| file(directory.path(), level, 100));
+        let files = files.into_iter().collect::<io::Result<Vec<_>>>()?;
+        let told = files.iter().map(|it| File {
+            id: it.display().to_string(),
+            title: String::new(),
+            length: Duration::from_secs(100),
+            marks: Vec::new(),
+        });
+        let book = Audiobook {
+            id: "storm".to_owned(),
+            title: "Storm".to_owned(),
+            author: String::new(),
+            book: Book::new(told.collect()),
+            files,
+        };
+        let (sound, _) = mpsc::sync_channel(0);
+        let (happen, _) = mpsc::channel();
+        Listening::new(Arc::new(book), None, Arc::new(Stuck(sound)), happen)
+    }
+
+    #[test]
+    fn a_chapter_that_is_chosen_does_not_end_the_one_before() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let mut it = listen(&directory)?;
+        let now = Instant::now();
+        it.stop_at(Some(Until::Chapter));
+        it.play();
+        it.keep_time(now);
+        it.go_to_next();
+        it.keep_time(now);
+        assert_eq!((it.chapter(), it.is_playing()), (1, true));
+        it.pause();
+        it.go_to_next();
+        it.play();
+        it.keep_time(now);
+        assert_eq!((it.chapter(), it.is_playing()), (2, true));
+        Ok(())
+    }
+
+    #[test]
+    fn a_pause_does_not_bring_the_end_of_the_timer_nearer() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let mut it = listen(&directory)?;
+        it.stop_at(Some(Until::After(Duration::from_secs(60))));
+        let start = Instant::now();
+        it.play();
+        it.keep_time(start);
+        it.keep_time(start + Duration::from_secs(20));
+        it.pause();
+        it.play();
+        it.keep_time(start + Duration::from_secs(500));
+        assert_eq!(it.left(), Some(Duration::from_secs(40)));
+        assert!(it.is_playing());
+        it.keep_time(start + Duration::from_secs(540));
+        assert!(!it.is_playing());
+        Ok(())
     }
 }

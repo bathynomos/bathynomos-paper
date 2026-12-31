@@ -240,8 +240,8 @@ pub trait Device {
     fn set_volume(&mut self, step: u8);
     /// Plays a short sound, for the reader to hear where it comes from.
     fn play_sound(&mut self);
-    /// Where what is listened to goes.
-    fn output(&self) -> Arc<dyn Output>;
+    /// Where what is listened to goes, on a device that plays sounds.
+    fn output(&self) -> Option<Arc<dyn Output>>;
     /// Has the device sleep now, which [`Event::Asleep`] tells.
     fn sleep(&mut self);
     /// Has it be awake, whatever it does.

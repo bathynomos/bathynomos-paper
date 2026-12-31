@@ -2,9 +2,8 @@
 
 use std::io::{self, Write};
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
-use std::sync::{Arc, Mutex, PoisonError};
-use std::thread;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use bathynomos_sound::Decoder;
@@ -13,12 +12,16 @@ use tracing::warn;
 /// What the device had taken when it stopped was not all heard.
 const UNHEARD: Duration = Duration::from_secs(1);
 
+/// Ends a sound at once, from another thread than the one that gives it: a device may
+/// take nothing any more, and tell nothing.
+pub type Stop = Box<dyn FnOnce() + Send>;
+
 /// Where the sound of the device goes.
 pub trait Output: Send + Sync {
     /// Takes samples of 16 bits for the left ear and the right one in turn, the lowest
     /// byte first, this many of each in a second. It takes them as they are heard, and
-    /// falls silent once it is dropped.
-    fn open(&self, rate: u32) -> io::Result<Box<dyn Write + Send>>;
+    /// falls silent once it is dropped. Once it is stopped, it takes nothing.
+    fn open(&self, rate: u32) -> io::Result<(Box<dyn Write + Send>, Stop)>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,20 +44,60 @@ pub struct Told {
     pub at: Duration,
 }
 
-/// What is told of it each time the state or the file changes.
-pub type Tell = Box<dyn Fn(Told) + Send>;
+/// Told each time the state or the file changes by itself.
+pub type Tell = Box<dyn Fn() + Send>;
 
-enum Order {
-    Play,
-    Pause,
-    Go(usize, Duration),
-    Loud(f64),
+/// A sound that the device has.
+struct Heard {
+    /// Where it started.
+    from: (usize, Duration),
+    stop: Stop,
+}
+
+/// What the listener wants, and how far the thread is.
+struct Wanted {
+    told: Told,
+    /// Changes with what they want: what was done for another is not to be told.
+    turn: u64,
+    heard: Option<Heard>,
+    loud: f64,
+    has_left: bool,
+}
+
+struct Shared {
+    wanted: Mutex<Wanted>,
+    changed: Condvar,
+}
+
+impl Shared {
+    fn look(&self) -> MutexGuard<'_, Wanted> {
+        self.wanted.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Has the thread leave what it is at for what is wanted from now on.
+    fn change(&self, change: impl FnOnce(&mut Wanted)) {
+        let mut wanted = self.look();
+        change(&mut wanted);
+        wanted.turn += 1;
+        let heard = wanted.heard.take();
+        drop(wanted);
+        self.changed.notify_one();
+        if let Some(heard) = heard {
+            (heard.stop)();
+        }
+    }
 }
 
 /// Plays until it is dropped.
 pub struct Player {
-    orders: Sender<Order>,
-    told: Arc<Mutex<Told>>,
+    shared: Arc<Shared>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Drop for Player {
+    fn drop(&mut self) {
+        self.shared.change(|wanted| wanted.has_left = true);
+    }
 }
 
 impl Player {
@@ -65,54 +108,98 @@ impl Player {
         output: Arc<dyn Output>,
         tell: Tell,
     ) -> io::Result<Self> {
-        let told = Told {
-            state: State::Paused,
-            file,
-            at,
+        let wanted = Wanted {
+            told: Told {
+                state: State::Paused,
+                file,
+                at,
+            },
+            turn: 0,
+            heard: None,
+            loud: 1.0,
+            has_left: false,
         };
-        let told = Arc::new(Mutex::new(told));
-        let (orders, receive) = mpsc::channel();
+        let shared = Arc::new(Shared {
+            wanted: Mutex::new(wanted),
+            changed: Condvar::new(),
+        });
         let playing = Playing {
             files,
             output,
             tell,
-            told: Arc::clone(&told),
+            shared: Arc::clone(&shared),
+            turn: 0,
             decoder: None,
             sound: None,
             bytes: Vec::new(),
-            loud: 1.0,
         };
-        thread::Builder::new()
+        let thread = thread::Builder::new()
             .name("player".to_owned())
-            .spawn(move || playing.run(&receive))?;
-        Ok(Self { orders, told })
+            .spawn(move || playing.run())?;
+        Ok(Self {
+            shared,
+            thread: Some(thread),
+        })
     }
 
     pub fn told(&self) -> Told {
-        *self.told.lock().unwrap_or_else(PoisonError::into_inner)
+        self.shared.look().told
     }
 
     pub fn play(&self) {
-        self.order(Order::Play);
+        if self.told().state == State::Playing {
+            return;
+        }
+        self.shared.change(|wanted| {
+            if wanted.told.state == State::Over {
+                (wanted.told.file, wanted.told.at) = (0, Duration::ZERO);
+            }
+            wanted.told.state = State::Playing;
+        });
     }
 
     pub fn pause(&self) {
-        self.order(Order::Pause);
+        if self.told().state != State::Playing {
+            return;
+        }
+        self.shared.change(|wanted| {
+            let told = &mut wanted.told;
+            if let Some(heard) = &wanted.heard {
+                let (file, from) = heard.from;
+                let least = if file == told.file {
+                    from
+                } else {
+                    Duration::ZERO
+                };
+                told.at = told.at.saturating_sub(UNHEARD).max(least);
+            }
+            (told.state, wanted.loud) = (State::Paused, 1.0);
+        });
     }
 
     /// Goes to this place of this file, and on as it was.
     pub fn go(&self, file: usize, at: Duration) {
-        self.order(Order::Go(file, at));
+        self.shared.change(|wanted| {
+            let state = match wanted.told.state {
+                State::Playing => State::Playing,
+                _ => State::Paused,
+            };
+            wanted.told = Told { state, file, at };
+        });
     }
 
     /// How loud it is until it stops, from 0 to 1.
     pub fn fade(&self, loud: f64) {
-        self.order(Order::Loud(loud));
+        self.shared.look().loud = loud;
     }
 
-    fn order(&self, order: Order) {
-        // The thread ends after this only.
-        self.orders.send(order).ok();
+    /// Waits for the device to be silent.
+    pub fn end(mut self) {
+        self.shared.change(|wanted| wanted.has_left = true);
+        if let Some(thread) = self.thread.take() {
+            // One that failed is silent too.
+            thread.join().ok();
+        }
     }
 }
 
@@ -120,97 +207,66 @@ struct Playing {
     files: Vec<PathBuf>,
     output: Arc<dyn Output>,
     tell: Tell,
-    told: Arc<Mutex<Told>>,
+    shared: Arc<Shared>,
+    /// That of what is done now.
+    turn: u64,
     /// That of the file that is told, once it was needed.
     decoder: Option<Decoder>,
     /// With how many samples it takes in a second.
     sound: Option<(u32, Box<dyn Write + Send>)>,
     bytes: Vec<u8>,
-    loud: f64,
 }
 
 impl Playing {
-    fn run(mut self, orders: &Receiver<Order>) {
+    fn run(mut self) {
         loop {
-            let order = if self.now().state == State::Playing {
-                match orders.try_recv() {
-                    Ok(order) => Some(order),
-                    Err(TryRecvError::Empty) => None,
-                    Err(TryRecvError::Disconnected) => return,
-                }
-            } else {
-                match orders.recv() {
-                    Ok(order) => Some(order),
-                    Err(_) => return,
-                }
-            };
-            match order {
-                Some(order) => self.obey(order),
-                None => self.go_on(),
+            let wanted = self.shared.look();
+            let (told, loud, turn) = (wanted.told, wanted.loud, wanted.turn);
+            if wanted.has_left {
+                return;
             }
+            drop(wanted);
+            if turn != self.turn {
+                (self.turn, self.decoder, self.sound) = (turn, None, None);
+            }
+            if told.state == State::Playing {
+                self.go_on(told, loud);
+                continue;
+            }
+            let is_same = |wanted: &mut Wanted| wanted.turn == turn;
+            let wanted = self.shared.changed.wait_while(self.shared.look(), is_same);
+            drop(wanted);
         }
     }
 
-    fn now(&self) -> Told {
-        *self.told.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    fn change(&mut self, told: Told) {
-        let before = self.now();
-        *self.told.lock().unwrap_or_else(PoisonError::into_inner) = told;
+    /// Tells where it is, unless the listener went elsewhere meanwhile.
+    fn change(&self, told: Told) {
+        let mut wanted = self.shared.look();
+        if wanted.turn != self.turn {
+            return;
+        }
+        let before = wanted.told;
+        wanted.told = told;
+        drop(wanted);
         if (before.state, before.file) != (told.state, told.file) {
-            (self.tell)(told);
+            (self.tell)();
         }
     }
 
-    fn obey(&mut self, order: Order) {
-        let now = self.now();
-        match order {
-            Order::Play if now.state == State::Playing => {}
-            Order::Play => {
-                let mut told = Told {
-                    state: State::Playing,
-                    ..now
-                };
-                if now.state == State::Over {
-                    (told.file, told.at) = (0, Duration::ZERO);
-                }
-                self.decoder = None;
-                self.change(told);
-            }
-            Order::Pause if now.state == State::Playing => self.stop(State::Paused),
-            Order::Pause => {}
-            Order::Loud(loud) => self.loud = loud,
-            Order::Go(file, at) => {
-                // What the device still holds is of the place before.
-                (self.decoder, self.sound) = (None, None);
-                let state = match now.state {
-                    State::Playing => State::Playing,
-                    _ => State::Paused,
-                };
-                self.change(Told { state, file, at });
-            }
+    fn stop(&mut self, state: State, now: Told) {
+        (self.decoder, self.sound) = (None, None);
+        let mut wanted = self.shared.look();
+        if wanted.turn == self.turn {
+            (wanted.heard, wanted.loud) = (None, 1.0);
         }
-    }
-
-    fn stop(&mut self, state: State) {
-        let now = self.now();
-        let was_heard = self.sound.take().is_some();
-        let at = match state {
-            State::Over => now.at,
-            _ if was_heard => now.at.saturating_sub(UNHEARD),
-            // It just went there.
-            _ => now.at,
-        };
-        (self.decoder, self.loud) = (None, 1.0);
-        self.change(Told { state, at, ..now });
+        drop(wanted);
+        self.change(Told { state, ..now });
     }
 
     /// Plays a packet more.
-    fn go_on(&mut self) {
-        let now = self.now();
+    fn go_on(&mut self, now: Told, loud: f64) {
         let Some(file) = self.files.get(now.file) else {
-            return self.stop(State::Over);
+            return self.stop(State::Over, now);
         };
         if self.decoder.is_none() {
             let opened = Decoder::open(file).and_then(|mut decoder| {
@@ -223,7 +279,7 @@ impl Playing {
                 Ok(decoder) => self.decoder = Some(decoder),
                 Err(error) => {
                     warn!(%error, "a file cannot be played");
-                    return self.stop(State::Unreadable);
+                    return self.stop(State::Unreadable, now);
                 }
             }
         }
@@ -234,7 +290,6 @@ impl Playing {
         self.bytes.clear();
         match decoder.next_samples() {
             Ok(Some(samples)) => {
-                let loud = self.loud;
                 let samples = samples.iter().flatten();
                 let samples = samples.map(|&it| (f64::from(it) * loud) as i16);
                 self.bytes.extend(samples.flat_map(i16::to_le_bytes));
@@ -245,8 +300,8 @@ impl Playing {
                     // Silence takes the place of the last words in what the device holds.
                     let silence = UNHEARD.as_secs() as usize * rate as usize * 4;
                     self.bytes.resize(silence, 0);
-                    self.give(rate).ok();
-                    return self.stop(State::Over);
+                    self.give(rate, now).ok();
+                    return self.stop(State::Over, now);
                 }
                 return self.change(Told {
                     file: now.file + 1,
@@ -256,21 +311,31 @@ impl Playing {
             }
             Err(error) => {
                 warn!(%error, "a file cannot be played to its end");
-                return self.stop(State::Unreadable);
+                return self.stop(State::Unreadable, now);
             }
         }
         let at = decoder.at();
-        if let Err(error) = self.give(rate) {
-            warn!(%error, "the device plays no sound");
-            return self.stop(State::Silent);
+        if let Err(error) = self.give(rate, now) {
+            // It fails too when it is stopped, for something else that is wanted.
+            if self.shared.look().turn == self.turn {
+                warn!(%error, "the device plays no sound");
+            }
+            return self.stop(State::Silent, now);
         }
         self.change(Told { at, ..now });
     }
 
-    fn give(&mut self, rate: u32) -> io::Result<()> {
+    fn give(&mut self, rate: u32, now: Told) -> io::Result<()> {
         if self.sound.as_ref().is_none_or(|(its, _)| *its != rate) {
             self.sound = None;
-            self.sound = Some((rate, self.output.open(rate)?));
+            let (sound, stop) = self.output.open(rate)?;
+            let mut wanted = self.shared.look();
+            if wanted.turn != self.turn {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            let from = (now.file, now.at);
+            wanted.heard = Some(Heard { from, stop });
+            self.sound = Some((rate, sound));
         }
         match &mut self.sound {
             Some((_, sound)) => sound.write_all(&self.bytes),
@@ -280,10 +345,10 @@ impl Playing {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use std::fs;
     use std::path::Path;
-    use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+    use std::sync::mpsc::{self, Receiver, SyncSender, sync_channel};
 
     use super::*;
 
@@ -296,9 +361,9 @@ mod tests {
     struct Sound(SyncSender<Option<Vec<u8>>>);
 
     impl Output for Ear {
-        fn open(&self, rate: u32) -> io::Result<Box<dyn Write + Send>> {
+        fn open(&self, rate: u32) -> io::Result<(Box<dyn Write + Send>, Stop)> {
             assert_eq!(rate, RATE);
-            Ok(Box::new(Sound(self.0.clone())))
+            Ok((Box::new(Sound(self.0.clone())), Box::new(|| {})))
         }
     }
 
@@ -321,7 +386,7 @@ mod tests {
     }
 
     /// Seconds of sound where each sample is `level`.
-    fn file(directory: &Path, level: i16, seconds: u32) -> io::Result<PathBuf> {
+    pub fn file(directory: &Path, level: i16, seconds: u32) -> io::Result<PathBuf> {
         let size = seconds * RATE * 2;
         let mut bytes = b"RIFF".to_vec();
         bytes.extend((36 + size).to_le_bytes());
@@ -338,7 +403,8 @@ mod tests {
     struct Listener {
         player: Player,
         heard: Receiver<Option<Vec<u8>>>,
-        told: Receiver<Told>,
+        /// Each time that it changes by itself.
+        told: Receiver<()>,
         _directory: tempfile::TempDir,
     }
 
@@ -348,8 +414,8 @@ mod tests {
         let files = files.into_iter().collect::<io::Result<_>>()?;
         let (send, heard) = sync_channel(0);
         let (tell, told) = mpsc::channel();
-        let tell = Box::new(move |now| {
-            tell.send(now).ok();
+        let tell = Box::new(move || {
+            tell.send(()).ok();
         });
         Ok(Listener {
             player: Player::new(files, from, Arc::new(Ear(send)), tell)?,
@@ -377,16 +443,14 @@ mod tests {
         it.player.play();
         // The silence is for the last words to be heard.
         assert_eq!(rest(&it.heard)?, [1.0, 2.0, 5.0]);
-        let told: Vec<_> = (0..3)
-            .map(|_| it.told.recv_timeout(PATIENCE))
-            .collect::<Result<_, _>>()?;
-        let told = told.iter().map(|it| (it.state, it.file, it.at.as_secs()));
-        let expected = [
-            (State::Playing, 0, 8),
-            (State::Playing, 1, 0),
-            (State::Over, 1, 5),
-        ];
-        assert!(told.eq(expected));
+        for _ in 0..2 {
+            it.told.recv_timeout(PATIENCE)?;
+        }
+        let told = it.player.told();
+        assert_eq!(
+            (told.state, told.file, told.at.as_secs()),
+            (State::Over, 1, 5)
+        );
         // Once more, from the start.
         it.player.play();
         assert_eq!(rest(&it.heard)?, [1.0, 10.0, 5.0]);
@@ -405,14 +469,12 @@ mod tests {
                 .map_or(0, |bytes| bytes.len());
         }
         it.player.pause();
+        let told = it.player.told();
+        assert_eq!(told.state, State::Paused);
         rest(&it.heard)?;
-        let state = |state| move |told: &Told| told.state == state;
-        let told = it
-            .told
-            .iter()
-            .find(state(State::Paused))
-            .ok_or("it is paused")?;
         assert!((2.9..3.5).contains(&told.at.as_secs_f64()), "{told:?}");
+        // What was done for another is not told.
+        assert_eq!(it.player.told(), told);
         it.player.play();
         let [_, first, _] = rest(&it.heard)?;
         assert!((first + told.at.as_secs_f64() - 10.0).abs() < 0.02);
@@ -423,7 +485,7 @@ mod tests {
     fn it_goes_elsewhere_as_it_was() -> Result<(), Box<dyn std::error::Error>> {
         let it = listen((0, Duration::ZERO))?;
         it.player.go(1, Duration::from_secs(1));
-        let told = it.told.recv_timeout(PATIENCE)?;
+        let told = it.player.told();
         assert_eq!((told.state, told.file), (State::Paused, 1));
         it.player.play();
         assert!(it.heard.recv_timeout(PATIENCE)?.is_some());
@@ -438,13 +500,59 @@ mod tests {
         let it = listen((0, Duration::ZERO))?;
         fs::write(it._directory.path().join("1.wav"), "nothing")?;
         it.player.play();
-        let told = it.told.iter().nth(1).map(|told| told.state);
-        assert_eq!(told, Some(State::Unreadable));
+        it.told.recv_timeout(PATIENCE)?;
+        assert_eq!(it.player.told().state, State::Unreadable);
         drop(it.heard);
         it.player.go(1, Duration::ZERO);
         it.player.play();
-        let mut told = it.told.iter().map(|told| told.state);
-        assert!(told.any(|state| state == State::Silent));
+        it.told.recv_timeout(PATIENCE)?;
+        assert_eq!(it.player.told().state, State::Silent);
+        Ok(())
+    }
+
+    /// Takes nothing, and only tells once it is stopped.
+    pub struct Stuck(pub SyncSender<()>);
+
+    struct Waits(Receiver<()>, SyncSender<()>);
+
+    impl Output for Stuck {
+        fn open(&self, _: u32) -> io::Result<(Box<dyn Write + Send>, Stop)> {
+            let (stop, stopped) = mpsc::channel();
+            let sound = Waits(stopped, self.0.clone());
+            Ok((Box::new(sound), Box::new(move || drop(stop))))
+        }
+    }
+
+    impl Write for Waits {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            self.1.send(()).ok();
+            self.0.recv().ok();
+            Err(io::ErrorKind::BrokenPipe.into())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_device_that_takes_nothing_is_left() -> Result<(), Box<dyn std::error::Error>> {
+        let directory = tempfile::tempdir()?;
+        let files = vec![file(directory.path(), 1, 10)?];
+        let (send, gives) = sync_channel(0);
+        let start = (0, Duration::from_secs(4));
+        let player = Player::new(files, start, Arc::new(Stuck(send)), Box::new(|| {}))?;
+        for _ in 0..2 {
+            player.play();
+            gives.recv_timeout(PATIENCE)?;
+            player.pause();
+            // Nothing of it was heard.
+            let (state, at) = (State::Paused, start.1);
+            assert_eq!(player.told(), Told { state, file: 0, at });
+        }
+        player.play();
+        gives.recv_timeout(PATIENCE)?;
+        player.end();
         Ok(())
     }
 }

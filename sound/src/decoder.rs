@@ -15,6 +15,7 @@ use symphonia::core::meta::{
 use symphonia::core::units::{Time, TimeBase, Timestamp};
 use symphonia::default::{get_codecs, get_probe};
 
+use crate::mp3;
 use crate::mp4::{self, Mark, Sound};
 
 /// A file whose packets are damaged one after the other is not one of sound.
@@ -78,6 +79,8 @@ pub struct Decoder {
     rate: u32,
     length: Option<Duration>,
     marks: Vec<Mark>,
+    /// How a place is gone to: over all that is before it, unless its own is known.
+    way: SeekMode,
     /// Where the next samples are.
     at: Duration,
     /// Those before this place are not wanted.
@@ -95,6 +98,11 @@ impl Decoder {
         let mut file = File::open(path)?;
         let mut mp4 = mp4::read(&mut file)?;
         let marks = mem::take(&mut mp4.marks);
+        let way = if mp3::is_constant(&mut file)? {
+            SeekMode::Coarse
+        } else {
+            SeekMode::Accurate
+        };
         let mut hint = Hint::new();
         if let Some(extension) = path.extension().and_then(|it| it.to_str()) {
             hint.with_extension(extension);
@@ -124,6 +132,7 @@ impl Decoder {
             rate,
             length,
             marks: if marks.is_empty() { told } else { marks },
+            way,
             at: Duration::ZERO,
             from: Duration::ZERO,
             is_over: false,
@@ -178,7 +187,7 @@ impl Decoder {
             time,
             track_id: Some(self.track),
         };
-        self.format.seek(SeekMode::Accurate, to_time)?;
+        self.format.seek(self.way, to_time)?;
         self.decoder.reset();
         (self.at, self.from) = (to, to);
         Ok(())

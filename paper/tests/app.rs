@@ -22,7 +22,7 @@ use bathynomos_paper::device::{
     self, Address, Bluetooth, Device, Event, Found, Light, Link, Nearby, Network, Refresh, Status,
     Wifi,
 };
-use bathynomos_paper::player::Output;
+use bathynomos_paper::player::{Output, Stop};
 use bathynomos_paper::words::Language;
 use bathynomos_reader_core::copies::{Copies, Copy, Store};
 use bathynomos_reader_core::naming::{Kind, Name};
@@ -75,10 +75,11 @@ struct Sound {
 }
 
 impl Output for Ear {
-    fn open(&self, rate: u32) -> io::Result<Box<dyn Write + Send>> {
+    fn open(&self, rate: u32) -> io::Result<(Box<dyn Write + Send>, Stop)> {
         self.0.store(true, Ordering::Relaxed);
         let is_heard = Arc::clone(&self.0);
-        Ok(Box::new(Sound { is_heard, rate }))
+        // It is never stuck.
+        Ok((Box::new(Sound { is_heard, rate }), Box::new(|| {})))
     }
 }
 
@@ -209,8 +210,8 @@ impl Device for Screen {
 
     fn play_sound(&mut self) {}
 
-    fn output(&self) -> Arc<dyn Output> {
-        Arc::new(Ear(Arc::clone(&self.is_heard)))
+    fn output(&self) -> Option<Arc<dyn Output>> {
+        Some(Arc::new(Ear(Arc::clone(&self.is_heard))))
     }
 
     fn set_time(&mut self, _: Timestamp) {}

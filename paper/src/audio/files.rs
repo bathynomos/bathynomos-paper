@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use bathynomos_audio_core::book::{Book, File, Mark};
 use bathynomos_kit::files as kept_files;
 use bathynomos_reader_core::archive::in_order;
-use bathynomos_sound::{Decoder, EXTENSIONS};
+use bathynomos_sound::{Decoder, EXTENSIONS, Error};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
@@ -27,8 +27,7 @@ struct Known {
     size: u64,
     /// Since 1970, in seconds.
     written: u64,
-    /// `None` when it cannot be read.
-    told: Option<Told>,
+    told: Told,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -65,7 +64,7 @@ pub fn read(directory: &Path, known: &Path) -> Vec<Audiobook> {
                 has_changed |= is_new;
                 sounds.insert(place.to_owned(), sound);
             }
-            Err(error) => warn!(%error, "a file of an audiobook is not read"),
+            Err(error) => warn!(%error, "a file is no audiobook"),
         }
     }
     if (has_changed || !before.is_empty())
@@ -107,7 +106,7 @@ fn is_sound(path: &Path) -> bool {
 }
 
 /// What a file tells, and whether it was read to know it.
-fn look(path: &Path, before: Option<Known>) -> io::Result<(Known, bool)> {
+fn look(path: &Path, before: Option<Known>) -> Result<(Known, bool), Error> {
     let about = fs::metadata(path)?;
     let written = about.modified().unwrap_or(SystemTime::UNIX_EPOCH);
     let written = written.duration_since(UNIX_EPOCH).unwrap_or_default();
@@ -115,13 +114,7 @@ fn look(path: &Path, before: Option<Known>) -> io::Result<(Known, bool)> {
     if let Some(before) = before.filter(|it| (it.size, it.written) == (size, written)) {
         return Ok((before, false));
     }
-    let told = match Decoder::open(path) {
-        Ok(decoder) => Some(told(decoder)),
-        Err(error) => {
-            warn!(%error, "a file is no audiobook");
-            None
-        }
-    };
+    let told = told(Decoder::open(path)?);
     let known = Known {
         size,
         written,
@@ -150,9 +143,7 @@ fn told(mut decoder: Decoder) -> Told {
 fn sort(directory: &Path, sounds: Sounds) -> Vec<Audiobook> {
     let mut books: BTreeMap<(PathBuf, String), Vec<(PathBuf, Told)>> = BTreeMap::new();
     for (place, known) in sounds {
-        let Some(told) = known.told else {
-            continue;
-        };
+        let told = known.told;
         let within = home(&place).to_owned();
         let name = match &told.album {
             Some(album) => album.clone(),
@@ -270,13 +261,14 @@ fn stem(place: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::player::tests::file;
 
     fn sounds(files: &[(&str, Told)]) -> Sounds {
         let files = files.iter().map(|(place, told)| {
             let known = Known {
                 size: 0,
                 written: 0,
-                told: Some(told.clone()),
+                told: told.clone(),
             };
             (PathBuf::from(place), known)
         });
@@ -358,19 +350,18 @@ mod tests {
         let books = place.path().join("audiobooks");
         assert!(read(&books, &known).is_empty());
         fs::create_dir(&books)?;
+        let storm = file(&books, 1, 2)?;
+        // One that cannot be read may be on its way to the device.
         fs::write(books.join("nothing.mp3"), "nothing")?;
-        assert!(read(&books, &known).is_empty());
-        let told: Sounds = kept_files::read(&known)?.unwrap_or_default();
-        assert!(told.values().all(|it| it.told.is_none() && it.size == 7));
+        assert_eq!(read(&books, &known).len(), 1);
+        let count = || Ok::<_, io::Error>(kept_files::read::<Sounds>(&known)?.map(|it| it.len()));
+        assert_eq!(count()?, Some(1));
         let first = fs::metadata(&known)?.modified()?;
-        read(&books, &known);
+        assert_eq!(read(&books, &known).len(), 1);
         assert_eq!(fs::metadata(&known)?.modified()?, first);
-        fs::remove_file(books.join("nothing.mp3"))?;
-        read(&books, &known);
-        assert_eq!(
-            kept_files::read::<Sounds>(&known)?.map(|it| it.len()),
-            Some(0)
-        );
+        fs::remove_file(storm)?;
+        assert!(read(&books, &known).is_empty());
+        assert_eq!(count()?, Some(0));
         Ok(())
     }
 }

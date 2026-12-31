@@ -7,7 +7,7 @@ use bathynomos_ink::text::Align;
 use super::Scene;
 use super::parts::{COLUMNS, back, card_place, done, foot, pages, progress, tabs, titled};
 use crate::action::{Action, Audio as Asked, Radio};
-use crate::audio::{Audiobook, Listening, Over};
+use crate::audio::{Audio, Audiobook, Listening, Over};
 use crate::paint::{BETWEEN, BUTTON, FADED, ICON, Painter, SIDE, Size};
 use crate::player::State;
 use crate::status;
@@ -175,7 +175,7 @@ fn player(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, listening: &Li
 
 /// What else there is to do, each with its name under it.
 fn others(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, listening: &Listening) {
-    let (words, audio) = (scene.words, scene.audio);
+    let words = scene.words;
     let bluetooth = scene.now.status.bluetooth.as_ref();
     let volume = bluetooth.and_then(|it| it.volume);
     let mut all = vec![(
@@ -184,7 +184,7 @@ fn others(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, listening: &Listen
         words.chapters.to_owned(),
         Action::Audio(Asked::Chapters),
     )];
-    let end = audio.end_of_timer(listening, scene.time);
+    let end = Audio::end_of_timer(listening, scene.time.time_zone());
     all.push((
         "moon",
         end.is_some(),
