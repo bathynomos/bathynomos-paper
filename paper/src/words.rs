@@ -8,6 +8,7 @@ use bathynomos_reader_core::novel::PAGES;
 use bathynomos_reader_core::shelf::Progress;
 use jiff::civil::Date;
 
+use crate::audio;
 use crate::zones::Region;
 
 const ENGLISH_DAYS: [&str; 7] = [
@@ -168,6 +169,10 @@ words! {
     no_audiobook: "No audiobook", "Aucun livre audio";
     no_music: "No music", "Aucune musique";
     link_jellyfin: "Link your Jellyfin server,", "Reliez votre serveur Jellyfin,";
+    link_audiobookshelf: "Link your Audiobookshelf server,",
+        "Reliez votre serveur Audiobookshelf,";
+    or_copy_audiobooks: "or copy your audiobooks to the “audiobooks” folder.",
+        "ou copiez vos livres audio dans le dossier «\u{a0}audiobooks\u{a0}».";
     or_copy_music: "or copy your music to the “music” folder.",
         "ou copiez votre musique dans le dossier «\u{a0}music\u{a0}».";
     server_silent: "The server isn’t answering", "Le serveur ne répond pas";
@@ -415,8 +420,8 @@ words! {
     ask_server_name: "What do you want to call this server?",
         "Comment voulez-vous appeler ce serveur\u{a0}?";
     ask_password: "What is the password?", "Quel est le mot de passe\u{a0}?";
-    address_detail: "Komga, Kavita, Jellyfin or OPDS, such as 192.168.1.5.",
-        "Komga, Kavita, Jellyfin ou OPDS, par exemple 192.168.1.5.";
+    address_detail: "Komga, Kavita, Jellyfin, Audiobookshelf or OPDS, such as 192.168.1.5.",
+        "Komga, Kavita, Jellyfin, Audiobookshelf ou OPDS, par exemple 192.168.1.5.";
     no_answer: "Nothing answers at this address.", "Rien ne répond à cette adresse.";
     untrusted: "The certificate of this server cannot be trusted.",
         "Le certificat de ce serveur n’est pas fiable.";
@@ -573,18 +578,30 @@ impl Words {
         }
     }
 
-    /// Which song of an album comes.
-    pub fn song_among(&self, at: usize, songs: usize) -> String {
-        let place = self.place(at, songs);
-        match self.language {
-            Language::English => format!("Song {place}"),
-            Language::French => format!("Morceau {place}"),
+    /// Which song of an album comes, or file of a book.
+    pub fn part_among(&self, kind: audio::Kind, at: usize, parts: usize) -> String {
+        let place = self.place(at, parts);
+        match (self.language, kind) {
+            (Language::English, audio::Kind::Music) => format!("Song {place}"),
+            (Language::French, audio::Kind::Music) => format!("Morceau {place}"),
+            (Language::English, audio::Kind::Audiobook) => format!("File {place}"),
+            (Language::French, audio::Kind::Audiobook) => format!("Fichier {place}"),
         }
     }
 
-    /// How many songs of an album there are already.
-    pub fn songs_among(&self, there: usize, songs: usize) -> String {
-        self.among(&self.songs(there), &self.number(songs))
+    /// How many of them there are already.
+    pub fn parts_among(&self, kind: audio::Kind, there: usize, parts: usize) -> String {
+        self.among(&self.parts(kind, there), &self.number(parts))
+    }
+
+    pub fn parts(&self, kind: audio::Kind, count: usize) -> String {
+        match (self.language, kind, count) {
+            (_, audio::Kind::Music, _) => self.songs(count),
+            (Language::English, audio::Kind::Audiobook, 1) => "1 file".to_owned(),
+            (Language::English, audio::Kind::Audiobook, _) => format!("{count} files"),
+            (Language::French, audio::Kind::Audiobook, 0 | 1) => format!("{count} fichier"),
+            (Language::French, audio::Kind::Audiobook, _) => format!("{count} fichiers"),
+        }
     }
 
     /// How many pages of a book there are already.

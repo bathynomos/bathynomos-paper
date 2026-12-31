@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use std::{io, mem, slice, thread};
 
 use anyhow::Context;
+use bathynomos_audio_core::server::keys::Keyring;
 use bathynomos_design::text_entry::{self, Arrangement, Input, Reply};
 use bathynomos_ink::canvas::{Canvas, Rect};
 use bathynomos_ink::text::Writer;
@@ -25,7 +26,7 @@ use bathynomos_reader_core::novel::reading::{Control, Novel, Over};
 use bathynomos_reader_core::novel::text::{Text, Theme};
 use bathynomos_reader_core::picture::Tones;
 use bathynomos_reader_core::reading::{Control as ComicControl, Display, Paged, Reading};
-use bathynomos_reader_core::server::Tunnel;
+use bathynomos_reader_core::server::{Guest, Tunnel};
 use bathynomos_reader_core::session::Session;
 use bathynomos_reader_core::shelf::{Book, Key};
 use bathynomos_reader_core::state::{
@@ -40,6 +41,7 @@ use crate::action::{
     Action, Ask, Audio as Listen, Devices, Gauge, Leaf, Networks, Pick, Queued, Radio, Side, Sort,
     Switch, Tab,
 };
+use crate::audio::guest::{self, Audiobookshelf};
 use crate::audio::{self, Audio, Chosen as Heard};
 use crate::back::{Back, Place};
 use crate::books;
@@ -48,7 +50,7 @@ use crate::clock::{self, Told};
 use crate::device::{Device, Event, Found, Light, Link, Nearby, Network, Refresh};
 use crate::finishing::{Finishing, PUT_OFF, Work};
 use crate::last::{Last, Named};
-use crate::library::Browse;
+use crate::library::{self, Browse};
 use crate::options::Chosen;
 use crate::pace::{Left, Pace};
 use crate::paint::{DRAWN_FOR, Painter, share_at, share_of};
@@ -268,6 +270,7 @@ pub struct Opened {
     drives: Arc<Drives>,
     tailscale: Option<Arc<Tailscale>>,
     are_all_servers: bool,
+    keys: Keyring,
     updates: Option<Updates>,
     kept: PathBuf,
 }
@@ -403,6 +406,8 @@ pub fn open(
         Arc::new(tailscale)
     });
     let tunnel = tailscale.clone().map(|it| it as Arc<dyn Tunnel>);
+    let keys = guest::keys(kept);
+    let guest = Some(Arc::new(Audiobookshelf::new(keys.clone())) as Arc<dyn Guest>);
     let store = Store::new(kept.join("downloads"));
     let covers = files::covers(kept.join("covers"));
     let of_drives = files::covers_of_drives(kept.join("covers-of-drives"));
@@ -416,7 +421,7 @@ pub fn open(
     let insides = kept.insides().context("cannot read what the books told")?;
     let drives = Drives::new(DRIVES, places).keeping(of_drives);
     let drives = Arc::new(drives.reading_inside(insides));
-    let library = Library::open(&kept, store, covers, tunnel, Arc::clone(&drives));
+    let library = Library::open(&kept, store, covers, tunnel, guest, Arc::clone(&drives));
     let library = library.context("cannot read what was kept")?;
     let mut text = Text::default();
     (text.theme, text.is_printed) = (Theme::Light, true);
@@ -439,6 +444,7 @@ pub fn open(
         drives,
         tailscale,
         are_all_servers,
+        keys,
         updates: package.map(|package| Updates::new(package, happen.clone())),
         kept: directory,
     })
@@ -465,6 +471,7 @@ impl<D: Device> App<D> {
             drives,
             tailscale,
             are_all_servers,
+            keys,
             updates,
             kept,
         } = opened;
@@ -496,7 +503,7 @@ impl<D: Device> App<D> {
         };
         let covers_of_servers = files::covers(kept.join("covers-of-audio"));
         let shelves = Arc::clone(library.shelves());
-        let servers = audio::Servers::new(shelves, &kept, covers_of_servers, happen)?;
+        let servers = audio::Servers::new(shelves, keys, &kept, covers_of_servers, happen)?;
         let audio = Audio::open(
             (
                 place_of(directories.audiobooks, "covers-of-audiobooks"),
@@ -1822,7 +1829,7 @@ impl<D: Device> App<D> {
         let is_away = self.now.status.network != Network::Connected;
         let is_chosen = self.chosen.options.is_only_here;
         let is_only_here = self.is_only_here.unwrap_or(is_chosen || is_away);
-        is_only_here && !self.session.state.servers().is_empty()
+        is_only_here && library::has_servers(&self.session.state)
     }
 
     fn turn_only_here(&mut self) {
@@ -2421,7 +2428,7 @@ impl<D: Device> App<D> {
     fn play(&mut self) {
         let bluetooth = self.now.status.bluetooth.as_ref();
         if bluetooth.is_some_and(|it| it.connected().is_some()) {
-            if let Some(listening) = &self.audio.listening {
+            if let Some(listening) = &mut self.audio.listening {
                 listening.play();
             }
         } else {

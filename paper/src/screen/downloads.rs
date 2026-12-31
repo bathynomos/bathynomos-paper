@@ -147,6 +147,7 @@ fn book_to_come<'a>(state: &State, book: &'a Book, is_movable: bool, words: &Wor
 fn album_to_come<'a>(album: &'a Coming, is_movable: bool, is_away: bool, words: &Words) -> One<'a> {
     let there = album.there().count();
     let count = album.songs.len();
+    let kind = album.record.kind;
     // From one song to the next, it does not wait.
     let goes_on = there > 0 && !is_movable && !is_away;
     let current = album.current().or(goes_on.then_some(there));
@@ -162,11 +163,15 @@ fn album_to_come<'a>(album: &'a Coming, is_movable: bool, is_away: bool, words: 
         let told = if there == 0 {
             words.paused.to_owned()
         } else {
-            format!("{}, {}", words.paused, words.songs_among(there, count))
+            format!(
+                "{}, {}",
+                words.paused,
+                words.parts_among(kind, there, count)
+            )
         };
         (Standing::Paused, told)
     } else if let Some(at) = current {
-        (Standing::Copying, words.song_among(at + 1, count))
+        (Standing::Copying, words.part_among(kind, at + 1, count))
     } else {
         (Standing::Waiting, words.waiting.to_owned())
     };
@@ -564,7 +569,7 @@ fn whole(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
             item: Item::Album(album.ids()),
             picture: Picture::Album(&album.record),
             title: &album.record.title,
-            count: words.songs(count),
+            count: words.parts(album.record.kind, count),
             size: album.size(),
         })
     });
