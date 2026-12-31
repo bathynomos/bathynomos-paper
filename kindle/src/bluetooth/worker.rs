@@ -248,6 +248,11 @@ impl<B: Btfd> Worker<B> {
         })
     }
 
+    /// Whether something that plays sounds is connected.
+    pub fn is_heard(&self) -> bool {
+        self.is_on == Some(true) && self.found.iter().any(|it| it.link == Link::Connected)
+    }
+
     /// When something is to be done without an order.
     pub fn next(&self) -> Option<Instant> {
         [

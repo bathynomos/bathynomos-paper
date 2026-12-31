@@ -287,6 +287,11 @@ fn follow(orders: &Receiver<Told>, known: &Known, tell: &Tell) {
                 }
             }
         }
+        // It is over once nobody hears it, and the log has its last line.
+        if listening.is_some() && !worker.is_heard() {
+            info!("nothing is connected any more");
+            listening = None;
+        }
         if let Some(end) = listening.as_mut().and_then(Listening::end) {
             listening = None;
             match end {

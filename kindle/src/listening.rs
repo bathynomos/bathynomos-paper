@@ -33,6 +33,7 @@ const EVERY: Duration = Duration::from_secs(60);
 const PLAYER: &str = "gst-launch-0.10";
 const SAMPLES: &str =
     "audio/x-raw-int,rate=48000,channels=2,width=16,depth=16,endianness=1234,signed=true";
+/// Unverified: another Kindle, whose battery may have another name.
 const BATTERY: &str = "/sys/class/power_supply/bd71827_bat";
 const WIFI: &str = "/sys/class/net/wlan0/operstate";
 
@@ -59,7 +60,8 @@ impl Listening {
             .args(["fdsrc", "fd=0", "!", SAMPLES, "!", "mixersink"])
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            // The log tells why it fails.
+            .stderr(Stdio::inherit())
             .spawn()?;
         let input = player.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
         let taken = Arc::new(AtomicU32::new(0));

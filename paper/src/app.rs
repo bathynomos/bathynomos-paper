@@ -983,6 +983,9 @@ impl<D: Device> App<D> {
                 .goes_on(now, is_copying || is_listening, battery, is_charging)
             {
                 self.device.put_off_stop(PUT_OFF);
+            } else if is_listening {
+                // It would only go on once the device wakes.
+                self.device.listen(false);
             }
         }
         if self.next_try().is_some_and(|again| now >= again) {

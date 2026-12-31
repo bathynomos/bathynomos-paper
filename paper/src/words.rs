@@ -346,9 +346,9 @@ words! {
     update_failed: "The new version could not be installed. Check the Wi-Fi, then try again.",
         "La nouvelle version n’a pas pu être installée. Vérifiez le Wi-Fi, puis réessayez.";
     printed: "Pages of the printed book", "Pages du livre imprimé";
-    keep_history: "Keep my history", "Garder mon historique";
+    keep_history: "Keep my history", "Garder l’historique";
     erase_history: "Erase history", "Effacer l’historique";
-    erase_question: "Erase history?", "Effacer l’historique ?";
+    erase_question: "Erase history?", "Effacer l’historique\u{a0}?";
     erase: "Erase", "Effacer";
     link: "Link", "Relier";
     ask_address: "What is the address of your server?",
