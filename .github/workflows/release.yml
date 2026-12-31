@@ -44,6 +44,11 @@ jobs:
             echo "changelog/en.md does not tell what is new in $version" >&2
             exit 1
           fi
+          {
+            echo
+            echo "> [!WARNING]"
+            echo "> Before installing it, read [on which devices it was tried](https://github.com/$GITHUB_REPOSITORY#devices)."
+          } >> new.md
           for language in changelog/*; do
             cp "$language" "changelog-${language#*/}"
           done

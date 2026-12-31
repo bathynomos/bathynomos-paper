@@ -26,4 +26,4 @@ A new version came with a cable, copied over the last one. A copy cut short, or 
 - The private key is needed for each release ([how to release](../releasing.md)).
 
 ## What was tried
-In [eink-emulator](https://github.com/katadelos/eink-emulator), with a server in place of GitHub: a version that starts, one that fails at once, one that is given up halfway, and no answer. Under a real Upstart, `kindle/package/check-startup.sh` tries the versions that fail, that hang until the power is cut and that nobody touches, a script that is broken, and a package copied since. Unverified: an update on a real Kindle.
+In [eink-emulator](https://github.com/katadelos/eink-emulator), with a server in place of GitHub: a version that starts, one that fails at once, one that is given up halfway, and no answer. Under a real Upstart, `kindle/package/check-startup.sh` tries the versions that fail, that hang until the power is cut and that nobody touches, a script that is broken, and a package copied since. Then on a real Kindle: updates from one version to the next.

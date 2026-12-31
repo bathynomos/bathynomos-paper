@@ -1,6 +1,9 @@
 # Package for a Kindle
 
-For a jailbroken Kindle with a touch screen and firmware 5.12.4 or later. One archive, `bathynomos-paper-kindle.zip`, holds static programs, so that the libraries of the firmware do not matter.
+> [!WARNING]
+> Only for a jailbroken **Kindle Paperwhite 5 (11th generation, 2021)**, the one model Paper was tried on. The [table of devices](../../README.md#devices) tells with which firmware, and will hold the next ones.
+
+One archive, `bathynomos-paper-kindle.zip`, holds static programs, so that the libraries of the firmware do not matter.
 
 To install it, extract the archive at the root of the Kindle's drive. BathynomOS Paper is then in KUAL, and among the books where the jailbreak opens scripts from there. It shows the comics and novels of the `books` folder, and those of a Komga, Kavita, Jellyfin or OPDS server. To remove it, first take back what follows and sign out of the servers that Paper reaches through Tailscale, then choose "Go back to the copied version of Paper" in KUAL, which removes what is out of the drive, and delete `extensions/bathynomos-paper` and `documents/bathynomos-paper.sh`. Delete `WIFI_NO_NET_PROBE` too for the Wi-Fi to ask a page of Amazon again after each connection ([ADR 0005](../../docs/adr/0005-the-wifi-of-the-system-without-its-maker.md)).
 

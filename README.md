@@ -12,12 +12,21 @@ BathynomOS Paper takes the place of the interface of an e-reader. It opens your 
 
 It runs above the system that the maker installed: the kernel, the boot loader and the maker's own files stay as they are, and leaving brings the usual interface back.
 
-> [!IMPORTANT]
-> Paper is in development. Its [releases](https://github.com/bathynomos/bathynomos-paper/releases) hold a first package for the Kindle, which [kindle/package](kindle/package/README.md) tells how to install.
+> [!WARNING]
+> **Paper works on the Kindle Paperwhite 5 (11th generation, 2021), jailbroken.** It is the only model it was tried on. Others are on their way: until yours is in the [table below](#devices), do not install Paper on it.
+
+Paper is in development. Its [releases](https://github.com/bathynomos/bathynomos-paper/releases) hold the package, which [kindle/package](kindle/package/README.md) tells how to install.
 
 ## Devices
 
-The first is the Kindle, jailbroken, with a touch screen and firmware 5.12.4 or later. What is particular to it is kept apart, so that e-readers of other makers can follow ([ADR 0002](docs/adr/0002-one-crate-for-each-maker.md)).
+| Model | Firmware | Tried on | What was tried |
+| --- | --- | --- | --- |
+| Kindle Paperwhite 5 (11th generation, 2021) | 5.14.2 | A real device | Novels, comics, light, sleep, Wi-Fi, Bluetooth headphones, USB cable, updates, [opening as the Kindle starts](kindle/package/README.md#open-it-as-the-kindle-starts) |
+| Kindle Paperwhite 5 (11th generation, 2021) | 5.19.2 | An emulator | Opening, sleep, leaving |
+
+An emulator runs the firmware of the model, but proves neither its screen, nor its battery, nor its radio.
+
+What is particular to the Kindle is kept apart, so that e-readers of other makers can follow ([ADR 0002](docs/adr/0002-one-crate-for-each-maker.md)).
 
 ## Build
 
