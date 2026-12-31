@@ -7,8 +7,8 @@ use super::Scene;
 use super::parts::{Answer, entry, label, rows, tabs};
 use super::settings::leaf;
 use crate::action::{Action, Devices};
-use crate::device::{Link, Nearby};
-use crate::paint::{BUTTON, FADED, Painter, Pill, SIDE, Size};
+use crate::device::{Kind, Link, Nearby};
+use crate::paint::{BUTTON, FADED, ICON, Painter, Pill, SIDE, Size};
 use crate::status;
 
 pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
@@ -45,6 +45,16 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     tabs(paint, scene);
 }
 
+/// The icon of what is reached.
+pub fn kind(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Headphones => "headphones",
+        Kind::Speaker => "speaker-hifi",
+        Kind::Car => "car-profile",
+        Kind::Other => "bluetooth",
+    }
+}
+
 fn line(
     paint: &mut Painter<'_, Action>,
     scene: &Scene<'_>,
@@ -62,7 +72,10 @@ fn line(
     let width = paint.width(state, Size::Caption);
     let told = Rect::new(row.width - side - width, row.y, width, row.height);
     paint.middle_line(state, Size::Caption, FADED, told);
-    let name = Rect::new(side, row.y, told.x - paint.px(24) - side, row.height);
+    let icon = Rect::new(side, row.y, paint.px(ICON), row.height);
+    paint.icon(kind(nearby.kind), icon.width, BLACK, icon);
+    let left = icon.right() + paint.px(32);
+    let name = Rect::new(left, row.y, told.x - paint.px(24) - left, row.height);
     paint.middle_line(&nearby.name, Size::Body, BLACK, name);
     paint.answer(row, Action::Devices(Devices::Choose(at)));
 }

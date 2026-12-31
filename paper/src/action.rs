@@ -16,11 +16,11 @@ pub enum Action {
     Nothing,
     /// Opens the panel at the top of the screen, or closes it.
     Panel,
-    /// Sets the light to where the finger is on its blocks.
-    Light(Gauge),
+    /// Sets a gauge to where the finger is on its blocks.
+    Gauge(Gauge),
     /// One step more, or one less.
-    Lighter(Gauge),
-    Dimmer(Gauge),
+    More(Gauge),
+    Less(Gauge),
     Wifi,
     Airplane,
     Sleep,
@@ -249,11 +249,13 @@ pub enum Switch {
     Printed,
 }
 
-/// What the reader changes of the light.
+/// What the reader changes by steps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Gauge {
     Brightness,
     Warmth,
+    /// Of what is connected by Bluetooth.
+    Volume,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

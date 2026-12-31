@@ -166,17 +166,18 @@ fn display(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     let side = paint.px(SIDE);
     let width = paint.canvas.bounds().width - 2 * side;
     let line = paint.look(Size::Body, BLACK).line;
-    for (icon, gauge, step) in status::gauges(scene.now) {
-        let title = match gauge {
-            Gauge::Brightness => words.brightness,
-            Gauge::Warmth => words.warmth,
+    for (title, gauge) in [
+        (words.brightness, Gauge::Brightness),
+        (words.warmth, Gauge::Warmth),
+    ] {
+        let Some(measure) = scene.now.measure(gauge) else {
+            continue;
         };
         paint.rule(Rect::new(side, top, width, 0));
         let name = Rect::new(side, top + paint.px(32), width, line);
         paint.line(title, Size::Body, BLACK, name, Align::Left);
         let row = name.bottom() + paint.px(16);
-        let steps = (step, scene.now.most_light);
-        status::light(paint, (icon, gauge), steps, row, words);
+        status::gauge(paint, measure, (side, row, width), words);
         top = row + paint.px(BUTTON + 32);
     }
     let told = (words.patience, &*words.sleep_after(options.patience));

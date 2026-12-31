@@ -1,7 +1,7 @@
 //! The Bluetooth of the Kindle, through the service of its system that plays sounds on
 //! headphones. It may take long to answer, or never do: it has a thread of its own.
-//! Unverified: all that needs a radio, which the emulator has not.
 
+mod kinds;
 mod told;
 mod worker;
 
@@ -17,6 +17,7 @@ use crate::chime::Chime;
 use crate::lipc::{self, Property, Watch};
 use crate::system::is_airplane;
 use bathynomos_paper::device::{Address, Bluetooth, Event, Link, Tell};
+use kinds::Kinds;
 use worker::{Ask, Btfd, Listed, Lists, Order, Worker};
 
 const SERVICE: &str = "com.lab126.btfd";
@@ -40,6 +41,10 @@ const CONNECT: Property = Property::new(SERVICE, "Connect");
 const DISCONNECT: Property = Property::new(SERVICE, "Disconnect");
 /// What some ask before they are paired.
 const CONFIRM: Property = Property::new(SERVICE, "PairUserConfirmation");
+/// Set by its step, and told in tens: 10 for the first. The system keeps it. Unverified:
+/// that headphones follow it.
+const VOLUME: Property = Property::new("com.lab126.audiomgrd", "speakerVolume");
+pub const MOST_VOLUME: u8 = 8;
 /// What the log tells of a failure.
 const EXPLAINED: [&str; 4] = [
     "currentBTOperatingMode",
@@ -59,11 +64,13 @@ struct Lipc {
     marked: u64,
 }
 
-fn listed(list: Property) -> Vec<Listed> {
+fn listed(list: Property, kinds: &Kinds) -> Vec<Listed> {
     let tables = list.tables();
     let listed = tables.iter().filter_map(|it| {
+        let address = Address(it.text("bd_address")?.to_owned());
         Some(Listed {
-            address: Address(it.text("bd_address")?.to_owned()),
+            kind: kinds.of(&address),
+            address,
             name: it.text("bd_name").map(str::to_owned),
         })
     });
@@ -116,11 +123,22 @@ impl Btfd for Lipc {
     }
 
     fn lists(&self) -> Lists {
+        let kinds = Kinds::read();
         Lists {
-            heard: listed(HEARD),
-            paired: listed(PAIRED),
-            connected: listed(CONNECTED),
+            heard: listed(HEARD, &kinds),
+            paired: listed(PAIRED, &kinds),
+            connected: listed(CONNECTED, &kinds),
         }
+    }
+
+    fn volume(&self) -> Option<u8> {
+        let told = VOLUME.number()?;
+        let step = u8::try_from(told / 10).ok()?;
+        Some(step.clamp(1, MOST_VOLUME))
+    }
+
+    fn set_volume(&mut self, step: u8) {
+        VOLUME.set(step.into());
     }
 
     fn mark(&mut self) {
@@ -337,6 +355,11 @@ impl Service {
 
     pub fn forget(&self, address: &Address) {
         self.tell(Told::Order(Order::Forget(address.clone())));
+    }
+
+    pub fn set_volume(&self, step: u8) {
+        self.show(|known| known.volume = known.volume.map(|_| step));
+        self.tell(Told::Order(Order::Volume(step)));
     }
 
     pub fn play_sound(&self) {

@@ -49,7 +49,7 @@ use crate::finishing::{Finishing, PUT_OFF};
 use crate::last::{Last, Named};
 use crate::library::Browse;
 use crate::options::Chosen;
-use crate::pace::Pace;
+use crate::pace::{Left, Pace};
 use crate::paint::{DRAWN_FOR, Painter, share_at, share_of};
 use crate::pictures::{Came, Pictures};
 use crate::screen::cable::{self, Cable};
@@ -738,6 +738,7 @@ impl<D: Device> App<D> {
     fn learn(&mut self, news: News) {
         let copied = self.is_copied();
         let is_only_copied = matches!(news, News::Copying(..));
+        let is_time_told = self.time_left().all.is_some();
         if matches!(news, News::Drives { .. }) {
             self.pictures.forget(DRIVES);
         }
@@ -747,11 +748,17 @@ impl<D: Device> App<D> {
         self.pace.follow(&self.session.state, Instant::now());
         self.leave_what_is_gone();
         self.go_back_there();
-        self.draw_in(if is_only_copied && copied == self.is_copied() {
+        // The reader waits for that time.
+        let is_same = copied == self.is_copied() && is_time_told == self.time_left().all.is_some();
+        self.draw_in(if is_only_copied && is_same {
             GATHER_COPIED
         } else {
             GATHER_NEWS
         });
+    }
+
+    fn time_left(&self) -> Left {
+        self.pace.left(&self.session.state, Instant::now())
     }
 
     fn keep_where(&self) {
@@ -1177,7 +1184,7 @@ impl<D: Device> App<D> {
             let is_series = self.session.state.page() == Page::Series;
             self.held = action.and_then(|(place, action)| match action {
                 Action::Keyboard => Some(Held::Keyboard),
-                Action::Light(_) | Action::Seek => Some(Held::Slider(place, *action)),
+                Action::Gauge(_) | Action::Seek => Some(Held::Slider(place, *action)),
                 Action::Choose(1, book) if is_series => {
                     let due = at + HOLD;
                     Some(Held::Long(Action::Options(*book), due))
@@ -1373,13 +1380,14 @@ impl<D: Device> App<D> {
     }
 
     fn slide(&mut self, place: Rect, action: Action, touch: Touch) {
-        // The light follows the finger, and nothing is drawn on the way.
+        // A gauge follows the finger, and nothing is drawn on the way.
         let has_left = touch.phase == Phase::Up;
         match action {
-            Action::Light(gauge) => {
-                let share = share_of(place, touch.x);
-                let step = (share * f64::from(self.now.most_light)).round() as u8;
-                self.set_light(self.now.light.with(gauge, step));
+            Action::Gauge(gauge) => {
+                if let Some(measure) = self.now.measure(gauge) {
+                    let share = share_of(place, touch.x);
+                    self.set(gauge, (share * f64::from(measure.most)).round() as u8);
+                }
                 if has_left {
                     self.draw_in(Duration::ZERO);
                 }
@@ -1399,16 +1407,35 @@ impl<D: Device> App<D> {
         }
     }
 
-    /// Goes to the next step of the light, up or down.
-    fn step_light(&mut self, gauge: Gauge, is_up: bool) {
-        let light = self.now.light;
-        if let Some(step) = light.step(gauge) {
+    /// Sets a gauge that the device has.
+    fn set(&mut self, gauge: Gauge, step: u8) {
+        let mut light = self.now.light;
+        match gauge {
+            Gauge::Brightness => light.brightness = step,
+            Gauge::Warmth => light.warmth = Some(step),
+            Gauge::Volume => {
+                let bluetooth = self.now.status.bluetooth.as_mut();
+                let volume = bluetooth.and_then(|it| it.volume.as_mut());
+                // It has no silence.
+                let step = step.max(1);
+                if let Some(volume) = volume.filter(|it| **it != step) {
+                    *volume = step;
+                    self.device.set_volume(step);
+                }
+            }
+        }
+        self.set_light(light);
+    }
+
+    /// Goes to the next step, up or down.
+    fn step(&mut self, gauge: Gauge, is_up: bool) {
+        if let Some(measure) = self.now.measure(gauge) {
             let step = if is_up {
-                (step + 1).min(self.now.most_light)
+                (measure.step + 1).min(measure.most)
             } else {
-                step.saturating_sub(1)
+                measure.step.saturating_sub(1)
             };
-            self.set_light(light.with(gauge, step));
+            self.set(gauge, step);
             self.draw_in(Duration::ZERO);
         }
     }
@@ -1759,12 +1786,12 @@ impl<D: Device> App<D> {
 
     fn obey(&mut self, action: Action) {
         match action {
-            Action::Nothing | Action::Keyboard | Action::Light(_) | Action::Seek => {}
+            Action::Nothing | Action::Keyboard | Action::Gauge(_) | Action::Seek => {}
             Action::Page => self.show_page(),
             // The cover is awaited, and the page answers already.
             Action::Aside(_) | Action::Controls if self.resume.is_some() => self.show_page(),
-            Action::Lighter(gauge) => self.step_light(gauge, true),
-            Action::Dimmer(gauge) => self.step_light(gauge, false),
+            Action::More(gauge) => self.step(gauge, true),
+            Action::Less(gauge) => self.step(gauge, false),
             Action::Panel => self.toggle_panel(),
             Action::Controls => self.toggle_controls(),
             Action::Tab(tab) => self.go_to(tab),
@@ -2050,6 +2077,7 @@ impl<D: Device> App<D> {
         let is_bare = self.is_bare();
         let is_entering = self.is_entering();
         let is_zone_asked = self.asks_zone();
+        let left = self.time_left();
         let mut scene = Scene {
             state: &self.session.state,
             pictures: &mut self.pictures,
@@ -2059,7 +2087,7 @@ impl<D: Device> App<D> {
             strip: &mut self.strip,
             browse: &self.browse,
             queue: &mut self.queue,
-            left: self.pace.left(&self.session.state, Instant::now()),
+            left,
             choosing: self.choosing.as_ref(),
             options: &self.chosen.options,
             time: &self.time,

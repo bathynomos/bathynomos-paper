@@ -13,6 +13,7 @@ use bathynomos_ink::canvas::{Canvas, Rect};
 use jiff::Timestamp;
 use tracing::warn;
 
+use crate::bluetooth::MOST_VOLUME;
 use crate::cover::Cover;
 use crate::finger;
 use crate::framework;
@@ -147,6 +148,14 @@ impl Device for Kindle {
 
     fn forget_nearby(&mut self, address: &Address) {
         self.system.bluetooth.forget(address);
+    }
+
+    fn most_volume(&self) -> u8 {
+        MOST_VOLUME
+    }
+
+    fn set_volume(&mut self, step: u8) {
+        self.system.bluetooth.set_volume(step);
     }
 
     fn play_sound(&mut self) {

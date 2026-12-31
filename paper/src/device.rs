@@ -9,8 +9,6 @@ use bathynomos_ink::canvas::{Canvas, Rect};
 use bathynomos_ink::touch::Touch;
 use jiff::Timestamp;
 
-use crate::action::Gauge;
-
 /// How the ink moves. The faster it is, the more it leaves of what was there.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Refresh {
@@ -106,10 +104,20 @@ pub enum Link {
     Refused,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Headphones,
+    Speaker,
+    Car,
+    /// Or not known.
+    Other,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Nearby {
     pub address: Address,
     pub name: String,
+    pub kind: Kind,
     /// The device can be connected to it again by itself.
     pub is_known: bool,
     pub link: Link,
@@ -134,6 +142,8 @@ pub struct Bluetooth {
     pub is_searching: bool,
     /// Those that the device knows, then what the last search heard.
     pub found: Vec<Nearby>,
+    /// From 1 to [`Device::most_volume`], while something is connected.
+    pub volume: Option<u8>,
 }
 
 /// In the steps of the device, from 0 to [`Device::most_light`].
@@ -142,24 +152,6 @@ pub struct Light {
     pub brightness: u8,
     /// `None` where the light has one colour.
     pub warmth: Option<u8>,
-}
-
-impl Light {
-    pub const fn step(self, gauge: Gauge) -> Option<u8> {
-        match gauge {
-            Gauge::Brightness => Some(self.brightness),
-            Gauge::Warmth => self.warmth,
-        }
-    }
-
-    /// The same with another step, where this can be changed.
-    pub fn with(mut self, gauge: Gauge, step: u8) -> Self {
-        match gauge {
-            Gauge::Brightness => self.brightness = step,
-            Gauge::Warmth => self.warmth = self.warmth.map(|_| step),
-        }
-        self
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -218,6 +210,9 @@ pub trait Device {
     fn connect(&mut self, address: &Address);
     fn disconnect(&mut self, address: &Address);
     fn forget_nearby(&mut self, address: &Address);
+    fn most_volume(&self) -> u8;
+    /// Sets the volume of what is connected.
+    fn set_volume(&mut self, step: u8);
     /// Plays a short sound, for the reader to hear where it comes from.
     fn play_sound(&mut self);
     /// Has the device sleep now, which [`Event::Asleep`] tells.

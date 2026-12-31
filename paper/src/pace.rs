@@ -10,7 +10,7 @@ use bathynomos_reader_core::state::State;
 /// What is looked at: a server is faster, then slower.
 const LATELY: Duration = Duration::from_secs(120);
 /// Nothing is told before this long, and so many pages.
-const ENOUGH: (Duration, usize) = (Duration::from_secs(20), 10);
+const ENOUGH: (Duration, usize) = (Duration::from_secs(6), 6);
 /// Nor once no page came for as long.
 const STALE: Duration = Duration::from_secs(30);
 
@@ -136,7 +136,9 @@ mod tests {
         };
         // Forty of them were there before.
         assert_eq!(learn(&[("a", 40)], 0), None);
-        assert_eq!(learn(&[("a", 49)], 18), None);
+        // A few pages that come at once tell nothing, nor does one that is slow.
+        assert_eq!(learn(&[("a", 45)], 4), None);
+        assert_eq!(learn(&[("a", 45)], 10), None);
         assert_eq!(learn(&[("a", 50)], 20), Some(Duration::from_secs(120)));
         // The next book goes on with the same pace, even if it has not started yet.
         assert_eq!(learn(&[], 21), Some(Duration::from_secs(120)));
