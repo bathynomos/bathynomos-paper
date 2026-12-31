@@ -116,6 +116,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     if let Some(asked) = scene.asked {
         let agreed = |answer| vec![(words.cancel, Action::Dismiss), (answer, Action::Agree)];
         let is_power = asked == Ask::Power;
+        let copies;
         let (title, answers) = match asked {
             Ask::Power => (
                 words.power,
@@ -130,6 +131,11 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
             Ask::Start => (words.start_question, agreed(words.enable)),
             Ask::NoStart(_) => (words.no_start, vec![(words.close, Action::Dismiss)]),
             Ask::Removal => (words.uninstall_question, agreed(words.uninstall)),
+            Ask::Copies => {
+                let title = scene.audio.page().map(|(_, it)| it.title.clone());
+                copies = words.remove_download_of(&title.unwrap_or_default());
+                (&*copies, agreed(words.remove))
+            }
             Ask::Wifi => (words.wifi_question, agreed(words.turn_on)),
             Ask::Joining => (words.connecting, vec![(words.cancel, Action::Dismiss)]),
             Ask::NoWifi => (words.no_wifi, agreed(words.choose_network)),

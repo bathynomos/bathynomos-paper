@@ -6,7 +6,7 @@ Working rules for agents and humans. Those of [BathynomOS](https://github.com/ba
 - **A device always comes back.** The kernel, the boot loader, the recovery and the files of the maker are never changed. Whatever happens to Paper, its end gives the screen back to the interface of the maker ([ADR 0009](docs/adr/0009-started-in-place-of-the-interface-of-the-maker.md)). A change to what starts it is played by `kindle/package/check-startup.sh`.
 - **What only one maker's devices know is in the crate of that maker**, behind `paper/src/device.rs` ([ADR 0002](docs/adr/0002-one-crate-for-each-maker.md)). `paper/` and `ink/` never name a maker nor ask which device they are on.
 - What reading does is in the core of Reader, in [bathynomos-apps](https://github.com/bathynomos/bathynomos-apps/tree/main/reader/core), pinned by revision in `Cargo.toml` ([ADR 0001](docs/adr/0001-apart-from-the-applications.md)). A fault of it is repaired there.
-- The words are those of the [interface of the applications](https://github.com/bathynomos/bathynomos-apps/blob/main/docs/interface.md).
+- The words are those of the [interface of the applications](https://github.com/bathynomos/bathynomos-apps/blob/main/docs/interface.md). The screens follow [docs/design.md](docs/design.md).
 - Books are never written to.
 - What was only read in code or in a report, and not seen on a device, is marked "unverified".
 

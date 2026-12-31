@@ -12,9 +12,11 @@ The books, the servers, the downloads and the place in each book are the work of
 
 A newer version of Paper is fetched by `paper::update`, for the package that each maker's crate describes, and what starts Paper chooses the version that runs ([ADR 0007](adr/0007-updates-beside-the-version-that-runs.md)). What starts Paper also lends the drive of the books to a computer ([ADR 0008](adr/0008-the-drive-goes-to-the-computer.md)).
 
-What is listened to is played by `paper::audio`, whatever is on the screen, and goes out by `player::Output`, which each maker's crate has ([ADR 0011](adr/0011-paper-decodes-what-is-listened-to.md)). The chapters, the places and the timer are those of `bathynomos-audio-core`, shared with the application for phones.
+What is listened to is played by `paper::audio`, whatever is on the screen, and goes out by `player::Output`, which each maker's crate has ([ADR 0011](adr/0011-paper-decodes-what-is-listened-to.md)). The chapters, the places, the timer, the servers and the downloads are those of `bathynomos-audio-core`, shared with the application for phones ([ADR 0012](adr/0012-what-is-listened-to-from-a-server.md)).
 
 `kindle` opens the device, gives it to `paper::app::App`, and tells it what happens (a touch, the charger, sleep) through a channel. The application draws a whole picture of the screen at each change, and only shows the area that differs from the last, unless the ink is to be cleaned.
+
+What the screens have in common is in [How the screens are made](design.md).
 
 ## To add a maker
 

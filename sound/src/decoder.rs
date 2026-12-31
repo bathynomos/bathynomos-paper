@@ -1,7 +1,7 @@
-use std::fs::File;
 use std::io;
 use std::mem;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
@@ -15,8 +15,8 @@ use symphonia::core::meta::{
 use symphonia::core::units::{Time, TimeBase, Timestamp};
 use symphonia::default::{get_codecs, get_probe};
 
-use crate::mp3;
 use crate::mp4::{self, Mark, Sound};
+use crate::{Leave, Source, mp3};
 
 /// A file whose packets are damaged one after the other is not one of sound.
 const MOST_DAMAGED: usize = 100;
@@ -70,7 +70,8 @@ pub struct Tags {
 
 /// A file of sound, from which samples come one packet after the other.
 pub struct Decoder {
-    path: PathBuf,
+    source: Arc<dyn Source>,
+    leave: Leave,
     format: Box<dyn FormatReader>,
     decoder: Box<dyn AudioDecoder>,
     track: u32,
@@ -95,7 +96,12 @@ pub struct Decoder {
 
 impl Decoder {
     pub fn open(path: &Path) -> Result<Self, Error> {
-        let mut file = File::open(path)?;
+        Self::of(Arc::new(path.to_owned()), Leave::default())
+    }
+
+    /// Reads it until it is asked to leave.
+    pub fn of(source: Arc<dyn Source>, leave: Leave) -> Result<Self, Error> {
+        let mut file = source.open(&leave)?;
         let mut mp4 = mp4::read(&mut file)?;
         let marks = mem::take(&mut mp4.marks);
         let way = if mp3::is_constant(&mut file)? {
@@ -104,12 +110,12 @@ impl Decoder {
             SeekMode::Accurate
         };
         let mut hint = Hint::new();
-        if let Some(extension) = path.extension().and_then(|it| it.to_str()) {
+        if let Some(extension) = source.extension() {
             hint.with_extension(extension);
         }
-        let source = MediaSourceStream::new(Box::new(Sound::new(file, mp4)?), Default::default());
+        let sound = MediaSourceStream::new(Box::new(Sound::new(file, mp4)?), Default::default());
         let options = FormatOptions::default();
-        let format = get_probe().probe(&hint, source, options, MetadataOptions::default())?;
+        let format = get_probe().probe(&hint, sound, options, MetadataOptions::default())?;
         let nothing = || Error::Unreadable("it has no sound".to_owned());
         let track = format.default_track(TrackType::Audio).ok_or_else(nothing)?;
         let codec = track.codec_params.as_ref().and_then(|it| it.audio());
@@ -126,7 +132,8 @@ impl Decoder {
         let mut told = Vec::new();
         collect(format.chapters().map_or(&[], |all| &all.items), &mut told);
         Ok(Self {
-            path: path.to_owned(),
+            source,
+            leave,
             track: track.id,
             base,
             rate,
@@ -176,7 +183,7 @@ impl Decoder {
     /// The next samples are those of this place, or the end if it is after it.
     pub fn seek(&mut self, to: Duration) -> Result<(), Error> {
         if mem::take(&mut self.is_over) {
-            *self = Self::open(&self.path)?;
+            *self = Self::of(Arc::clone(&self.source), self.leave.clone())?;
         }
         if let Some(length) = self.length.filter(|length| to >= *length) {
             (self.at, self.is_over) = (length, true);

@@ -3,6 +3,7 @@
 use std::fs::{self, File};
 use std::io::{self, BufRead as _, BufReader, Cursor, Read as _, Write};
 use std::net::{Ipv4Addr, TcpListener};
+use std::panic::Location;
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -64,24 +65,24 @@ struct Screen {
     /// How many times the device was told to go on.
     put_off: Arc<AtomicU8>,
     opens_at_start: Arc<AtomicBool>,
-    is_heard: Arc<AtomicBool>,
+    heard: Arc<AtomicU8>,
 }
 
-/// Tells whether something is heard.
-struct Ear(Arc<AtomicBool>);
+/// Counts what is heard: a sound may end after the next one starts.
+struct Ear(Arc<AtomicU8>);
 
 /// Takes a sound at its own pace.
 struct Sound {
-    is_heard: Arc<AtomicBool>,
+    heard: Arc<AtomicU8>,
     rate: u32,
 }
 
 impl Output for Ear {
     fn open(&self, rate: u32) -> io::Result<(Box<dyn Write + Send>, Stop)> {
-        self.0.store(true, Ordering::Relaxed);
-        let is_heard = Arc::clone(&self.0);
+        self.0.fetch_add(1, Ordering::Relaxed);
+        let heard = Arc::clone(&self.0);
         // It is never stuck.
-        Ok((Box::new(Sound { is_heard, rate }), Box::new(|| {})))
+        Ok((Box::new(Sound { heard, rate }), Box::new(|| {})))
     }
 }
 
@@ -99,7 +100,7 @@ impl Write for Sound {
 
 impl Drop for Sound {
     fn drop(&mut self) {
-        self.is_heard.store(false, Ordering::Relaxed);
+        self.heard.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
@@ -221,7 +222,7 @@ impl Device for Screen {
     }
 
     fn output(&self) -> Option<Arc<dyn Output>> {
-        Some(Arc::new(Ear(Arc::clone(&self.is_heard))))
+        Some(Arc::new(Ear(Arc::clone(&self.heard))))
     }
 
     fn set_time(&mut self, _: Timestamp) {}
@@ -252,7 +253,7 @@ struct Run {
     battery: Arc<AtomicU8>,
     put_off: Arc<AtomicU8>,
     opens_at_start: Arc<AtomicBool>,
-    is_heard: Arc<AtomicBool>,
+    heard: Arc<AtomicU8>,
 }
 
 impl Run {
@@ -267,6 +268,7 @@ impl Run {
         let kept = kept.to_owned();
         let directories = Directories {
             audiobooks: books.with_file_name("audiobooks"),
+            music: books.with_file_name("music"),
             books: vec![books.to_owned()],
         };
         let tell = happen.clone();
@@ -275,7 +277,7 @@ impl Run {
         let bluetooth = Arc::<Mutex<Bluetooth>>::default();
         let battery = Arc::new(AtomicU8::new(80));
         let put_off = Arc::<AtomicU8>::default();
-        let is_heard = Arc::<AtomicBool>::default();
+        let heard = Arc::<AtomicU8>::default();
         let opens_at_start = Arc::<AtomicBool>::default();
         let screen = Screen {
             show,
@@ -285,7 +287,7 @@ impl Run {
             has_answered: Arc::clone(&has_answered),
             battery: Arc::clone(&battery),
             put_off: Arc::clone(&put_off),
-            is_heard: Arc::clone(&is_heard),
+            heard: Arc::clone(&heard),
             opens_at_start: Arc::clone(&opens_at_start),
         };
         let app = thread::spawn(move || {
@@ -303,7 +305,7 @@ impl Run {
             has_answered,
             battery,
             put_off,
-            is_heard,
+            heard,
             opens_at_start,
             app,
         }
@@ -312,6 +314,22 @@ impl Run {
     /// The network of the device is so from now on.
     fn turn(&self, network: Network) -> anyhow::Result<()> {
         *self.network.lock().unwrap_or_else(PoisonError::into_inner) = network;
+        self.happen.send(Happening::Device(Event::Status))?;
+        Ok(())
+    }
+
+    fn link_headphones(&self, link: Link) -> anyhow::Result<()> {
+        let bluetooth = self.bluetooth.lock();
+        let mut bluetooth = bluetooth.unwrap_or_else(PoisonError::into_inner);
+        bluetooth.is_on = true;
+        bluetooth.found = vec![Nearby {
+            address: Address("known".to_owned()),
+            name: "Headphones".to_owned(),
+            kind: device::Kind::Headphones,
+            is_known: true,
+            link,
+        }];
+        drop(bluetooth);
         self.happen.send(Happening::Device(Event::Status))?;
         Ok(())
     }
@@ -335,10 +353,16 @@ impl Run {
     }
 
     /// Until this is in this shade; tells how it came.
+    #[track_caller]
     fn wait_for(&self, (x, y): (i32, i32), shade: Shade) -> anyhow::Result<Refresh> {
         let at = y as usize * usize::from(SCREEN.0) + x as usize;
+        let line = Location::caller().line();
+        let mut seen = None;
         loop {
-            let (screen, refresh) = self.screens.recv_timeout(PATIENCE)?;
+            let (screen, refresh) = self.screens.recv_timeout(PATIENCE).with_context(|| {
+                format!("line {line}: awaited {shade} at ({x}, {y}), last seen {seen:?}")
+            })?;
+            seen = Some(screen.pixels()[at]);
             if screen.pixels()[at].abs_diff(shade) < 4 {
                 return Ok(refresh);
             }
@@ -545,6 +569,43 @@ fn a_jump_in_a_comic_can_be_undone() -> anyhow::Result<()> {
     run.tap(undo)?;
     // The first page again, without the button.
     run.wait_for(undo, 51)?;
+    run.quit()
+}
+
+#[test]
+fn how_a_comic_is_shown_is_chosen_from_its_menu() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    fs::create_dir_all(&books)?;
+    comic(&books.join("Harbour.cbz"), &[51, 102, 153, 204])?;
+
+    let run = Run::start(&kept, &books);
+    let (first_card, read) = ((180, 500), (380, 570));
+    run.wait_for(first_card, 51)?;
+    run.tap(first_card)?;
+    run.wait_for(read, 0)?;
+    run.tap(read)?;
+    run.wait_for(MIDDLE, 51)?;
+
+    // Each at a side of its button, where there is no letter.
+    let (view, one, two) = ((657, 1545), (112, 1088), (380, 1088));
+    let (shift, right_to_left) = ((112, 862), (420, 1315));
+    run.tap(MIDDLE)?;
+    run.wait_for((618, 1300), WHITE)?;
+    run.tap(view)?;
+    run.wait_for(one, 0)?;
+    run.tap(two)?;
+    run.wait_for(two, 0)?;
+    run.tap(shift)?;
+    run.wait_for(shift, 0)?;
+    run.tap(right_to_left)?;
+    run.wait_for(right_to_left, 0)?;
+    // A touch beside the card takes it away, the next one what is over the pages.
+    let beside = (618, 600);
+    run.tap(beside)?;
+    run.wait_for((900, 824), 51)?;
+    run.tap(beside)?;
+    run.wait_for((300, 824), 102)?;
     run.quit()
 }
 
@@ -1033,21 +1094,8 @@ fn an_audiobook_goes_on_until_its_headphones_leave() -> anyhow::Result<()> {
     fs::create_dir_all(&audiobooks)?;
     sound(&audiobooks.join("Harbour.wav"), 600)?;
     let run = Run::start(&kept, &books);
-    let link = |link| -> anyhow::Result<()> {
-        let bluetooth = run.bluetooth.lock();
-        let mut bluetooth = bluetooth.unwrap_or_else(PoisonError::into_inner);
-        bluetooth.is_on = true;
-        bluetooth.found = vec![Nearby {
-            address: Address("known".to_owned()),
-            name: "Headphones".to_owned(),
-            kind: device::Kind::Headphones,
-            is_known: true,
-            link,
-        }];
-        run.happen.send(Happening::Device(Event::Status))?;
-        Ok(())
-    };
-    let is_heard = || run.is_heard.load(Ordering::Relaxed);
+    let link = |link| run.link_headphones(link);
+    let is_heard = || run.heard.load(Ordering::Relaxed) > 0;
     let (audio, on_audio) = ((766, 1540), (711, 1518));
     let (book, edge) = ((180, 460), (618, 501));
     // The black of what has it heard, on its page.
@@ -1115,6 +1163,50 @@ fn an_audiobook_goes_on_until_its_headphones_leave() -> anyhow::Result<()> {
 }
 
 #[test]
+fn the_songs_of_an_album_are_played_in_order_or_not() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    let album = place.path().join("music").join("Ada Morel").join("Harbour");
+    fs::create_dir_all(&books)?;
+    fs::create_dir_all(&album)?;
+    for song in ["1 Storm.wav", "2 Quay.wav", "3 Gulls.wav"] {
+        sound(&album.join(song), 60)?;
+    }
+    let run = Run::start(&kept, &books);
+    let is_heard = || run.heard.load(Ordering::Relaxed) > 0;
+    run.link_headphones(Link::Connected)?;
+    let (audio, music) = ((766, 1540), (480, 170));
+    let (cover, listen) = ((57, 460), (376, 578));
+    // The black of the button that plays, and what leads back from the player.
+    let (play, back) = ((560, 1234), (130, 170));
+    run.wait_for((117, 1518), 0)?;
+    run.tap(audio)?;
+    run.wait_for((711, 1518), 0)?;
+    run.tap(music)?;
+    run.wait_for(cover, 0)?;
+    run.tap((180, 460))?;
+    run.wait_for(listen, 0)?;
+    run.tap(listen)?;
+    run.wait_for(play, 0)?;
+    run.wait_until("it is heard", is_heard);
+    // Each song has its line, in black while it is heard.
+    let second = (40, 798);
+    run.tap((400, 1210))?;
+    run.tap((828, 1234))?;
+    run.tap(back)?;
+    run.wait_for(second, 0)?;
+    run.tap((800, 580))?;
+    run.wait_for(play, 0)?;
+    run.wait_until("it is heard still", is_heard);
+    run.quit()?;
+    // Home does not go on with it as with a book.
+    let run = Run::start(&kept, &books);
+    run.wait_for((117, 1518), 0)?;
+    assert!(!kept.join("listened.json").exists());
+    run.quit()
+}
+
+#[test]
 fn an_audiobook_is_marked_and_filtered() -> anyhow::Result<()> {
     let place = tempfile::tempdir()?;
     let (kept, books) = (place.path().join("kept"), place.path().join("books"));
@@ -1138,16 +1230,16 @@ fn an_audiobook_is_marked_and_filtered() -> anyhow::Result<()> {
     run.tap((130, 170))?;
     run.wait_for(second, 0)?;
 
-    let (filter, card) = ((80, 278), (57, 500));
+    let (filter, card) = ((715, 278), (57, 500));
     let (all, finished) = ((160, 474), (790, 474));
-    run.tap((150, 278))?;
+    run.tap((600, 278))?;
     run.wait_for(card, 0)?;
     // Nothing opens under it.
     run.swipe((70, 40), 700)?;
     run.tap(finished)?;
     // Black on its button for as long as it leaves some out.
     run.wait_for(filter, 0)?;
-    run.tap((150, 278))?;
+    run.tap((600, 278))?;
     run.wait_for(card, 0)?;
     run.tap(all)?;
     run.wait_for(second, 0)?;
@@ -1317,12 +1409,14 @@ fn account() -> serde_json::Value {
     serde_json::json!({
         "kind": "komga",
         "address": NOBODY,
+        "side": "home",
         "name": "reader",
         "key": "none",
     })
 }
 
-/// A Komga that answers this at each path, for as long as the test runs. Gives its port.
+/// A server that answers this at each path, for as long as the test runs, or only the part
+/// that is asked for. Gives its port.
 fn serve(answer: impl Fn(&str) -> Vec<u8> + Send + 'static) -> io::Result<u16> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     let port = listener.local_addr()?.port();
@@ -1330,7 +1424,7 @@ fn serve(answer: impl Fn(&str) -> Vec<u8> + Send + 'static) -> io::Result<u16> {
         loop {
             let (mut stream, _) = listener.accept()?;
             let mut request = BufReader::new(&stream);
-            let (mut asked, mut length) = (String::new(), 0);
+            let (mut asked, mut length, mut part) = (String::new(), 0, None);
             request.read_line(&mut asked)?;
             loop {
                 let mut header = String::new();
@@ -1342,18 +1436,43 @@ fn serve(answer: impl Fn(&str) -> Vec<u8> + Send + 'static) -> io::Result<u16> {
                 if let Some(it) = header.strip_prefix("content-length:") {
                     length = it.trim().parse().unwrap_or_default();
                 }
+                if let Some(it) = header.strip_prefix("range: bytes=") {
+                    let ends = it.split_once('-').unwrap_or((it, ""));
+                    part = ends
+                        .0
+                        .parse()
+                        .ok()
+                        .map(|it: usize| (it, ends.1.parse().ok()));
+                }
             }
             // One that is not read would cut the answer.
             io::copy(&mut request.take(length), &mut io::sink())?;
             let path = asked.split(' ').nth(1).unwrap_or_default();
             let answer = answer(path.split('?').next().unwrap_or_default());
-            let length = answer.len();
+            let size = answer.len();
+            let (start, last) = part.unwrap_or((0, None));
+            let end = last.map_or(size, |it: usize| size.min(it + 1));
+            let sent = answer.get(start..end).unwrap_or_default();
+            let status = if part.is_some() {
+                format!(
+                    "206 Partial Content\r\nContent-Range: bytes {start}-{}/{size}",
+                    end - 1
+                )
+            } else {
+                "200 OK".to_owned()
+            };
+            let kind = match answer.get(..4) {
+                Some(b"\x89PNG") => "image/png",
+                Some(b"RIFF") => "audio/wav",
+                _ => "application/json",
+            };
             write!(
                 stream,
-                "HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
+                "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                sent.len()
             )?;
             // The reader may not wait for all of it.
-            stream.write_all(&answer).ok();
+            stream.write_all(sent).ok();
         }
     });
     Ok(port)
@@ -1409,12 +1528,60 @@ fn orchard(path: &str, picture: &[u8]) -> Vec<u8> {
     answer.to_string().into()
 }
 
+/// What a Jellyfin with an album of three songs and no book answers.
+fn harbour(path: &str, picture: &[u8], sound: &[u8]) -> Vec<u8> {
+    if path.contains("/Images/") {
+        return picture.to_vec();
+    }
+    if path.starts_with("/Audio/") {
+        return sound.to_vec();
+    }
+    let song = |number: usize| {
+        serde_json::json!({
+            "Id": format!("harbour-{number}"),
+            "Name": format!("Quay {number}"),
+            "Album": "Harbour",
+            "AlbumId": "harbour",
+            "AlbumArtist": "Ada Morel",
+            "AlbumPrimaryImageTag": "tag",
+            "IndexNumber": number,
+            "RunTimeTicks": 600_000_000,
+        })
+    };
+    let songs: Vec<_> = (1..=3).map(song).collect();
+    serde_json::json!({ "Items": songs, "TotalRecordCount": 3 })
+        .to_string()
+        .into()
+}
+
+/// That of a Jellyfin, which has a session.
+fn listener(address: &str) -> serde_json::Value {
+    serde_json::json!({
+        "kind": "jellyfin",
+        "address": address,
+        "side": "home",
+        "name": "reader",
+        "key": {
+            "address": address,
+            "device": "device",
+            "session": { "viewer": "viewer", "name": "reader", "token": "token" },
+        },
+    })
+}
+
 fn link(kept: &Path, address: &str) -> anyhow::Result<()> {
-    fs::create_dir_all(kept)?;
     let mut account = account();
     account["address"] = address.into();
+    keep_server(kept, &account)
+}
+
+fn keep_server(kept: &Path, account: &serde_json::Value) -> anyhow::Result<()> {
+    fs::create_dir_all(kept)?;
     let servers = serde_json::json!([{ "name": null, "account": account }]);
     fs::write(kept.join("servers.json"), servers.to_string())?;
+    // The time of the internet would come at any moment, with a question over the page.
+    let options = serde_json::json!({ "is_on_network_time": false });
+    fs::write(kept.join("options.json"), options.to_string())?;
     Ok(())
 }
 
@@ -1432,7 +1599,7 @@ fn the_volumes_of_a_server_are_picked_and_come_on_the_device() -> anyhow::Result
     run.wait_for((117, 1518), 0)?;
     run.tap((469, 1540))?;
     // Without a network, only what is on the device is shown.
-    let (here, first_card) = ((80, 276), (180, 500));
+    let (here, first_card) = ((175, 276), (180, 500));
     run.wait_for(here, 0)?;
     run.tap(here)?;
     run.wait_for(first_card, 51)?;
@@ -1476,6 +1643,64 @@ fn the_volumes_of_a_server_are_picked_and_come_on_the_device() -> anyhow::Result
         thread::sleep(Duration::from_millis(50));
     }
     assert_eq!(whole()?, ["orchard-1", "orchard-3", "orchard-5"]);
+    run.quit()
+}
+
+#[test]
+fn the_music_of_a_server_is_heard_from_there_then_from_its_copy() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    fs::create_dir_all(&books)?;
+    let file = place.path().join("song.wav");
+    sound(&file, 60)?;
+    let (picture, song) = (page(51)?, fs::read(file)?);
+    let port = serve(move |path| harbour(path, &picture, &song))?;
+    keep_server(&kept, &listener(&format!("http://127.0.0.1:{port}")))?;
+
+    let run = Run::start(&kept, &books);
+    run.link_headphones(Link::Connected)?;
+    run.turn(Network::Connected)?;
+    let is_heard = || run.heard.load(Ordering::Relaxed) > 0;
+    let (listen, play, back) = ((376, 578), (560, 1234), (130, 170));
+    // The cloud of the last song.
+    let cloud = (1177, 888);
+    run.wait_for((117, 1518), 0)?;
+    run.tap((766, 1540))?;
+    run.wait_for((711, 1518), 0)?;
+    run.tap((480, 170))?;
+    run.wait_for((180, 420), 51)?;
+    run.tap((180, 460))?;
+    run.wait_for(cloud, 0)?;
+    run.tap(listen)?;
+    run.wait_for(play, 0)?;
+    run.wait_until("it is heard from the server", is_heard);
+    run.tap(play)?;
+    run.wait_until("it stops", || !is_heard());
+    run.tap(back)?;
+    run.wait_for(cloud, 0)?;
+
+    let copy = (1000, 168);
+    run.tap(copy)?;
+    run.wait_for(cloud, 255)?;
+    run.turn(Network::Off)?;
+    run.tap(listen)?;
+    run.wait_for(play, 0)?;
+    run.wait_until("its copy is heard", is_heard);
+    run.tap(back)?;
+    run.wait_for(listen, 0)?;
+    run.tap(back)?;
+    run.wait_for((180, 420), 51)?;
+
+    // The page of the downloads leads to it, and it is taken away from there.
+    run.tap((1134, 168))?;
+    run.wait_for((180, 420), 255)?;
+    run.tap((400, 540))?;
+    run.wait_for(listen, 0)?;
+    run.tap(copy)?;
+    let agree = (400, 872);
+    run.wait_for(agree, 0)?;
+    run.tap(agree)?;
+    run.wait_for(cloud, 0)?;
     run.quit()
 }
 

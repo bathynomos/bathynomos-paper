@@ -1,11 +1,11 @@
-//! The covers of the audiobooks, which are in their files or beside them.
+//! The covers of what is listened to, which are in its files, beside them or on a server.
 
 use std::collections::HashMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 
 use bathynomos_kit::covers::AccountCovers;
@@ -13,7 +13,8 @@ use bathynomos_reader_core::picture::{Coded, Tones, fit};
 use bathynomos_sound::Decoder;
 use tracing::warn;
 
-use super::Audiobook;
+use super::servers::Reach;
+use super::{Record, Sound};
 use crate::app::Happening;
 use crate::picture::Grey;
 use crate::pictures::Seen;
@@ -33,21 +34,38 @@ type Held = HashMap<Wanted, (Seen, bool)>;
 /// Those that were asked for, at their sizes on the screen.
 pub struct Covers {
     held: Arc<Mutex<Held>>,
-    ask: Sender<(Arc<Audiobook>, u32)>,
+    ask: Sender<Asked>,
 }
 
+type Asked = (Arc<Record>, u32);
+
 impl Covers {
-    pub fn new(kept: Option<Arc<AccountCovers>>, happen: Sender<Happening>) -> io::Result<Self> {
+    pub fn new(
+        kept: Option<Arc<AccountCovers>>,
+        reach: Reach,
+        happen: Sender<Happening>,
+    ) -> io::Result<Self> {
         let held = Arc::<Mutex<Held>>::default();
-        let (ask, asked) = mpsc::channel();
-        let give = Arc::clone(&held);
-        thread::Builder::new()
-            .name("audiobook covers".to_owned())
-            .spawn(move || find_all(&asked, kept.as_ref(), &give, &happen))?;
+        let find = |name: &str, afar: Option<Sender<Asked>>| -> io::Result<Sender<Asked>> {
+            let (ask, asked) = mpsc::channel();
+            let finder = Finder {
+                kept: kept.clone(),
+                reach: reach.clone(),
+                afar,
+                held: Arc::clone(&held),
+                happen: happen.clone(),
+            };
+            thread::Builder::new()
+                .name(name.to_owned())
+                .spawn(move || finder.run(&asked))?;
+            Ok(ask)
+        };
+        let afar = find("covers of servers", None)?;
+        let ask = find("covers of audio", Some(afar))?;
         Ok(Self { held, ask })
     }
 
-    pub fn get(&self, book: &Arc<Audiobook>, side: u32) -> Seen {
+    pub fn get(&self, book: &Arc<Record>, side: u32) -> Seen {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         let (seen, is_used) = held.entry((book.id.clone(), side)).or_insert_with(|| {
             // The thread only ends after this.
@@ -58,6 +76,12 @@ impl Covers {
         seen.clone()
     }
 
+    /// Asks again for those that did not come.
+    pub fn retry(&self) {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        held.retain(|_, (seen, _)| !matches!(seen, Seen::Missing));
+    }
+
     /// Forgets those that were not asked for since the last time.
     pub fn tidy(&self) {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
@@ -65,44 +89,72 @@ impl Covers {
     }
 }
 
-fn find_all(
-    asked: &Receiver<(Arc<Audiobook>, u32)>,
-    kept: Option<&Arc<AccountCovers>>,
-    held: &Mutex<Held>,
-    happen: &Sender<Happening>,
-) {
-    let lock = || held.lock().unwrap_or_else(PoisonError::into_inner);
-    for (book, side) in asked {
-        let wanted = (book.id.clone(), side);
-        if !lock().contains_key(&wanted) {
-            continue;
-        }
-        let files = book.files.clone();
-        let cover = match kept {
-            Some(kept) => kept.get(&book.id, move || cover_of(&files)),
-            None => cover_of(&files),
-        };
-        let picture = match cover {
-            Ok(Some(cover)) => decode(&cover, side),
-            Ok(None) => None,
-            Err(error) => {
-                warn!(%error, "the cover of an audiobook is not read");
-                None
+/// What the server of its songs calls their cover.
+fn cover_of_songs(record: &Record) -> Option<&str> {
+    record.songs().find_map(|it| it.cover.as_deref())
+}
+
+struct Finder {
+    kept: Option<Arc<AccountCovers>>,
+    reach: Reach,
+    /// To what asks the servers for theirs, if it is not this: one that says nothing
+    /// holds none of those that are on the device.
+    afar: Option<Sender<Asked>>,
+    held: Arc<Mutex<Held>>,
+    happen: Sender<Happening>,
+}
+
+impl Finder {
+    fn lock(&self) -> MutexGuard<'_, Held> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn run(&self, asked: &Receiver<Asked>) {
+        for (record, side) in asked {
+            let wanted = (record.id.clone(), side);
+            if !self.lock().contains_key(&wanted) {
+                continue;
             }
-        };
-        let seen = picture.map_or(Seen::Missing, |it| Seen::There(Arc::new(it)));
-        if let Some((held, _)) = lock().get_mut(&wanted) {
-            *held = seen;
+            let cover = match (record.sounds.first(), cover_of_songs(&record)) {
+                (Some(Sound::Here(file)), _) => {
+                    let file = file.clone();
+                    match &self.kept {
+                        Some(kept) => kept.get(&record.id, move || cover_of(&file)),
+                        None => cover_of(&file),
+                    }
+                }
+                (Some(Sound::Far(_)), Some(name)) => {
+                    match (self.reach.kept_cover(name), &self.afar) {
+                        (Some(cover), _) => Ok(Some(cover)),
+                        (None, Some(afar)) => {
+                            // That thread ends after this one.
+                            afar.send((record, side)).ok();
+                            continue;
+                        }
+                        (None, None) => self.reach.fetch_cover(name),
+                    }
+                }
+                _ => Ok(None),
+            };
+            let picture = match cover {
+                Ok(Some(cover)) => decode(&cover, side),
+                Ok(None) => None,
+                Err(error) => {
+                    warn!(%error, "the cover of an audiobook is not read");
+                    None
+                }
+            };
+            let seen = picture.map_or(Seen::Missing, |it| Seen::There(Arc::new(it)));
+            if let Some((held, _)) = self.lock().get_mut(&wanted) {
+                *held = seen;
+            }
+            // The application may have ended.
+            self.happen.send(Happening::Audio).ok();
         }
-        // The application may have ended.
-        happen.send(Happening::Audio).ok();
     }
 }
 
-fn cover_of(files: &[PathBuf]) -> io::Result<Option<Vec<u8>>> {
-    let Some(first) = files.first() else {
-        return Ok(None);
-    };
+fn cover_of(first: &Path) -> io::Result<Option<Vec<u8>>> {
     let inside = Decoder::open(first).ok().and_then(|mut it| it.tags().cover);
     match (inside, beside(first)?) {
         (Some(cover), _) => Ok(Some(cover)),

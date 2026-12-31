@@ -39,7 +39,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(sed --quiet 's/^version = "\(.*\)"$/\1/p' Cargo.toml)
-          sed --quiet "/^## ${version//./\\.}$/,/^## /{/^## /!p}" changelog/en.md | sed '/^### /d' > new.md
+          sed --quiet "/^## ${version//./\\.}$/,/^## /{/^## /!p}" changelog/en.md | sed '/^### /d; /^[0-9]/d' > new.md
           if ! grep --quiet . new.md; then
             echo "changelog/en.md does not tell what is new in $version" >&2
             exit 1
@@ -49,10 +49,9 @@ jobs:
             echo "> [!WARNING]"
             echo "> Before installing it, read [on which devices it was tried](https://github.com/$GITHUB_REPOSITORY#devices)."
           } >> new.md
-          # The versions up to 0.12 only find the next one by the name without its number.
-          versioned=${FILE%.zip}-$version.zip
-          cp "$FILE" "$versioned"
-          cp "$FILE.sig" "$versioned.sig"
+          for file in "$FILE"*; do
+            mv "$file" "${FILE%.zip}-$version.zip${file#"$FILE"}"
+          done
           for language in changelog/*; do
             cp "$language" "changelog-${language#*/}"
           done

@@ -5,8 +5,8 @@ use bathynomos_ink::text::Align;
 use bathynomos_reader_core::shelf::Details;
 
 use super::Scene;
-use super::parts::{back, foot, label, tabs};
-use super::series::{SEEN, named_cover, place_of, range};
+use super::parts::{back, foot, label, range, tabs};
+use super::series::{SEEN, named_cover, place_of};
 use crate::action::{Action, Pick};
 use crate::choosing::{Choosing, Several, is_missing};
 use crate::paint::{EDGE, FADED, Painter, Pill, SIDE, Size};
@@ -30,7 +30,7 @@ pub fn draw(
     let (state, words) = (scene.state, scene.words);
     status::line(paint, scene.now, words);
     tabs(paint, scene);
-    back(paint, &details.series.title);
+    back(paint, words);
     let side = paint.px(SIDE);
     let width = paint.canvas.bounds().width - 2 * side;
     let (title, body) = (
@@ -76,7 +76,8 @@ pub fn draw(
             paint.answer(whole, Action::Pick(Pick::Book(index)));
         }
     }
-    range(paint, scene, paint.px(RANGE), details.books.len(), SEEN);
+    let tops = (paint.px(RANGE), foot(paint));
+    range(paint, scene, tops, details.books.len(), SEEN);
 
     let count = choosing.books.len();
     let are_novels = details.books.iter().all(|book| book.is_novel);

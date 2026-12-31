@@ -24,13 +24,13 @@ use bathynomos_reader_core::novel::MANROPE;
 use bathynomos_reader_core::novel::reading::{Control, Novel, Over};
 use bathynomos_reader_core::novel::text::{Text, Theme};
 use bathynomos_reader_core::picture::Tones;
-use bathynomos_reader_core::reading::{Display, Paged, Reading};
+use bathynomos_reader_core::reading::{Control as ComicControl, Display, Paged, Reading};
 use bathynomos_reader_core::server::Tunnel;
 use bathynomos_reader_core::session::Session;
 use bathynomos_reader_core::shelf::{Book, Key};
 use bathynomos_reader_core::state::{
     Asking, DRIVES, Grid, News, Notice, Page, Preferences, Question as Asked, Row, SeriesPage,
-    Sign, State, Subject, Top,
+    Setting, Sign, State, Subject, Top,
 };
 use bathynomos_reader_core::worker::Kept;
 use jiff::{SignedDuration, Timestamp, Zoned};
@@ -40,7 +40,7 @@ use crate::action::{
     Action, Ask, Audio as Listen, Devices, Gauge, Leaf, Networks, Pick, Queued, Radio, Side, Sort,
     Switch, Tab,
 };
-use crate::audio::{self, Audio};
+use crate::audio::{self, Audio, Chosen as Heard};
 use crate::back::{Back, Place};
 use crate::books;
 use crate::choosing::Choosing;
@@ -54,6 +54,7 @@ use crate::pace::{Left, Pace};
 use crate::paint::{DRAWN_FOR, Painter, share_at, share_of};
 use crate::pictures::{Came, Pictures};
 use crate::screen::cable::{self, Cable};
+use crate::screen::downloads::Item;
 use crate::screen::resume::{self, Drawn};
 use crate::screen::sleep::Playing;
 use crate::screen::{self, LIBRARY, List, Queue, Scene, Strip, keyboard, sleep};
@@ -125,6 +126,8 @@ pub enum Happening {
     Came(Came),
     /// Something is known of what can be listened to, or has changed in what is played.
     Audio,
+    /// More of what is listened to was copied from a server.
+    Copied,
     /// What is awaited to go through Tailscale.
     Tailscale(Stage),
     /// How far a newer version is.
@@ -159,8 +162,9 @@ enum Listed {
     Contents,
     Servers,
     Leaf(Leaf),
-    Audiobooks(Browse),
-    Audiobook(String),
+    /// What was looked for among them, if something was.
+    Records(audio::Kind, Browse, Option<String>),
+    Record(audio::Kind, String),
     Chapters,
     Other,
 }
@@ -272,6 +276,7 @@ pub struct Opened {
 pub struct Directories {
     pub books: Vec<PathBuf>,
     pub audiobooks: PathBuf,
+    pub music: PathBuf,
 }
 
 pub struct App<D> {
@@ -300,11 +305,13 @@ pub struct App<D> {
     strip: Strip,
     browse: Browse,
     queue: Queue,
-    pace: Pace,
+    pace: Pace<Key>,
+    pace_of_audio: Pace<String>,
     choosing: Option<Choosing>,
     /// Whether only what is on the device is shown, until the network comes or goes.
     is_only_here: Option<bool>,
     letter: Option<char>,
+    are_displays_open: bool,
     chosen: Chosen,
     leaf: Option<Leaf>,
     typing: Option<Typing>,
@@ -483,10 +490,20 @@ impl<D: Device> App<D> {
         });
         session.zone = clock::zone(chosen.options.zone.as_deref());
         let words = chosen.options.words(words);
+        let place_of = |directory, covers| audio::Place {
+            directory,
+            covers: files::covers(kept.join(covers)).map(|it| it.of("device")),
+        };
+        let covers_of_servers = files::covers(kept.join("covers-of-audio"));
+        let shelves = Arc::clone(library.shelves());
+        let servers = audio::Servers::new(shelves, &kept, covers_of_servers, happen)?;
         let audio = Audio::open(
-            directories.audiobooks,
+            (
+                place_of(directories.audiobooks, "covers-of-audiobooks"),
+                place_of(directories.music, "covers-of-music"),
+            ),
+            servers,
             &kept,
-            files::covers(kept.join("covers-of-audiobooks")).map(|it| it.of("device")),
             device.output(),
             happen,
         )?;
@@ -512,9 +529,11 @@ impl<D: Device> App<D> {
             browse: Browse::default(),
             queue: Queue::default(),
             pace: Pace::default(),
+            pace_of_audio: Pace::default(),
             choosing: None,
             is_only_here: None,
             letter: None,
+            are_displays_open: false,
             chosen,
             leaf: None,
             typing: None,
@@ -558,6 +577,7 @@ impl<D: Device> App<D> {
         };
         app.look_at_status();
         app.follow_tailscale();
+        app.follow_servers();
         app.go_back_there();
         Ok(app)
     }
@@ -607,6 +627,7 @@ impl<D: Device> App<D> {
                     return Ok(());
                 }
                 self.follow_tailscale();
+                self.follow_servers();
             }
             self.keep_time();
             if self.session.state.has_left() || self.end != End::Left {
@@ -774,6 +795,15 @@ impl<D: Device> App<D> {
                 self.audio.look();
                 self.draw_in(GATHER_NEWS);
             }
+            Happening::Copied => {
+                let has_changed = self.audio.servers.look_at_copies();
+                if has_changed {
+                    self.leave_what_is_gone();
+                    self.draw_in(GATHER_NEWS);
+                } else if self.shows_copies() {
+                    self.draw_in(GATHER_COPIED);
+                }
+            }
             Happening::Came(came) => {
                 if self.pictures.take(came) {
                     let is_read = self.session.state.page() == Page::Reading;
@@ -863,21 +893,24 @@ impl<D: Device> App<D> {
 
     /// The list that is open.
     fn listed(&self) -> Listed {
+        let sort = self.queue.sort;
         match self.audio.over {
             Some(audio::Over::Player) => return Listed::Other,
             Some(audio::Over::Chapters) => return Listed::Chapters,
-            None if let Some((_, book)) = self.audio.page() => {
-                return Listed::Audiobook(book.id.clone());
+            None if self.queue.is_open => return Listed::Downloads(sort, None),
+            None if let Some((_, record)) = self.audio.page() => {
+                return Listed::Record(record.kind, record.id.clone());
             }
             None if self.audio.is_open => {
-                return Listed::Audiobooks(self.audio.browse.without_card());
+                let browse = self.audio.browse().without_card();
+                let searched = self.audio.searched().map(str::to_owned);
+                return Listed::Records(self.audio.kind, browse, searched);
             }
             None => {}
         }
         if self.choosing.is_some() {
             return Listed::Picking;
         }
-        let sort = self.queue.sort;
         Listed::of(&self.session.state, &self.browse, sort, self.leaf)
     }
 
@@ -983,6 +1016,19 @@ impl<D: Device> App<D> {
         });
     }
 
+    /// What is listened to comes from the same servers as the books.
+    fn follow_servers(&mut self) {
+        let servers = self.session.state.servers().iter();
+        let accounts = servers.map(|(_, it)| &it.account);
+        self.audio.follow(accounts, self.are_all_servers);
+    }
+
+    /// Whether how far the songs are is on the screen.
+    fn shows_copies(&self) -> bool {
+        let is_page = self.queue.is_open || self.session.state.page() == Page::Downloads;
+        self.audio.over.is_none() && (is_page || self.audio.page().is_some())
+    }
+
     /// Turns on what is off.
     fn switch(&mut self, switch: Switch) {
         if switch == Switch::NetworkTime {
@@ -1050,7 +1096,9 @@ impl<D: Device> App<D> {
         }
         if self.finishing.is_due(now) {
             let under_way = self.library.underway();
-            let is_copying = under_way.is_some_and(|it| matches!(it.progress, Going::Copying(_)));
+            let under_way = [under_way, self.audio.servers.downloads().underway()];
+            let mut under_way = under_way.into_iter().flatten();
+            let is_copying = under_way.any(|it| matches!(it.progress, Going::Copying(_)));
             let is_listening = self.audio.is_playing();
             let work = if is_listening {
                 Some(Work::Listening)
@@ -1214,7 +1262,9 @@ impl<D: Device> App<D> {
         {
             tailscale.rest();
         }
+        self.audio.is_away = !is_connected(self.now.status.network);
         if is_connected(self.now.status.network) && !is_connected(network) {
+            self.audio.reconnect();
             self.pictures.retry();
             self.library.reconnect();
             self.time_due = clock::Due::now();
@@ -1222,6 +1272,7 @@ impl<D: Device> App<D> {
         }
         if is_connected(self.now.status.network) != is_connected(network) {
             self.is_only_here = None;
+            self.tell_what_is_here();
         }
         let is_asked = matches!(self.asked, Some(Ask::Wifi | Ask::Joining | Ask::NoWifi));
         if is_connected(self.now.status.network) && is_asked {
@@ -1390,6 +1441,7 @@ impl<D: Device> App<D> {
                 self.join(&network, Some(text).filter(|it| !it.is_empty()));
             }
             Some(Question::Name(_)) => self.name(text),
+            Some(Question::Search(_)) => self.audio.search(text),
             None => {}
         }
     }
@@ -1570,7 +1622,7 @@ impl<D: Device> App<D> {
     }
 
     fn has_card(&self) -> bool {
-        let cards = [self.browse.card, self.audio.browse.card];
+        let cards = [self.browse.card, self.audio.browse().card];
         cards.iter().any(Option::is_some) || self.queue.card.is_some()
     }
 
@@ -1702,6 +1754,7 @@ impl<D: Device> App<D> {
     }
 
     fn toggle_controls(&mut self) {
+        self.are_displays_open = false;
         self.device.look();
         self.tell_time();
         self.act(|state| state.with_pages(|pages| pages.toggle_controls()));
@@ -1733,7 +1786,7 @@ impl<D: Device> App<D> {
             }
         }
         (self.browse.author, self.browse.card) = (None, None);
-        (self.queue.card, self.choosing) = (None, None);
+        (self.queue.is_open, self.queue.card, self.choosing) = (false, None, None);
         (self.leaf, self.typing) = (None, None);
         (self.network, self.nearby) = (None, None);
         self.leave_question();
@@ -1748,9 +1801,19 @@ impl<D: Device> App<D> {
             }
         });
         self.audio.is_open = tab == Tab::Audio;
+        if self.audio.is_open && !self.audio.is_away {
+            self.audio.servers.ask();
+        }
         // A page that was open already goes back to its start.
         let listed = self.listed();
         *self.lists.open(listed) = List::default();
+    }
+
+    /// Has the library and what is listened to show what they are to.
+    fn tell_what_is_here(&mut self) {
+        let is_only_here = self.is_only_here();
+        self.browse.is_only_here = is_only_here;
+        self.audio.browse_mut().is_only_here = is_only_here && self.audio.servers.are_any();
     }
 
     /// Whether the library only shows what is on the device: what the reader chose, but
@@ -1776,7 +1839,7 @@ impl<D: Device> App<D> {
     /// What the reader chose of the books that are seen.
     const fn browsed(&mut self) -> &mut Browse {
         if self.audio.is_open {
-            &mut self.audio.browse
+            self.audio.browse_mut()
         } else {
             &mut self.browse
         }
@@ -1793,8 +1856,13 @@ impl<D: Device> App<D> {
     /// The books may tell another name than their directory, or be gone.
     fn leave_what_is_gone(&mut self) {
         let state = &self.session.state;
-        let is_there = |card: &Key| {
-            state.page() == Page::Downloads && state.queue().iter().any(|it| it.book.key == *card)
+        let is_seen = self.queue.is_open || state.page() == Page::Downloads;
+        let is_there = |card: &Item| {
+            is_seen
+                && match card {
+                    Item::Book(card) => state.queue().iter().any(|it| it.book.key == *card),
+                    Item::Album(card) => self.audio.servers.awaits(card),
+                }
         };
         if self.queue.card.as_ref().is_some_and(|card| !is_there(card)) {
             self.queue.card = None;
@@ -1945,6 +2013,7 @@ impl<D: Device> App<D> {
             Some(Ask::TurnOff) => self.end = End::TurnedOff,
             Some(Ask::Start) => self.device.set_opens_at_start(true),
             Some(Ask::Removal) => self.end = End::Removed,
+            Some(Ask::Copies) => self.audio.remove_copy(),
             Some(Ask::Wifi) => {
                 (self.asked, self.turned_on) = (Some(Ask::Joining), Instant::now());
                 if self.is_only_here == Some(false) {
@@ -2017,9 +2086,12 @@ impl<D: Device> App<D> {
             }
             Action::Notice => self.draw_in(Duration::ZERO),
             Action::Choose(row, column) => self.act(|state| state.choose(row, column)),
-            Action::Top(top) => {
-                self.queue.sort = Sort::first(&self.session.state);
-                self.act(|state| state.choose_top(top));
+            Action::Top(top) => self.act(|state| state.choose_top(top)),
+            Action::Downloads => {
+                let albums = self.audio.servers.albums();
+                self.queue.sort = Sort::first(&self.session.state, &albums);
+                self.queue.is_open = true;
+                self.draw_in(Duration::ZERO);
             }
             Action::Queue(action) => self.answer_for_queue(action),
             Action::Pick(action) => self.pick(action),
@@ -2048,6 +2120,10 @@ impl<D: Device> App<D> {
             Action::Letter(letter) => {
                 self.letter = Some(letter);
                 self.browse(|_| {});
+            }
+            Action::Back if self.queue.is_open && self.audio.over.is_none() => {
+                (self.queue.is_open, self.queue.card) = (false, None);
+                self.draw_in(Duration::ZERO);
             }
             Action::Back if self.audio.is_seen() => {
                 self.audio.go_back();
@@ -2202,6 +2278,19 @@ impl<D: Device> App<D> {
                     reading.set_zoom(if is_enlarged { 1.0 } else { ZOOM });
                 });
             }),
+            Action::Displays => {
+                self.are_displays_open = !self.are_displays_open;
+                self.draw_in(Duration::ZERO);
+            }
+            Action::Display(display) => {
+                self.act(|state| state.with_pictures(|reading| reading.show_as(display)));
+            }
+            Action::FromRight(is_right) => {
+                self.act(|state| state.with_pictures(|reading| reading.read_from_right(is_right)));
+            }
+            Action::Shift => {
+                self.act(|state| state.with_pictures(|reading| reading.act(ComicControl::Shift)));
+            }
             Action::WholePage => {
                 self.act(|state| state.with_pictures(|reading| reading.set_zoom(1.0)));
             }
@@ -2215,15 +2304,59 @@ impl<D: Device> App<D> {
 
     fn listen(&mut self, action: Listen) {
         match action {
+            Listen::Kind(kind) => self.audio.kind = kind,
             Listen::Page(at) => self.audio.open_page(at),
             Listen::Mark(is_heard) => self.audio.mark(is_heard),
             Listen::From(chapter) => {
-                if let Some((at, _)) = self.audio.page() {
-                    self.listen_to(at, Some(chapter));
+                if let Some((at, record)) = self.audio.page() {
+                    self.follow_page();
+                    let chosen = match record.kind {
+                        audio::Kind::Audiobook => self.audio.choose(at, Some(chapter)),
+                        audio::Kind::Music => self.audio.choose_song(Some(chapter)),
+                    };
+                    self.play_chosen(chosen, action);
                 }
             }
             Listen::Book(at) => {
-                self.listen_to(at, None);
+                self.follow_page();
+                let chosen = self.audio.choose(at, None);
+                self.play_chosen(chosen, action);
+            }
+            Listen::Album => {
+                self.follow_page();
+                let chosen = self.audio.choose_song(None);
+                self.play_chosen(chosen, action);
+            }
+            Listen::Shuffle => {
+                self.follow_page();
+                let chosen = self.audio.shuffle();
+                self.play_chosen(chosen, action);
+            }
+            Listen::Copy => {
+                self.audio.copy();
+                if self.is_wifi_off() {
+                    self.ask_for_wifi(None);
+                }
+            }
+            Listen::NoCopy => {
+                let page = self.audio.page();
+                let copied = page.and_then(|(_, it)| self.audio.copied(&it));
+                // It may have become whole just before.
+                if copied == Some(Going::Done) {
+                    self.asked = Some(Ask::Copies);
+                } else {
+                    self.audio.remove_copy();
+                }
+            }
+            Listen::Search => self.ask(Question::Search(self.audio.kind)),
+            Listen::Link => {
+                self.go_to(Tab::Settings);
+                self.act(|state| {
+                    let mut settings = state.settings().into_iter();
+                    if let Some(at) = settings.position(|it| it == Setting::Servers) {
+                        state.choose(at, 0);
+                    }
+                });
             }
             Listen::Open => {
                 self.now.is_open = false;
@@ -2265,15 +2398,21 @@ impl<D: Device> App<D> {
         self.draw_in(Duration::ZERO);
     }
 
-    /// Opens the player of an audiobook, where it was left or from this chapter.
-    fn listen_to(&mut self, at: usize, chapter: Option<usize>) {
+    /// Plays what the player was opened on. What only a server has waits for the network.
+    fn play_chosen(&mut self, chosen: Heard, by: Listen) {
+        match chosen {
+            Heard::Open => self.play(),
+            Heard::Away if self.is_wifi_off() => self.ask_for_wifi(Some(Action::Audio(by))),
+            Heard::Away => self.asked = Some(Ask::NoWifi),
+            Heard::Gone => {}
+        }
+    }
+
+    /// The page of a record is to be at what is heard of it when it is seen again.
+    fn follow_page(&mut self) {
         if self.audio.page().is_some() {
-            // Its page is then at the chapter that is heard by the time it is seen again.
             let listed = self.listed();
             *self.lists.open(listed) = List::default();
-        }
-        if self.audio.choose(at, chapter) {
-            self.play();
         }
     }
 
@@ -2347,40 +2486,83 @@ impl<D: Device> App<D> {
     }
 
     fn answer_for_queue(&mut self, action: Queued) {
-        let seen = |at| self.queue.seen(at);
-        let (book, change): (_, fn(&mut State, &Key)) = match action {
+        let at = match action {
             Queued::Show(sort) => {
                 self.queue.sort = sort;
                 return self.draw_in(Duration::ZERO);
             }
             Queued::Card(at) => {
-                self.queue.card = seen(at);
+                self.queue.card = self.queue.seen(at);
                 return self.draw_in(Duration::ZERO);
             }
             Queued::PauseAll(is_paused) => {
+                let songs = self.audio.servers.copies().queue();
+                let songs = songs.into_iter().collect();
+                self.audio.servers.downloads().pause(songs, is_paused);
                 return self.act(|state| {
                     let queue = state.queue().into_iter();
                     let all: Vec<Key> = queue.map(|it| it.book.key.clone()).collect();
                     state.pause(&all, is_paused);
                 });
             }
-            Queued::Up(at) => (seen(at), State::move_up),
-            Queued::First(at) => (seen(at), State::put_first),
-            Queued::Pause(at, true) => (seen(at), |state, book| {
-                state.pause(slice::from_ref(book), true);
-            }),
-            Queued::Pause(at, false) => (seen(at), |state, book| {
-                state.pause(slice::from_ref(book), false);
-            }),
-            Queued::GiveUp(at) => (seen(at), State::give_up),
-            Queued::Series(at) => (seen(at), State::open_series_of_download),
-            Queued::Open(at) => (seen(at), |state, book| choose_download(state, book, 0)),
-            Queued::Remove(at) => (seen(at), |state, book| choose_download(state, book, 1)),
+            Queued::Up(at)
+            | Queued::First(at)
+            | Queued::Pause(at, _)
+            | Queued::GiveUp(at)
+            | Queued::Series(at)
+            | Queued::Open(at)
+            | Queued::Remove(at) => at,
         };
         self.queue.card = None;
-        if let Some(book) = book {
-            self.act(|state| change(state, &book));
+        match self.queue.seen(at) {
+            Some(Item::Book(book)) => self.answer_for_book(action, &book),
+            Some(Item::Album(songs)) => self.answer_for_album(action, &songs),
+            None => {}
         }
+        self.draw_in(Duration::ZERO);
+    }
+
+    fn answer_for_album(&mut self, action: Queued, songs: &[String]) {
+        let servers = &self.audio.servers;
+        let all = || songs.iter().cloned().collect();
+        match action {
+            Queued::Up(_) => servers.move_up(songs),
+            Queued::First(_) => servers.put_first(songs),
+            Queued::Pause(_, is_paused) => servers.downloads().pause(all(), is_paused),
+            Queued::GiveUp(_) | Queued::Remove(_) => servers.downloads().remove(all()),
+            Queued::Series(_) | Queued::Open(_) => {
+                self.go_to(Tab::Audio);
+                if let Some(song) = songs.first() {
+                    self.audio.open_page_of(song);
+                }
+            }
+            Queued::Show(_) | Queued::Card(_) | Queued::PauseAll(_) => {}
+        }
+    }
+
+    fn answer_for_book(&mut self, action: Queued, book: &Key) {
+        let change: fn(&mut State, &Key) = match action {
+            Queued::Up(_) => State::move_up,
+            Queued::First(_) => State::put_first,
+            Queued::Pause(_, true) => |state, book| state.pause(slice::from_ref(book), true),
+            Queued::Pause(_, false) => |state, book| state.pause(slice::from_ref(book), false),
+            Queued::GiveUp(_) => State::give_up,
+            Queued::Series(_) => State::open_series_of_download,
+            Queued::Open(_) => |state, book| choose_download(state, book, 0),
+            Queued::Remove(_) => |state, book| choose_download(state, book, 1),
+            Queued::Show(_) | Queued::Card(_) | Queued::PauseAll(_) => return,
+        };
+        let is_opening = matches!(action, Queued::Series(_) | Queued::Open(_));
+        if is_opening && self.queue.is_open {
+            // Their series are opened from the page of the library.
+            self.go_to(Tab::Library);
+            self.act(|state| {
+                if let Some(top) = state.place_of(&Top::Downloads) {
+                    state.choose_top(top);
+                }
+            });
+        }
+        self.act(|state| change(state, book));
     }
 
     // The screen.
@@ -2400,15 +2582,25 @@ impl<D: Device> App<D> {
         let is_there = self.is_comic_open() && self.seen_page == self.comic_page();
         let is_told_to_wait = self.is_told_to_wait && !is_there;
         // As it is seen, until it is drawn again.
-        self.browse.is_only_here = self.is_only_here();
+        self.audio.settle();
+        self.tell_what_is_here();
         let look = self.chosen.options.look;
-        (self.browse.look, self.audio.browse.look) = (look, look);
+        (self.browse.look, self.audio.browse_mut().look) = (look, look);
         let listed = self.listed();
         let (patience, comic_page) = (self.patience(), self.comic_page());
         let is_bare = self.is_bare();
         let is_entering = self.is_entering();
         let is_zone_asked = self.asks_zone();
         let left = self.time_left();
+        let is_queue_seen = self.queue.is_open || self.session.state.page() == Page::Downloads;
+        let albums = if is_queue_seen {
+            self.audio.servers.albums()
+        } else {
+            Vec::new()
+        };
+        let now = Instant::now();
+        self.pace_of_audio.follow(&albums, now);
+        let left_of_audio = self.pace_of_audio.left(&albums, now);
         let mut scene = Scene {
             state: &self.session.state,
             pictures: &mut self.pictures,
@@ -2419,6 +2611,8 @@ impl<D: Device> App<D> {
             browse: &self.browse,
             queue: &mut self.queue,
             left,
+            left_of_audio,
+            albums: &albums,
             audio: &self.audio,
             choosing: self.choosing.as_ref(),
             options: &self.chosen.options,
@@ -2437,6 +2631,7 @@ impl<D: Device> App<D> {
             shelves: self.library.shelves(),
             is_zone_asked,
             letter: &mut self.letter,
+            are_displays_open: self.are_displays_open,
             page: &mut self.page,
             is_told_to_wait,
             is_entering,
@@ -2555,7 +2750,7 @@ impl<D: Device> App<D> {
         self.audio.keep_time(Instant::now());
         let listening = self.audio.listening.as_ref();
         let playing = listening.filter(|it| it.is_playing()).map(|it| Playing {
-            cover: self.audio.cover(&it.book, self.device.size().0.into()),
+            cover: self.audio.cover(&it.now().0, self.device.size().0.into()),
             end: Audio::end_of_timer(it, self.time.time_zone()),
         });
         let mut paint = Painter::new(self.device.size(), &mut self.writer);

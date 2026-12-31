@@ -2,11 +2,12 @@
 //! one of two places: a track of text that the one of sound refers to, or a list that
 //! holds 255 at most.
 
-use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::time::Duration;
 
 use symphonia::core::io::MediaSource;
+
+use crate::Stream;
 
 /// Where a chapter starts, as a file marks it.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -58,17 +59,20 @@ pub fn read(file: &mut (impl Read + Seek)) -> io::Result<Told> {
 /// A file where only the tracks of sound are seen: a cover and chapters are shorter than
 /// it, and Symphonia, which moves all the tracks at once, fails after the end of one.
 pub struct Sound {
-    file: File,
+    file: Box<dyn Stream>,
+    length: u64,
     others: Vec<u64>,
     at: u64,
 }
 
 impl Sound {
-    pub fn new(mut file: File, told: Told) -> io::Result<Self> {
+    pub fn new(mut file: Box<dyn Stream>, told: Told) -> io::Result<Self> {
+        let length = file.seek(SeekFrom::End(0))?;
         file.rewind()?;
         let others = told.others;
         Ok(Self {
             file,
+            length,
             others,
             at: 0,
         })
@@ -104,7 +108,7 @@ impl MediaSource for Sound {
     }
 
     fn byte_len(&self) -> Option<u64> {
-        self.file.metadata().ok().map(|it| it.len())
+        Some(self.length)
     }
 }
 

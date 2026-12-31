@@ -1,6 +1,21 @@
 # Nouveautés
 
+## 0.14.0
+
+31 décembre 2026
+
+### Paper
+
+- La musique de votre serveur Jellyfin est dans l’onglet Audio, sans rien relier de plus : cherchez-la, écoutez-la, ou téléchargez des albums entiers pour les écouter sans Wi-Fi.
+- La musique que vous copiez dans le dossier « music » y est aussi. Un album se joue dans l’ordre ou au hasard.
+- Un nuage et une liseuse côte à côte montrent ce que vous voyez : tout, ou seulement ce qui est sur l’appareil.
+- Une seule page Téléchargements réunit les livres et les albums.
+- La page Mise à jour raconte ce que chaque version a apporté, même sans réseau.
+- Dans un comic, l’affichage des pages et le sens de lecture sont sous un seul bouton, Affichage.
+
 ## 0.13.0
+
+31 décembre 2026
 
 ### Paper
 
@@ -10,20 +25,26 @@
 
 ## 0.12.1
 
+31 décembre 2026
+
 ### Paper
 
 - Le bouton qui renomme la liseuse sur Tailscale ouvre tout de suite sa page.
 
 ## 0.12.0
 
+31 décembre 2026
+
 ### Paper
 
 - Les livres audio que vous avez commencés sont dans l’accueil, à côté de vos livres.
-- Dans Réglages > Système, choisissez si Paper s’ouvre au démarrage de la liseuse, ou désinstallez-le.
+- Dans Paramètres > Système, choisissez si Paper s’ouvre au démarrage de la liseuse, ou désinstallez-le.
 - La page Mise à jour permet de revenir à la version d’avant.
 - Sur la page d’un serveur relié par Tailscale, choisissez le nom de la liseuse sur Tailscale.
 
 ## 0.11.0
+
+31 décembre 2026
 
 ### Paper
 
@@ -32,6 +53,8 @@
 - Les nouveautés d’une version s’affichent en entier.
 
 ## 0.10.0
+
+31 décembre 2026
 
 ### Paper
 
@@ -44,6 +67,8 @@
 
 ## 0.9.0
 
+31 décembre 2026
+
 ### Paper
 
 - Votre temps de lecture est gardé jour par jour, seulement sur l’appareil. Paramètres, Lecture permet de l’arrêter ou de l’effacer.
@@ -51,6 +76,8 @@
 - Paper ne prend plus qu’une ligne dans KUAL, qui contient toutes ses entrées.
 
 ## 0.8.0
+
+31 décembre 2026
 
 ### Paper
 
@@ -61,11 +88,15 @@
 
 ## 0.7.0
 
+30 décembre 2026
+
 ### Paper
 
 - Le Bluetooth a sa page dans les paramètres : cherchez un casque ou une enceinte, connectez-le, et écoutez un son court pour vérifier. Les livres audio viendront plus tard.
 
 ## 0.6.0
+
+30 décembre 2026
 
 ### Paper
 
@@ -73,6 +104,8 @@
 - Une batterie vide est annoncée à l’écran avant que la liseuse ne s’éteigne.
 
 ## 0.5.0
+
+30 décembre 2026
 
 ### Paper
 
@@ -87,6 +120,8 @@
 
 ## 0.4.1
 
+30 décembre 2026
+
 ### Paper
 
 - L’accueil tient en une page : le dernier livre ouvert, puis jusqu’à trois autres lectures en cours. Le reste est dans la bibliothèque.
@@ -94,6 +129,8 @@
 - La batterie dure un peu plus : Tailscale se ferme quand rien ne passe par lui, et une heure introuvable sur le réseau est demandée de moins en moins souvent.
 
 ## 0.4.0
+
+30 décembre 2026
 
 ### Paper
 
@@ -104,6 +141,8 @@
 - Les textes qui ne faisaient que répéter ce que l’on voit ont disparu.
 
 ## 0.3.0
+
+30 décembre 2026
 
 ### Paper
 
@@ -116,11 +155,15 @@
 
 ## 0.2.0
 
+30 décembre 2026
+
 ### Paper
 
 - Loin de la maison, un serveur se relie par son adresse Tailscale. Celle de la maison s’ajoute plus tard, avec les mêmes livres.
 
 ## 0.1.0
+
+30 décembre 2026
 
 ### Paper
 

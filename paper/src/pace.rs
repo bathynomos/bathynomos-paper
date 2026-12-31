@@ -1,25 +1,40 @@
-//! How long the downloads still take, from how fast their pages came lately.
+//! How long the downloads still take, from how fast their pages, or the seconds of their
+//! songs, came lately.
 
 use std::collections::{HashMap, VecDeque};
+use std::hash::Hash;
 use std::time::{Duration, Instant};
 
+use bathynomos_audio_core::downloads::{Download, Progress};
 use bathynomos_reader_core::copies::Copy;
 use bathynomos_reader_core::shelf::Key;
 use bathynomos_reader_core::state::State;
 
+use crate::audio::{Coming, part};
+
 /// What is looked at: a server is faster, then slower.
 const LATELY: Duration = Duration::from_secs(120);
-/// Nothing is told before this long, and so many pages.
+/// Nothing is told before this long, and so many of these.
 const ENOUGH: (Duration, usize) = (Duration::from_secs(6), 6);
 /// Nor once no page came for as long.
 const STALE: Duration = Duration::from_secs(30);
 
-#[derive(Debug, Default)]
-pub struct Pace {
-    /// How many pages of the books that come were there.
-    known: HashMap<Key, usize>,
-    /// How many came in all, each time that some did.
+/// That of what is told by these.
+#[derive(Debug)]
+pub struct Pace<T> {
+    /// How much of each that comes was there.
+    known: HashMap<T, usize>,
+    /// How much came in all, each time that some did.
     came: VecDeque<(Instant, usize)>,
+}
+
+impl<T> Default for Pace<T> {
+    fn default() -> Self {
+        Self {
+            known: HashMap::new(),
+            came: VecDeque::new(),
+        }
+    }
 }
 
 /// In minutes, as they are told.
@@ -27,11 +42,11 @@ pub struct Pace {
 pub struct Left {
     /// Of all the downloads.
     pub all: Option<u64>,
-    /// Of the book that comes.
-    pub book: Option<u64>,
+    /// Of the one that comes.
+    pub current: Option<u64>,
 }
 
-impl Pace {
+impl Pace<Key> {
     /// Looks at how far the books are.
     pub fn follow(&mut self, state: &State, now: Instant) {
         let queue = state.queue();
@@ -50,10 +65,74 @@ impl Pace {
         self.learn(known, now);
     }
 
-    fn learn(&mut self, known: HashMap<Key, usize>, now: Instant) {
-        // What was there when a book went on did not come just now.
-        let came = known.iter().map(|(book, there)| {
-            let before = self.known.get(book).unwrap_or(there);
+    pub fn left(&self, state: &State, now: Instant) -> Left {
+        let (mut all, mut current) = (0, None);
+        for download in state.queue() {
+            // A novel is one small file.
+            let left = match state.copy(&download.book.key) {
+                Some(Copy::Paused(..)) => continue,
+                _ if download.book.is_novel => 1,
+                Some(Copy::Part(there, pages)) => {
+                    let left = pages.saturating_sub(there);
+                    current.get_or_insert(left);
+                    left
+                }
+                _ => download.book.pages,
+            };
+            all += left;
+        }
+        self.told(all, current, now)
+    }
+}
+
+/// How many seconds of a song are there, and how many there are.
+fn seconds(download: &Download) -> (usize, usize) {
+    let all = download.song.length.as_secs_f64();
+    ((all * part(download)) as usize, all as usize)
+}
+
+impl Pace<String> {
+    /// The same for the songs of these albums.
+    pub fn follow(&mut self, albums: &[Coming], now: Instant) {
+        let mut songs = albums.iter().flat_map(Coming::awaited).peekable();
+        if songs.peek().is_none() {
+            return *self = Self::default();
+        }
+        // Those that are whole too: a song may come between two looks.
+        let songs = albums.iter().flat_map(|it| &it.songs);
+        let known = songs.map(|it| {
+            let there = match it.progress {
+                Progress::Done | Progress::Copying(_) => seconds(it).0,
+                // What it has already is only told once it goes on.
+                _ => self.known.get(&it.song.id).copied().unwrap_or(0),
+            };
+            (it.song.id.clone(), there)
+        });
+        self.learn(known.collect(), now);
+    }
+
+    pub fn left(&self, albums: &[Coming], now: Instant) -> Left {
+        let (mut all, mut current) = (0, None);
+        for album in albums {
+            let songs = album.awaited().filter(|it| !it.is_paused);
+            let left = songs
+                .map(seconds)
+                .map(|(there, all)| all.saturating_sub(there));
+            let left = left.sum();
+            all += left;
+            if album.current().is_some() {
+                current.get_or_insert(left);
+            }
+        }
+        self.told(all, current, now)
+    }
+}
+
+impl<T: Eq + Hash> Pace<T> {
+    fn learn(&mut self, known: HashMap<T, usize>, now: Instant) {
+        // What was there when one went on did not come just now.
+        let came = known.iter().map(|(one, there)| {
+            let before = self.known.get(one).unwrap_or(there);
             there.saturating_sub(*before)
         });
         let came: usize = came.sum();
@@ -69,35 +148,20 @@ impl Pace {
         }
     }
 
-    /// How long so many pages take, while they come steadily.
-    fn time_for(&self, pages: usize, now: Instant) -> Option<Duration> {
+    /// How long so many take, while they come steadily.
+    fn time_for(&self, left: usize, now: Instant) -> Option<Duration> {
         let ((start, before), (last, after)) = (self.came.front()?, self.came.back()?);
         let (time, count) = (last.duration_since(*start), after - before);
         let is_steady = time >= ENOUGH.0 && count >= ENOUGH.1;
         (is_steady && now.duration_since(*last) <= STALE)
-            .then(|| time.mul_f64(pages as f64 / count as f64))
+            .then(|| time.mul_f64(left as f64 / count as f64))
     }
 
-    pub fn left(&self, state: &State, now: Instant) -> Left {
-        let (mut all, mut book) = (0, None);
-        for download in state.queue() {
-            // A novel is one small file.
-            let left = match state.copy(&download.book.key) {
-                Some(Copy::Paused(..)) => continue,
-                _ if download.book.is_novel => 1,
-                Some(Copy::Part(there, pages)) => {
-                    let left = pages.saturating_sub(there);
-                    book.get_or_insert(left);
-                    left
-                }
-                _ => download.book.pages,
-            };
-            all += left;
-        }
-        let told = |pages| self.time_for(pages, now).map(minutes);
+    fn told(&self, all: usize, current: Option<usize>, now: Instant) -> Left {
+        let told = |left| self.time_for(left, now).map(minutes);
         Left {
             all: told(all),
-            book: book.and_then(told),
+            current: current.and_then(told),
         }
     }
 }

@@ -6,15 +6,14 @@ use bathynomos_ink::text::Align;
 use bathynomos_reader_core::shelf::{Cover, Kind, Series};
 use bathynomos_reader_core::state::{Grid, Top};
 
+use super::Scene;
 use super::parts::{
-    COLUMNS, COVER, LINE, alone, arrows, back, card_place, cloud, cover_of, done, foot, label,
-    line, tabs,
+    COLUMNS, COVER, LINE, alone, back, card_place, cloud, cover_of, done, foot, label, line, tabs,
 };
-use super::ways::{self, COVERS, LIST, sheet};
-use super::{List, Scene};
+use super::ways::{self, COVERS, LIST};
 use crate::action::Action;
-use crate::library::{self, Author, Browse, Card, Held, Look, Order, Shown};
-use crate::paint::{BUTTON, FADED, Painter, Pill, SIDE, Size, icon_only};
+use crate::library::{self, Author, Browse, Held, Look, Order, Shown};
+use crate::paint::{BUTTON, FADED, Painter, SIDE, Size, icon_only};
 use crate::status;
 use crate::words::Words;
 
@@ -33,10 +32,6 @@ const SMALL: (i32, i32) = (110, 158);
 const INSIDE: (i32, i32) = (14, 19);
 const STEP: (i32, i32) = (120, 176);
 const IN_FRAME: usize = 4;
-
-/// The letters that a card leads to.
-const LETTERS: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ#";
-const LETTERS_BESIDE: usize = 9;
 
 /// How many of these fit on the screen.
 const fn seen(look: Look) -> usize {
@@ -94,7 +89,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, grid: &Grid)
     }
     choices(paint, scene);
     let has_servers = !scene.state.servers().is_empty();
-    ways::draw(paint, scene.browse, has_servers, words);
+    ways::draw(paint, (scene.browse, ways::Of::Library), has_servers, words);
     let shelves = Shelves::of(scene.browse, all);
     if shelves.len() == 0 {
         alone(
@@ -109,17 +104,11 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, grid: &Grid)
         );
     }
     let initials = shelves.initials(scene.browse, all);
-    let letter = scene.letter.take();
-    if let Some(at) = letter.and_then(|letter| initials.iter().position(|it| *it == letter)) {
-        scene.list.at = at / seen(scene.browse.look);
-    }
+    let seen = seen(scene.browse.look);
+    ways::go_to_letter(scene, &initials, seen);
     show(paint, scene, all, &shelves);
-    turns(paint, scene, &initials);
-    match scene.browse.card {
-        Some(Card::Letters) => letters(paint, words, &initials),
-        Some(Card::Shown | Card::Order) => ways::card(paint, scene.browse, words),
-        None => {}
-    }
+    ways::turns(paint, scene, &initials, seen);
+    ways::card(paint, (scene.browse, ways::Of::Library), &initials, words);
 }
 
 /// The kinds of books, and what leads to the others.
@@ -139,13 +128,20 @@ fn choices(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     }
     // Each stays where it is, whether the others are there or not.
     let right = paint.canvas.bounds().right() - paint.px(SIDE);
-    for (at, icon, page) in [
-        (1, "download-simple", Top::Downloads),
-        (2, "magnifying-glass", Top::Search),
+    let has_copies = scene.state.place_of(&Top::Downloads).is_some();
+    let has_copies = has_copies || scene.audio.servers.has_downloads();
+    let search = scene.state.place_of(&Top::Search);
+    for (at, icon, action) in [
+        (
+            1,
+            "download-simple",
+            has_copies.then_some(Action::Downloads),
+        ),
+        (2, "magnifying-glass", search.map(Action::Top)),
     ] {
-        if let Some(page) = scene.state.place_of(&page) {
+        if let Some(action) = action {
             let left = right - at * paint.px(BUTTON + 12) + paint.px(12);
-            paint.pill((left, top), icon_only(icon), Action::Top(page));
+            paint.pill((left, top), icon_only(icon), action);
         }
     }
 }
@@ -251,12 +247,12 @@ fn of_author(
     let words = scene.words;
     let side = paint.px(SIDE);
     let width = paint.canvas.bounds().width - 2 * side;
-    back(paint, words.authors);
+    back(paint, words);
     let title = paint.look(Size::Title, BLACK).line;
     let row = Rect::new(side, paint.px(TITLE), width, title);
     paint.line(name(&author, words), Size::Title, BLACK, row, Align::Left);
     show(paint, scene, all, &Shelves::Series(author.series));
-    turns(paint, scene, &[]);
+    ways::turns(paint, scene, &[], 1);
 }
 
 /// Where a card is among those of the page, and its cover at the top of it.
@@ -364,77 +360,3 @@ fn pile(paint: &mut Painter<'_, Action>, cover: Rect) {
         paint.canvas.framed(book, paint.px(14), edge, WHITE);
     }
 }
-
-/// Goes through the pages, or to a letter where there are some.
-fn turns(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, initials: &[char]) {
-    let words = scene.words;
-    let List { at, parts } = *scene.list;
-    if parts < 2 {
-        return;
-    }
-    let top = foot(paint);
-    arrows(paint, top, *scene.list);
-    let seen = seen(scene.browse.look);
-    let place = words.place(at + 1, parts);
-    let mut here = initials.iter().skip(at * seen).take(seen);
-    let range = here.clone().next().zip(here.next_back());
-    let screen = paint.canvas.bounds().width;
-    if let Some((first, last)) = range {
-        let range = words.from_to(&first.to_string(), &last.to_string());
-        let text = format!("{range}  ·  {place}");
-        let pill = Pill {
-            icon: Some("caret-up"),
-            ..label(&text, false)
-        };
-        let left = (screen - paint.pill_width(pill)) / 2;
-        paint.pill((left, top), pill, Action::Card(Card::Letters));
-    } else {
-        let line = paint.look(Size::Caption, FADED).line;
-        let row = Rect::new(0, top + (paint.px(BUTTON) - line) / 2, screen, line);
-        paint.line(&place, Size::Caption, FADED, row, Align::Middle);
-    }
-}
-
-fn letters(paint: &mut Painter<'_, Action>, words: &Words, initials: &[char]) {
-    let height = paint.px(530);
-    let top = foot(paint) - paint.px(20) - height;
-    let card = sheet(paint, Card::Letters, (top, height));
-    let inside = paint.px(48);
-    let heading = paint.look(Size::Heading, BLACK).line;
-    let width = card.width - 2 * inside;
-    let row = Rect::new(card.x + inside, card.y + paint.px(36), width, heading);
-    paint.line(words.go_to_letter, Size::Heading, BLACK, row, Align::Left);
-    let step = width / LETTERS_BESIDE as i32;
-    let side = paint.px(108).min(step - paint.px(12));
-    for (at, letter) in LETTERS.chars().enumerate() {
-        let (column, line) = ((at % LETTERS_BESIDE) as i32, (at / LETTERS_BESIDE) as i32);
-        let place = Rect::new(
-            row.x + column * step + (step - side) / 2,
-            card.y + paint.px(122 + 124 * line),
-            side,
-            side,
-        );
-        let is_there = initials.contains(&letter);
-        if is_there {
-            paint.frame(place, false);
-            paint.answer(place, Action::Letter(letter));
-        }
-        let shade = if is_there { BLACK } else { NOT_THERE };
-        let line = Rect::new(
-            place.x,
-            place.y + (place.height - heading) / 2,
-            place.width,
-            heading,
-        );
-        paint.line(
-            &letter.to_string(),
-            Size::Heading,
-            shade,
-            line,
-            Align::Middle,
-        );
-    }
-}
-
-/// A letter that nothing starts with.
-const NOT_THERE: u8 = 170;
