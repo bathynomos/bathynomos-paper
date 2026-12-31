@@ -141,9 +141,9 @@ fn told(mut decoder: Decoder) -> Told {
 
 /// The files of one directory, or of its discs, that tell the same book.
 fn sort(directory: &Path, sounds: Sounds) -> Vec<Audiobook> {
-    let mut books: BTreeMap<(PathBuf, String), Vec<(PathBuf, Told)>> = BTreeMap::new();
+    let mut books: BTreeMap<(PathBuf, String), Vec<(PathBuf, Known)>> = BTreeMap::new();
     for (place, known) in sounds {
-        let told = known.told;
+        let told = &known.told;
         let within = home(&place).to_owned();
         let name = match &told.album {
             Some(album) => album.clone(),
@@ -151,7 +151,10 @@ fn sort(directory: &Path, sounds: Sounds) -> Vec<Audiobook> {
             None if within.as_os_str().is_empty() || is_whole(&place) => stem(&place),
             None => String::new(),
         };
-        books.entry((within, name)).or_default().push((place, told));
+        books
+            .entry((within, name))
+            .or_default()
+            .push((place, known));
     }
     let books = books.into_iter();
     let books = books.map(|((within, name), files)| book(directory, &within, name, files));
@@ -160,12 +163,10 @@ fn sort(directory: &Path, sounds: Sounds) -> Vec<Audiobook> {
     books
 }
 
-fn book(
-    directory: &Path,
-    within: &Path,
-    name: String,
-    mut files: Vec<(PathBuf, Told)>,
-) -> Audiobook {
+fn book(directory: &Path, within: &Path, name: String, files: Vec<(PathBuf, Known)>) -> Audiobook {
+    let added = files.iter().map(|(_, known)| known.written).max();
+    let files = files.into_iter().map(|(place, known)| (place, known.told));
+    let mut files: Vec<_> = files.collect();
     // Numbers put them in order when each has its own.
     let is_numbered = files.iter().all(|(_, told)| told.number.is_some());
     files.sort_by(|(a, one), (b, other)| {
@@ -219,6 +220,7 @@ fn book(
     Audiobook {
         id,
         author: author.unwrap_or_default(),
+        added: added.unwrap_or_default(),
         book: Book::new(parts.collect()),
         files: files.iter().map(|(at, _)| directory.join(at)).collect(),
         title,

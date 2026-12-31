@@ -152,10 +152,11 @@ words! {
     by_author: "Author", "Auteur";
     by_title: "Title", "Titre";
     by_arrival: "Date added", "Ajout";
-    by_reading: "Last read", "Lecture";
+    by_reading: "Last opened", "Lecture";
     go_to_letter: "Go to a letter", "Aller à une lettre";
     audio: "Audio", "Audio";
     audiobooks: "Audiobooks", "Livres audio";
+    listen: "Listen", "Écouter";
     how_to_listen: "Copy your audiobooks to the “audiobooks” folder.",
         "Copiez vos livres audio dans le dossier «\u{a0}audiobooks\u{a0}».";
     chapters: "Chapters", "Chapitres";

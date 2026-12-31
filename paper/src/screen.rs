@@ -23,6 +23,7 @@ mod servers;
 mod settings;
 pub mod sleep;
 mod update;
+mod ways;
 mod wifi;
 
 pub use parts::{sheet, top};

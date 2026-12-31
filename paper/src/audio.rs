@@ -24,6 +24,7 @@ use tracing::warn;
 use crate::app::Happening;
 use crate::audio::covers::Covers;
 pub use crate::audio::listening::Listening;
+use crate::library::{self, Browse, Order};
 use crate::pictures::Seen;
 use crate::player::Output;
 
@@ -41,6 +42,8 @@ pub struct Audiobook {
     pub title: String,
     /// Empty where it is not known.
     pub author: String,
+    /// When its last file came, since 1970, in seconds.
+    pub added: u64,
     /// In order: those of the book, which tells their chapters.
     pub files: Vec<PathBuf>,
     pub book: Book,
@@ -62,6 +65,12 @@ impl Bookmarks {
         self.kept.get(&book.id).map(|it| &it.place)
     }
 
+    pub fn forget(&mut self, book: &Audiobook) {
+        if self.kept.remove(&book.id).is_some() {
+            self.write();
+        }
+    }
+
     pub fn keep(&mut self, book: &Audiobook, place: Place) {
         // Nothing here plays faster yet.
         let bookmark = Bookmark { place, speed: 1.0 };
@@ -73,6 +82,10 @@ impl Bookmarks {
             return;
         }
         self.kept.insert(book.id.clone(), bookmark);
+        self.write();
+    }
+
+    fn write(&self) {
         if let Err(error) = kept_files::keep(&self.file, &self.kept) {
             warn!(%error, "the place in an audiobook is not kept");
         }
@@ -146,6 +159,10 @@ pub struct Audio {
     pub listening: Option<Listening>,
     /// Whether the page of the audiobooks is.
     pub is_open: bool,
+    /// What the listener chose of them.
+    pub browse: Browse,
+    /// The identifier of the one whose page is open.
+    page: Option<String>,
     pub over: Option<Over>,
     pub is_timer_open: bool,
     /// It is to be heard once something is connected.
@@ -176,6 +193,11 @@ impl Audio {
             happen: happen.clone(),
             listening: None,
             is_open: false,
+            browse: Browse {
+                order: Order::Titles,
+                ..Browse::default()
+            },
+            page: None,
             over: None,
             is_timer_open: false,
             is_awaited: false,
@@ -192,6 +214,69 @@ impl Audio {
 
     pub fn books(&self) -> Option<Vec<Arc<Audiobook>>> {
         self.shelf.books()
+    }
+
+    /// Those that the listener chose to see, in their order, each with its place among
+    /// all of them. `None` while they are looked for.
+    pub fn shown(&self) -> Option<Vec<(usize, Arc<Audiobook>)>> {
+        let books = self.books()?.into_iter().enumerate();
+        let is_shown = |book: &Audiobook| {
+            let heard = self.heard(book);
+            self.browse.shown.has(heard.is_some(), heard == Some(1.0))
+        };
+        let mut shown: Vec<_> = books.filter(|(_, it)| is_shown(it)).collect();
+        shown.sort_by_cached_key(|(_, it)| library::by_title(&it.title));
+        match self.browse.order {
+            Order::Titles => {}
+            Order::Authors => shown.sort_by_cached_key(|(_, it)| library::by_family(&it.author)),
+            Order::Added => shown.sort_by_key(|(_, it)| Reverse(it.added)),
+            Order::Read => {
+                shown.sort_by_key(|(_, it)| Reverse(self.bookmarks.of(it).map(|it| it.heard)));
+            }
+        }
+        Some(shown)
+    }
+
+    /// The one whose page is open, with its place among all of them.
+    pub fn page(&self) -> Option<(usize, Arc<Audiobook>)> {
+        let page = self.page.as_ref()?;
+        let mut books = self.books()?.into_iter().enumerate();
+        books.find(|(_, it)| it.id == *page)
+    }
+
+    pub fn open_page(&mut self, at: usize) {
+        self.page = self.books().and_then(|it| Some(it.get(at)?.id.clone()));
+    }
+
+    /// The chapter where the listener is in a book, and what is left of it.
+    pub fn place_in(&self, book: &Audiobook) -> Option<(usize, Duration)> {
+        let place = self.bookmarks.of(book).filter(|it| !it.is_finished)?;
+        let heard = book.book.heard(place)?;
+        let left = book.book.length().saturating_sub(heard);
+        Some((book.book.chapter_of(place).unwrap_or(0), left))
+    }
+
+    /// Marks the book whose page is open as listened to, or as not started. It is not
+    /// played any more.
+    pub fn mark(&mut self, is_heard: bool) {
+        let Some((_, book)) = self.page() else {
+            return;
+        };
+        if let Some(listening) = self.listening.take_if(|it| it.book.id == book.id) {
+            listening.end();
+        }
+        let last = book.book.files().iter().enumerate().next_back();
+        let end = last.and_then(|(at, it)| book.book.place(at, it.length, Timestamp::now()));
+        match end.filter(|_| is_heard) {
+            Some(end) => {
+                let place = Place {
+                    is_finished: true,
+                    ..end
+                };
+                self.bookmarks.keep(&book, place);
+            }
+            None => self.bookmarks.forget(&book),
+        }
     }
 
     pub fn cover(&self, book: &Arc<Audiobook>, side: u32) -> Seen {
@@ -224,13 +309,12 @@ impl Audio {
         }
         let books = self.books().unwrap_or_default().into_iter().enumerate();
         let started = books.filter_map(|(at, book)| {
-            let place = self.bookmarks.of(&book).filter(|it| !it.is_finished)?;
+            let (chapter, left) = self.place_in(&book)?;
             let share = self.heard(&book)?;
-            let left = book.book.length().saturating_sub(book.book.heard(place)?);
             Some(Started {
                 at,
-                chapter: book.book.chapter_of(place).unwrap_or(0),
-                heard: place.heard,
+                chapter,
+                heard: self.bookmarks.of(&book)?.heard,
                 share,
                 left,
                 book,
@@ -254,13 +338,18 @@ impl Audio {
     pub fn go_back(&mut self) {
         match self.over {
             Some(Over::Chapters) => self.over = Some(Over::Player),
-            Some(Over::Player) => self.over = None,
+            Some(Over::Player) => {
+                self.keep_place();
+                self.over = None;
+            }
+            None if self.page.is_some() => self.page = None,
             None => self.is_open = false,
         }
     }
 
     pub fn close(&mut self) {
         (self.is_open, self.over, self.is_timer_open) = (false, None, false);
+        (self.page, self.browse.card) = (None, None);
     }
 
     /// Opens the player of this book, and has it go on from where it was left.

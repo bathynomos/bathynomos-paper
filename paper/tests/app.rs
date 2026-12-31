@@ -1049,7 +1049,9 @@ fn an_audiobook_goes_on_until_its_headphones_leave() -> anyhow::Result<()> {
     };
     let is_heard = || run.is_heard.load(Ordering::Relaxed);
     let (audio, on_audio) = ((766, 1540), (711, 1518));
-    let (book, edge) = ((180, 400), (618, 501));
+    let (book, edge) = ((180, 460), (618, 501));
+    // The black of what has it heard, on its page.
+    let listen = (376, 578);
     // The black of the button that plays.
     let play = (560, 1234);
     link(Link::Apart)?;
@@ -1057,8 +1059,10 @@ fn an_audiobook_goes_on_until_its_headphones_leave() -> anyhow::Result<()> {
     run.tap(audio)?;
     run.wait_for(on_audio, 0)?;
     // The edge of its cover.
-    run.wait_for((57, 400), 0)?;
+    run.wait_for((57, 460), 0)?;
     run.tap(book)?;
+    run.wait_for(listen, 0)?;
+    run.tap(listen)?;
     // Nothing is there to hear it with: what can be connected is shown.
     run.wait_for(edge, 0)?;
     assert!(!is_heard());
@@ -1107,6 +1111,50 @@ fn an_audiobook_goes_on_until_its_headphones_leave() -> anyhow::Result<()> {
     run.tap(resume)?;
     // It asks for something to be heard with.
     run.wait_for(edge, 0)?;
+    run.quit()
+}
+
+#[test]
+fn an_audiobook_is_marked_and_filtered() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    let audiobooks = place.path().join("audiobooks");
+    fs::create_dir_all(&books)?;
+    fs::create_dir_all(&audiobooks)?;
+    sound(&audiobooks.join("Harbour.wav"), 60)?;
+    sound(&audiobooks.join("Lantern.wav"), 60)?;
+    let run = Run::start(&kept, &books);
+    // The left edges of the covers.
+    let (first, second) = ((57, 460), (345, 460));
+    run.wait_for((117, 1518), 0)?;
+    run.tap((766, 1540))?;
+    run.wait_for(second, 0)?;
+    run.tap((180, 460))?;
+    // The bar under the title is whole once it is marked.
+    let (listen, bar) = ((376, 578), (1100, 387));
+    run.wait_for(listen, 0)?;
+    run.tap((800, 580))?;
+    run.wait_for(bar, 0)?;
+    run.tap((130, 170))?;
+    run.wait_for(second, 0)?;
+
+    let (filter, card) = ((80, 278), (57, 500));
+    let (all, finished) = ((160, 474), (790, 474));
+    run.tap((150, 278))?;
+    run.wait_for(card, 0)?;
+    run.tap(finished)?;
+    // Black on its button for as long as it leaves some out.
+    run.wait_for(filter, 0)?;
+    run.tap((150, 278))?;
+    run.wait_for(card, 0)?;
+    run.tap(all)?;
+    run.wait_for(second, 0)?;
+    run.tap((180, 460))?;
+    run.wait_for(bar, 0)?;
+    run.tap((800, 580))?;
+    run.wait_for(bar, 255)?;
+    run.tap((130, 170))?;
+    run.wait_for(first, 0)?;
     run.quit()
 }
 
