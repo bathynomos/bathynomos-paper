@@ -64,7 +64,7 @@ impl Now {
     pub fn measure(&self, gauge: Gauge) -> Option<Measure> {
         let volume = self.status.bluetooth.as_ref().and_then(|it| it.volume);
         let (step, most) = match gauge {
-            Gauge::Brightness => (Some(self.light.brightness), self.most_light),
+            Gauge::Brightness => (self.light.brightness, self.most_light),
             Gauge::Warmth => (self.light.warmth, self.most_light),
             Gauge::Volume => (volume, self.most_volume),
         };
@@ -343,9 +343,9 @@ mod tests {
     }
 
     #[test]
-    fn a_light_of_one_colour_has_no_warmth_to_change() {
+    fn only_the_light_that_the_device_has_is_there_to_change() {
         let mut light = Light {
-            brightness: 50,
+            brightness: Some(50),
             warmth: Some(100),
         };
         let [brightness, warmth, volume] =
@@ -354,5 +354,7 @@ mod tests {
         assert_eq!(answers(light, 100, Some(4)), [brightness, warmth, volume]);
         light.warmth = None;
         assert_eq!(answers(light, 100, None), [brightness]);
+        light.brightness = None;
+        assert_eq!(answers(light, 100, Some(4)), [volume]);
     }
 }

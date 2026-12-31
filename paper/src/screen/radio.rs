@@ -21,6 +21,7 @@ type Line<'a> = (&'static str, &'a str, &'static str, Action);
 
 pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, radio: Radio) {
     let (words, status) = (scene.words, &scene.now.status);
+    let bluetooth = status.bluetooth.as_ref();
     let (title, icon, is_on, turn, settings, leaf) = match radio {
         Radio::Wifi => (
             words.wifi,
@@ -33,7 +34,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, radio: Radio) {
         Radio::Bluetooth => (
             words.bluetooth,
             "bluetooth",
-            status.bluetooth.as_ref().is_some_and(|it| it.is_on),
+            bluetooth.is_some_and(|it| it.is_on),
             Action::Devices(Devices::Turn),
             words.bluetooth_settings,
             Leaf::Bluetooth,
@@ -68,16 +69,22 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, radio: Radio) {
     let mut top = head.bottom() + paint.px(24);
     let first = Rect::new(left, top, inside, row);
     if is_on {
-        let (lines, empty) = match radio {
+        let (lines, is_searching, unknown) = match radio {
             Radio::Wifi => (
                 networks(scene),
-                if status.wifi.is_searching {
-                    words.searching
-                } else {
-                    words.no_known_network
-                },
+                status.wifi.is_searching,
+                words.no_known_network,
             ),
-            Radio::Bluetooth => (devices(scene), words.no_known_device),
+            Radio::Bluetooth => (
+                devices(scene),
+                bluetooth.is_some_and(|it| it.is_searching),
+                words.no_known_device,
+            ),
+        };
+        let empty = if is_searching {
+            words.searching
+        } else {
+            unknown
         };
         paint.rule(Rect::new(left, top, inside, 0));
         if lines.is_empty() {
@@ -87,7 +94,13 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, radio: Radio) {
             line(paint, Rect::new(left, top + at * row, inside, row), it);
         }
     } else {
-        paint.middle_line(words.is_off, Size::Body, FADED, first);
+        let has_failed = radio == Radio::Bluetooth && bluetooth.is_some_and(|it| it.has_failed);
+        let state = if has_failed {
+            words.not_turned_on
+        } else {
+            words.is_off
+        };
+        paint.middle_line(state, Size::Body, FADED, first);
     }
     top += list + paint.px(36);
     let line = paint.look(Size::Body, BLACK).line;

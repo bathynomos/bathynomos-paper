@@ -14,9 +14,11 @@ use jiff::Timestamp;
 use tracing::warn;
 
 use crate::bluetooth::MOST_VOLUME;
+use crate::buttons;
 use crate::cover::Cover;
 use crate::finger;
 use crate::framework;
+use crate::hold::Hold;
 use crate::screen::Screen;
 use crate::system::{self, MOST_LIGHT, System};
 use bathynomos_paper::device::{Address, Device, Light, Refresh, Status, Tell};
@@ -44,6 +46,7 @@ impl Kindle {
     /// does, and the `extension` of KUAL show its menu.
     pub fn open(
         tell: &Tell,
+        hold: &Hold,
         starts: Vec<PathBuf>,
         package: Option<&Path>,
         extension: Option<&Path>,
@@ -55,10 +58,13 @@ impl Kindle {
             warn!(%error, "the interface of the maker has no stand-in");
         }
         let cover = Cover::lay(Arc::clone(tell))?;
-        let grip = finger::follow(screen.size(), Arc::clone(tell))?;
+        let mut grip = finger::follow(screen.size(), hold.clone(), Arc::clone(tell))?;
+        if let Err(error) = buttons::follow(&mut grip, hold.clone(), tell) {
+            warn!(%error, "the buttons do not turn the pages");
+        }
         Ok(Self {
             screen,
-            system: System::start(grip, cover, tell)?,
+            system: System::start(grip, cover, hold.clone(), tell)?,
             has_stayed_awake: None,
             starts,
             renewed: script.into_iter().chain(menu).collect(),

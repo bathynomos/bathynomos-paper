@@ -661,6 +661,7 @@ impl<D: Device> App<D> {
                     });
                 }
             }
+            Happening::Device(Event::Turn { is_forward }) => self.turn(is_forward),
             Happening::Device(Event::Status) => {
                 self.look_at_status();
                 self.draw_in(Duration::ZERO);
@@ -1445,7 +1446,7 @@ impl<D: Device> App<D> {
     fn set(&mut self, gauge: Gauge, step: u8) {
         let mut light = self.now.light;
         match gauge {
-            Gauge::Brightness => light.brightness = step,
+            Gauge::Brightness => light.brightness = Some(step),
             Gauge::Warmth => light.warmth = Some(step),
             Gauge::Volume => {
                 let bluetooth = self.now.status.bluetooth.as_mut();
@@ -1546,6 +1547,31 @@ impl<D: Device> App<D> {
             (Listed::Reading, _) => {}
             _ => self.go_through_list(matches!(way, Way::Left | Way::Up)),
         }
+    }
+
+    /// What a button beside the screen does: in a book as in a list, it goes on or back.
+    fn turn(&mut self, is_forward: bool) {
+        if self.rest != Rest::Awake {
+            return;
+        }
+        self.stay_awake();
+        (self.is_touched, self.due) = (true, None);
+        if self.resume.is_some() {
+            return self.show_page();
+        }
+        if self.is_covered() {
+            return;
+        }
+        if self.listed() != Listed::Reading {
+            return self.go_through_list(is_forward);
+        }
+        let reading = self.session.state.reading();
+        let is_right_to_left = reading.is_some_and(Reading::is_right_to_left);
+        self.aside(if is_forward == is_right_to_left {
+            Side::Left
+        } else {
+            Side::Right
+        });
     }
 
     /// Where a finger that goes down brings the panel from.

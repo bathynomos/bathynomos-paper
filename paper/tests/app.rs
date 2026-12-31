@@ -107,7 +107,7 @@ impl Device for Screen {
 
     fn light(&self) -> Light {
         Light {
-            brightness: 0,
+            brightness: Some(0),
             warmth: Some(0),
         }
     }
@@ -347,6 +347,11 @@ fn a_comic_is_read_and_opens_again_where_it_was_left() -> anyhow::Result<()> {
     assert!(run.has_answered.load(Ordering::Relaxed));
     run.tap(left)?;
     run.wait_for(MIDDLE, 102)?;
+    for (is_forward, grey) in [(true, 153), (false, 102)] {
+        run.happen
+            .send(Happening::Device(Event::Turn { is_forward }))?;
+        run.wait_for(MIDDLE, grey)?;
+    }
 
     // Asleep, it shows the cover of the book, and no finger is for it. Less than a second
     // of reading is not kept.
@@ -359,6 +364,9 @@ fn a_comic_is_read_and_opens_again_where_it_was_left() -> anyhow::Result<()> {
     let month = || fs::read_dir(&activity).ok()?.next()?.ok();
     run.wait_until("what was read is written down", || month().is_some());
     run.tap(right)?;
+    let is_forward = true;
+    run.happen
+        .send(Happening::Device(Event::Turn { is_forward }))?;
     run.happen.send(Happening::Device(Event::Awake))?;
     assert_eq!(run.wait_for(MIDDLE, 102)?, Refresh::Clean);
 
@@ -936,11 +944,10 @@ fn a_finger_that_stays_on_a_radio_shows_what_it_knows() -> anyhow::Result<()> {
     run.touch(Phase::Down, headphones)?;
     run.wait_for(edge, 0)?;
     run.touch(Phase::Up, headphones)?;
-    run.wait_for(switch, 0)?;
-    assert!(bluetooth().is_on);
 
     run.tap(first)?;
     run.wait_until("it is connected", || link() == Some(Link::Connected));
+    assert!(bluetooth().is_on);
     run.tap(first)?;
     run.wait_until("it is left", || link() == Some(Link::Refused));
     run.tap(switch)?;

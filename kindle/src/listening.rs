@@ -1,6 +1,6 @@
 //! An hour of soft notes, for the log to tell whether listening goes on while the device
-//! seems to sleep, and what it takes from the battery. It is a trial, which goes once a
-//! real Kindle has answered.
+//! seems to sleep, and what it takes from the battery. It is a trial, which goes once it has
+//! lasted an hour on a real Kindle.
 
 use std::f32::consts::TAU;
 use std::fs;
