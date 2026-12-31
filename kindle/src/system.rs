@@ -24,7 +24,6 @@ const BATTERY: Property = Property::new("com.lab126.powerd", "battLevel");
 /// Told for as long as there is a cable, with a battery that is full too.
 pub const CHARGING: Property = Property::new("com.lab126.powerd", "isCharging");
 const BRIGHTNESS: Property = Property::new("com.lab126.powerd", "flIntensity");
-/// That a Kindle whose light has one colour tells nothing here is unverified.
 const WARMTH: Property = Property::new("com.lab126.powerd", "currentAmberLevel");
 /// Whatever it is set to, the time before the device sleeps starts again.
 const STAY_AWAKE: Property = Property::new("com.lab126.powerd", "touchScreenSaverTimeout");
@@ -279,7 +278,7 @@ fn light() -> Light {
         Some(u8::try_from(step).map_or(0, |step| step.min(MOST_LIGHT)))
     };
     Light {
-        brightness: step(BRIGHTNESS).unwrap_or(0),
+        brightness: step(BRIGHTNESS),
         warmth: step(WARMTH),
     }
 }
@@ -451,11 +450,13 @@ impl Worker {
             Order::StayAwake => STAY_AWAKE.set(1),
             Order::GoOn(seconds) => GO_ON.set(seconds),
             Order::Light(light) => {
-                if light.brightness != self.light.brightness {
-                    BRIGHTNESS.set(light.brightness.into());
-                }
-                if let Some(warmth) = light.warmth.filter(|_| light.warmth != self.light.warmth) {
-                    WARMTH.set(warmth.into());
+                for (property, step, last) in [
+                    (BRIGHTNESS, light.brightness, self.light.brightness),
+                    (WARMTH, light.warmth, self.light.warmth),
+                ] {
+                    if let Some(step) = step.filter(|_| step != last) {
+                        property.set(step.into());
+                    }
                 }
                 self.light = light;
             }
@@ -817,7 +818,7 @@ mod tests {
 
     const fn light(brightness: u8) -> Order {
         Order::Light(Light {
-            brightness,
+            brightness: Some(brightness),
             warmth: None,
         })
     }

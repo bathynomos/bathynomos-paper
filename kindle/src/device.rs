@@ -14,6 +14,7 @@ use jiff::Timestamp;
 use tracing::warn;
 
 use crate::bluetooth::MOST_VOLUME;
+use crate::buttons::Buttons;
 use crate::cover::Cover;
 use crate::finger;
 use crate::framework;
@@ -39,11 +40,13 @@ pub struct Kindle {
 }
 
 impl Kindle {
-    /// Takes the screen and the finger until it ends, and tells what happens.
+    /// Takes the screen and the finger until it ends, and tells what happens. The system has
+    /// turned the picture if it is held upside down, and neither the finger nor the buttons.
     /// Once the reader was answered, empties `starts`, has the `package` open as this version
     /// does, and the `extension` of KUAL show its menu.
     pub fn open(
         tell: &Tell,
+        is_upside_down: bool,
         starts: Vec<PathBuf>,
         package: Option<&Path>,
         extension: Option<&Path>,
@@ -55,7 +58,11 @@ impl Kindle {
             warn!(%error, "the interface of the maker has no stand-in");
         }
         let cover = Cover::lay(Arc::clone(tell))?;
-        let grip = finger::follow(screen.size(), Arc::clone(tell))?;
+        let mut grip = finger::follow(screen.size(), is_upside_down, Arc::clone(tell))?;
+        if let Some(buttons) = Buttons::find(is_upside_down) {
+            grip.hold(buttons.device())?;
+            buttons.follow(tell)?;
+        }
         Ok(Self {
             screen,
             system: System::start(grip, cover, tell)?,

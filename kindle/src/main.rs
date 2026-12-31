@@ -4,6 +4,8 @@
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod bluetooth;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
+mod buttons;
+#[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod chime;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod cover;
@@ -86,6 +88,13 @@ mod run {
     /// have it now. Versions that know nothing of it are not disturbed.
     const CABLE: &str = "PAPER_CABLE";
 
+    /// What `start.sh` tells of the way the screen is held, if not upright.
+    const HELD: &str = "PAPER_HELD";
+
+    fn is_upside_down() -> bool {
+        env::var(HELD).is_ok_and(|held| held == "down")
+    }
+
     pub fn run() -> anyhow::Result<End> {
         let cli = Cli::parse();
         let locale = env::var("LANG").unwrap_or_default();
@@ -108,8 +117,8 @@ mod run {
         let hear: Tell = Arc::new(move |event| {
             hear.send(Some(event)).ok();
         });
-        let device =
-            Kindle::open(&hear, Vec::new(), None, None).context("cannot take the screen")?;
+        let device = Kindle::open(&hear, is_upside_down(), Vec::new(), None, None)
+            .context("cannot take the screen")?;
         let mut waiting = Waiting::start(device, words, &cli.kept)?;
         let _watch = lipc::watch(PORT, "usbUnconfigured", move |event| {
             if event.is_some() {
@@ -161,8 +170,14 @@ mod run {
         });
         // What is kept is in the extension, wherever the package opens from.
         let extension = cli.package.as_ref().and(cli.kept.parent());
-        let device = Kindle::open(&hear, cli.starts, cli.package.as_deref(), extension)
-            .context("cannot take the screen")?;
+        let device = Kindle::open(
+            &hear,
+            is_upside_down(),
+            cli.starts,
+            cli.package.as_deref(),
+            extension,
+        )
+        .context("cannot take the screen")?;
         let gives_drive = follows_cable
             && Drive::find()
                 .inspect_err(|error| warn!(%error, "a computer cannot have the drive"))

@@ -18,12 +18,19 @@ use bathynomos_paper::device::{Event, Tell};
 struct Axis {
     panel: i32,
     screen: i32,
+    /// The panel counts from the other end.
+    is_turned: bool,
 }
 
 impl Axis {
     fn on_screen(self, value: i32) -> i32 {
         let value = i64::from(value) * i64::from(self.screen) / i64::from(self.panel.max(1));
-        i32::try_from(value).map_or(0, |value| value.clamp(0, self.screen))
+        let value = i32::try_from(value).map_or(0, |value| value.clamp(0, self.screen));
+        if self.is_turned {
+            self.screen - value
+        } else {
+            value
+        }
     }
 }
 
@@ -135,16 +142,25 @@ impl Fingers {
     }
 }
 
-/// Keeps what the finger does from the system.
-pub struct Grip(Device);
+/// Keeps what the finger does, and the buttons, from the system.
+#[derive(Default)]
+pub struct Grip(Vec<Device>);
 
 impl Grip {
+    /// Holds this one too, which stays with whoever waits on it.
+    pub fn hold(&mut self, device: &Device) -> io::Result<()> {
+        let mut same = Device::from_fd(device.as_fd().try_clone_to_owned()?)?;
+        same.grab()?;
+        self.0.push(same);
+        Ok(())
+    }
+
     pub fn take(&mut self) -> io::Result<()> {
-        self.0.grab()
+        self.0.iter_mut().try_for_each(Device::grab)
     }
 
     pub fn release(&mut self) -> io::Result<()> {
-        self.0.ungrab()
+        self.0.iter_mut().try_for_each(Device::ungrab)
     }
 }
 
@@ -157,7 +173,7 @@ fn largest(panel: &Device, axis: AbsoluteAxisCode) -> io::Result<i32> {
 
 /// Tells what the finger does, on a thread of its own, and only to the application
 /// until the grip is released.
-pub fn follow((width, height): (u16, u16), tell: Tell) -> io::Result<Grip> {
+pub fn follow((width, height): (u16, u16), is_upside_down: bool, tell: Tell) -> io::Result<Grip> {
     let is_panel = |device: &Device| {
         let axes = device.supported_absolute_axes();
         axes.is_some_and(|axes| axes.contains(AbsoluteAxisCode::ABS_MT_POSITION_X))
@@ -170,13 +186,13 @@ pub fn follow((width, height): (u16, u16), tell: Tell) -> io::Result<Grip> {
         Ok(Axis {
             panel: largest(&panel, code)?,
             screen: i32::from(size) - 1,
+            is_turned: is_upside_down,
         })
     };
     let across = axis(AbsoluteAxisCode::ABS_MT_POSITION_X, width)?;
     let down = axis(AbsoluteAxisCode::ABS_MT_POSITION_Y, height)?;
-    // The same opening of the panel, which the thread below waits on.
-    let mut grip = Grip(Device::from_fd(panel.as_fd().try_clone_to_owned()?)?);
-    grip.take()?;
+    let mut grip = Grip::default();
+    grip.hold(&panel)?;
     let mut fingers = Fingers::default();
     let hear = Arc::clone(&tell);
     let mut follow = move || -> io::Result<()> {
@@ -314,13 +330,15 @@ mod tests {
 
     #[test]
     fn the_panel_is_as_large_as_the_screen() {
-        let axis = Axis {
-            panel: 4095,
-            screen: 1235,
+        let on_screen = |is_turned| {
+            let axis = Axis {
+                panel: 4095,
+                screen: 1235,
+                is_turned,
+            };
+            [0, 4095, 5000].map(|at| axis.on_screen(at))
         };
-        assert_eq!(
-            [0, 4095, 5000].map(|at| axis.on_screen(at)),
-            [0, 1235, 1235]
-        );
+        assert_eq!(on_screen(false), [0, 1235, 1235]);
+        assert_eq!(on_screen(true), [1235, 0, 0]);
     }
 }

@@ -151,7 +151,8 @@ pub struct Bluetooth {
 /// In the steps of the device, from 0 to [`Device::most_light`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Light {
-    pub brightness: u8,
+    /// `None` where the screen has no light.
+    pub brightness: Option<u8>,
     /// `None` where the light has one colour.
     pub warmth: Option<u8>,
 }
@@ -163,6 +164,8 @@ pub enum Event {
     /// Two fingers went apart, or closer, around this place. What the first of them does
     /// until it leaves is of the same gesture.
     Pinch { around: (i32, i32), is_apart: bool },
+    /// A button beside the screen turns the page.
+    Turn { is_forward: bool },
     /// The battery, the charger or the network is not what it was.
     Status,
     /// The power button is held.

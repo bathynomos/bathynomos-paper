@@ -171,6 +171,8 @@ trap 'exit 1' HUP INT TERM
 # It would give the drive to a computer while the books are read: Paper lets go of them
 # first.
 has_drive=$(lipc-get-prop com.lab126.volumd driveModeState)
+# The picture stays as the Kindle is held now, while the finger is told as if it were upright.
+[ "$(lipc-get-prop com.lab126.winmgr orientation)" != D ] || export PAPER_HELD=down
 killall -STOP volumd
 # The menu that started this has closed.
 sleep 1
