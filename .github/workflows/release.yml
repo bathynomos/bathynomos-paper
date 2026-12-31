@@ -49,8 +49,12 @@ jobs:
             echo "> [!WARNING]"
             echo "> Before installing it, read [on which devices it was tried](https://github.com/$GITHUB_REPOSITORY#devices)."
           } >> new.md
+          # The versions up to 0.12 only find the next one by the name without its number.
+          versioned=${FILE%.zip}-$version.zip
+          cp "$FILE" "$versioned"
+          cp "$FILE.sig" "$versioned.sig"
           for language in changelog/*; do
             cp "$language" "changelog-${language#*/}"
           done
-          gh release create "v${version:?}" "$FILE"* changelog-* \
+          gh release create "v${version:?}" "${FILE%.zip}"* changelog-* \
             --target "$GITHUB_SHA" --title "BathynomOS Paper $version" --notes-file new.md
