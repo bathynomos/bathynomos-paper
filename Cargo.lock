@@ -158,7 +158,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 [[package]]
 name = "bathynomos-audio-core"
 version = "0.4.9"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=df4ae64c5f4dc92f8ee94114c419a8a85a92ca42#df4ae64c5f4dc92f8ee94114c419a8a85a92ca42"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=aa6ca0f4166f77bca99aa86cf5d81eaef757744a#aa6ca0f4166f77bca99aa86cf5d81eaef757744a"
 dependencies = [
  "bathynomos-kit",
  "jiff",
@@ -211,7 +211,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-kit"
 version = "0.4.9"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=df4ae64c5f4dc92f8ee94114c419a8a85a92ca42#df4ae64c5f4dc92f8ee94114c419a8a85a92ca42"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=aa6ca0f4166f77bca99aa86cf5d81eaef757744a#aa6ca0f4166f77bca99aa86cf5d81eaef757744a"
 dependencies = [
  "bathynomos-controller",
  "fs4",
@@ -234,7 +234,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-novel"
 version = "0.4.9"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=df4ae64c5f4dc92f8ee94114c419a8a85a92ca42#df4ae64c5f4dc92f8ee94114c419a8a85a92ca42"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=aa6ca0f4166f77bca99aa86cf5d81eaef757744a#aa6ca0f4166f77bca99aa86cf5d81eaef757744a"
 dependencies = [
  "hypher",
  "image",
@@ -297,7 +297,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-reader-core"
 version = "0.4.9"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=df4ae64c5f4dc92f8ee94114c419a8a85a92ca42#df4ae64c5f4dc92f8ee94114c419a8a85a92ca42"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=aa6ca0f4166f77bca99aa86cf5d81eaef757744a#aa6ca0f4166f77bca99aa86cf5d81eaef757744a"
 dependencies = [
  "base64 0.22.1",
  "bathynomos-book-files",
@@ -329,7 +329,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-reader-pdf"
 version = "0.4.9"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=df4ae64c5f4dc92f8ee94114c419a8a85a92ca42#df4ae64c5f4dc92f8ee94114c419a8a85a92ca42"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=aa6ca0f4166f77bca99aa86cf5d81eaef757744a#aa6ca0f4166f77bca99aa86cf5d81eaef757744a"
 dependencies = [
  "anyhow",
  "hayro",

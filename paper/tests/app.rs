@@ -1409,6 +1409,7 @@ fn account() -> serde_json::Value {
     serde_json::json!({
         "kind": "komga",
         "address": NOBODY,
+        "side": "home",
         "name": "reader",
         "key": "none",
     })
@@ -1558,6 +1559,7 @@ fn listener(address: &str) -> serde_json::Value {
     serde_json::json!({
         "kind": "jellyfin",
         "address": address,
+        "side": "home",
         "name": "reader",
         "key": {
             "address": address,
