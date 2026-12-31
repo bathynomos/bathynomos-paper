@@ -1060,6 +1060,8 @@ fn an_audiobook_goes_on_until_its_headphones_leave() -> anyhow::Result<()> {
     let is_lent = false;
     run.happen
         .send(Happening::Device(Event::Asleep { is_lent }))?;
+    // The picture is over the player.
+    run.wait_for(play, 255)?;
     stop(20)?;
     run.wait_until("the device goes on", || {
         run.put_off.load(Ordering::Relaxed) == 1
