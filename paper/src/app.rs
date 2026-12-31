@@ -975,10 +975,12 @@ impl<D: Device> App<D> {
         if self.finishing.is_due(now) {
             let under_way = self.library.underway();
             let is_copying = under_way.is_some_and(|it| matches!(it.progress, Going::Copying(_)));
+            let bluetooth = self.now.status.bluetooth.as_ref();
+            let is_listening = bluetooth.is_some_and(|it| it.is_listening);
             let (battery, is_charging) = (self.now.status.battery, self.now.status.is_charging);
             if self
                 .finishing
-                .goes_on(now, is_copying, battery, is_charging)
+                .goes_on(now, is_copying || is_listening, battery, is_charging)
             {
                 self.device.put_off_stop(PUT_OFF);
             }
@@ -1374,6 +1376,10 @@ impl<D: Device> App<D> {
             (Devices::Connect, Some(nearby)) => self.device.connect(&nearby.address),
             (Devices::Disconnect, Some(nearby)) => self.device.disconnect(&nearby.address),
             (Devices::Forget, Some(nearby)) => self.device.forget_nearby(&nearby.address),
+            (Devices::Listen, Some(nearby)) => {
+                self.device.listen(!bluetooth.is_listening);
+                self.nearby = Some(nearby);
+            }
             (Devices::PlaySound, Some(nearby)) => {
                 self.device.play_sound();
                 // The reader may want to hear it again.

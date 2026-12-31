@@ -18,6 +18,8 @@ mod framework;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod lipc;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
+mod listening;
+#[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod screen;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod system;

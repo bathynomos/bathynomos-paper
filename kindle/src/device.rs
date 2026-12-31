@@ -162,6 +162,10 @@ impl Device for Kindle {
         self.system.bluetooth.play_sound();
     }
 
+    fn listen(&mut self, is_on: bool) {
+        self.system.bluetooth.listen(is_on);
+    }
+
     fn set_time(&mut self, time: Timestamp) {
         system::set_time(time);
     }

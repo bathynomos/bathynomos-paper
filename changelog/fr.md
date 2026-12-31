@@ -1,5 +1,12 @@
 # Nouveautés
 
+## 0.9.0
+
+### Paper
+
+- Votre temps de lecture est gardé jour par jour, seulement sur l’appareil. Paramètres, Lecture permet de l’arrêter ou de l’effacer.
+- Un essai d’une heure, dans la fiche du casque, joue des notes douces pendant que l’appareil paraît en veille.
+
 ## 0.8.0
 
 ### Paper

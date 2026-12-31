@@ -9,6 +9,8 @@ Paper is to play audiobooks and podcasts, and later to hear a page turner. A Kin
 - **Paper drives `com.lab126.btfd`**, the service of `acsbtfd`, by its properties, and replaces nothing of it. The orders and the events are those of the maker's own page.
 - **It is turned on for a use**, which the service counts: 2 for audiobooks, refused to a Kindle that has none (`isAudibleAvailable`), and 1 for the spoken interface. Paper asks for the first where it can, for the second if that did nothing, and turns both off.
 - **A sound is given to `mplay`**, the player of the system, which gives it to the mixer.
+- **A sound without an end is given to GStreamer**, which the system has too, as samples in its input: `mplay` moves about in its file, and takes no pipe. Paper decodes, the system plays.
+- **Listening goes on while the device seems to sleep**, as what is downloaded does: Paper puts off its stop (`deferSuspend`), which the maker's own player also does.
 - **The volume is that of `audiomgrd`** (`speakerVolume`), in its eight steps. The system keeps it, and Paper does not.
 - **What a device is** comes from the class that it tells, which the system keeps in `bt_config.conf`: the service lists only a name and an address.
 - **Bluetooth has a thread of its own**, and each step an end: the service may not answer. The commands of `lipc` give up by themselves, after twenty seconds at most. The light, the Wi-Fi and the pages never wait for it, nor does Paper wait more than two seconds for it to end.
@@ -28,6 +30,8 @@ Paper is to play audiobooks and podcasts, and later to hear a page turner. A Kin
 The service of the firmware 5.14.2 was read, and its orders played in [eink-emulator](https://github.com/katadelos/eink-emulator) with a stand-in for it: turning on and off, searching, pairing, a refusal, a connection, the sound, a service that never answers, sleep and wake. `kindle/src/bluetooth/worker.rs` has tests of the order of things. The service itself was then turned on there: it starts, and Paper tells that the radio does not follow.
 
 On a real Kindle, headphones were paired and connected, and played the short sound. The volume was then played in the emulator, with the real `audiomgrd` and without anything to hear; that and the classes were not tried on a real Kindle yet.
+
+Two minutes of sound went on in the emulator behind the picture shown asleep, past the time when the device stops. Without a radio its mixer is slower than a clock. What the emulator cannot tell is asked by a trial of an hour, on the card of the headphones: whether the connection holds, with the Wi-Fi and without, and what it takes from the battery, each minute in the log, with the buttons that are pressed. The trial goes once a real Kindle has answered.
 
 ## What would change it
 A page turner that the service cannot connect while it plays.

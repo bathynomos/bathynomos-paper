@@ -244,6 +244,7 @@ impl<B: Btfd> Worker<B> {
                 Vec::new()
             },
             volume: self.volume.filter(|_| is_on),
+            is_listening: false,
         })
     }
 

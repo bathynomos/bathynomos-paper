@@ -169,6 +169,10 @@ impl Device for Screen {
 
     fn play_sound(&mut self) {}
 
+    fn listen(&mut self, is_on: bool) {
+        self.bluetooth().is_listening = is_on;
+    }
+
     fn set_time(&mut self, _: Timestamp) {}
 
     fn sleep(&mut self) {}
@@ -801,21 +805,24 @@ fn headphones_are_found_connected_and_left() -> anyhow::Result<()> {
     run.wait_for(under_found, 187)?;
     assert_eq!(link(), Some(Link::Apart));
     run.tap(found)?;
-    // Connected, it has a card: its edge, then its second button.
-    let (edge, louder, disconnect) = ((169, 824), (890, 659), (618, 879));
+    // Connected, it has a card: its edge, then its second and third buttons.
+    let (edge, louder) = ((169, 824), (890, 604));
+    let (listen, disconnect) = ((618, 824), (618, 934));
     run.wait_for((1009, 730), 85)?;
     assert_eq!(link(), Some(Link::Connected));
     run.tap(found)?;
     run.wait_for(edge, 0)?;
     run.tap(louder)?;
     // The fifth of its blocks.
-    run.wait_for((640, 659), 0)?;
+    run.wait_for((640, 604), 0)?;
     assert_eq!(bluetooth().volume, Some(5));
+    run.tap(listen)?;
     run.tap(disconnect)?;
     run.wait_for(edge, 255)?;
+    assert!(bluetooth().is_listening);
     // One that refuses can still be forgotten.
     assert_eq!(link(), Some(Link::Refused));
-    // Its card has a button less, and no volume.
+    // Its card has two buttons less, and no volume.
     let (edge, forget) = ((271, 824), (618, 872));
     run.tap(found)?;
     run.wait_for(edge, 0)?;
@@ -842,6 +849,42 @@ fn headphones_are_found_connected_and_left() -> anyhow::Result<()> {
     run.tap((804, 170))?;
     run.wait_for((772, 170), 0)?;
     assert!(bluetooth().is_on);
+    run.quit()
+}
+
+#[test]
+fn the_reader_turns_the_history_off_and_erases_it() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    let activity = kept.join("activity");
+    fs::create_dir_all(&activity)?;
+    fs::create_dir_all(&books)?;
+    let month = activity.join("2026-12.json");
+    fs::write(&month, "{}")?;
+    let run = Run::start(&kept, &books);
+    run.wait_for((167, 1518), 0)?;
+    run.tap(SETTINGS)?;
+    run.wait_for(ON_SETTINGS, 0)?;
+    run.tap((400, 718))?;
+    let (keeps, erase) = ((1124, 878), (1100, 994));
+    run.wait_for(keeps, 0)?;
+    run.tap(keeps)?;
+    run.wait_for(keeps, 255)?;
+    run.tap(erase)?;
+    run.wait_for((101, 824), 0)?;
+    // At the right of the one that changes nothing.
+    run.tap((464, 872))?;
+    run.wait_for((101, 824), 255)?;
+    run.quit()?;
+    assert!(!month.exists());
+
+    // The choice is kept.
+    let run = Run::start(&kept, &books);
+    run.wait_for((167, 1518), 0)?;
+    run.tap(SETTINGS)?;
+    run.wait_for(ON_SETTINGS, 0)?;
+    run.tap((400, 718))?;
+    run.wait_for(keeps, 255)?;
     run.quit()
 }
 

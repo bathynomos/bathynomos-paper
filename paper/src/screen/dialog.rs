@@ -41,6 +41,7 @@ fn question(state: &State, dialog: Dialog, words: &Words) -> Option<Question> {
     };
     let question = match dialog {
         Dialog::Quit => ask(words.original_question, "", &[words.cancel, words.go_back]),
+        Dialog::EraseHistory => ask(words.erase_question, "", &[words.cancel, words.erase]),
         // It has a page of its own.
         Dialog::Server(_) => return None,
         Dialog::SignOut(server) | Dialog::Replace(server) => {
@@ -165,9 +166,16 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     } else if let Some(nearby) = scene.nearby {
         let forget = (words.forget, Devices::Forget);
         let is_connected = nearby.link == Link::Connected;
+        let bluetooth = scene.now.status.bluetooth.as_ref();
+        let listen = if bluetooth.is_some_and(|it| it.is_listening) {
+            words.stop_listening
+        } else {
+            words.listen
+        };
         let answers = if is_connected {
             vec![
                 (words.test_sound, Devices::PlaySound),
+                (listen, Devices::Listen),
                 (words.disconnect, Devices::Disconnect),
                 forget,
             ]
