@@ -17,6 +17,7 @@ use tracing::warn;
 use crate::bluetooth::Service;
 use crate::cover::Cover;
 use crate::finger::Grip;
+use crate::hold::Hold;
 use crate::lipc::{self, Property, Table, Value, Watch};
 use bathynomos_paper::device::{Event, Found, Joining, Light, Network, Status, Tell, Wifi};
 
@@ -24,7 +25,6 @@ const BATTERY: Property = Property::new("com.lab126.powerd", "battLevel");
 /// Told for as long as there is a cable, with a battery that is full too.
 pub const CHARGING: Property = Property::new("com.lab126.powerd", "isCharging");
 const BRIGHTNESS: Property = Property::new("com.lab126.powerd", "flIntensity");
-/// That a Kindle whose light has one colour tells nothing here is unverified.
 const WARMTH: Property = Property::new("com.lab126.powerd", "currentAmberLevel");
 /// Whatever it is set to, the time before the device sleeps starts again.
 const STAY_AWAKE: Property = Property::new("com.lab126.powerd", "touchScreenSaverTimeout");
@@ -279,7 +279,7 @@ fn light() -> Light {
         Some(u8::try_from(step).map_or(0, |step| step.min(MOST_LIGHT)))
     };
     Light {
-        brightness: step(BRIGHTNESS).unwrap_or(0),
+        brightness: step(BRIGHTNESS),
         warmth: step(WARMTH),
     }
 }
@@ -380,6 +380,7 @@ struct Worker {
     waiting: VecDeque<Order>,
     grip: Grip,
     cover: Cover,
+    hold: Hold,
     /// Whether the system has the screen and the finger.
     is_lent: bool,
     /// The button that has it sleep would then wake it.
@@ -451,11 +452,13 @@ impl Worker {
             Order::StayAwake => STAY_AWAKE.set(1),
             Order::GoOn(seconds) => GO_ON.set(seconds),
             Order::Light(light) => {
-                if light.brightness != self.light.brightness {
-                    BRIGHTNESS.set(light.brightness.into());
-                }
-                if let Some(warmth) = light.warmth.filter(|_| light.warmth != self.light.warmth) {
-                    WARMTH.set(warmth.into());
+                for (property, step, last) in [
+                    (BRIGHTNESS, light.brightness, self.light.brightness),
+                    (WARMTH, light.warmth, self.light.warmth),
+                ] {
+                    if let Some(step) = step.filter(|_| step != last) {
+                        property.set(step.into());
+                    }
                 }
                 self.light = light;
             }
@@ -534,6 +537,7 @@ impl Worker {
         if !self.wait_for_waking() {
             return false;
         }
+        self.hold.look();
         lipc::run("killall", &["-STOP", WINDOWS]);
         if let Err(error) = self.cover.lay_again() {
             warn!(%error, "the system may draw over the pages");
@@ -644,7 +648,7 @@ impl Worker {
 
 impl System {
     /// Lends it the screen and the finger while it sleeps, for a reader with a code.
-    pub fn start(grip: Grip, cover: Cover, tell: &Tell) -> io::Result<Self> {
+    pub fn start(grip: Grip, cover: Cover, hold: Hold, tell: &Tell) -> io::Result<Self> {
         let first = Known {
             status: status(),
             light: light(),
@@ -658,6 +662,7 @@ impl System {
             waiting: VecDeque::new(),
             grip,
             cover,
+            hold,
             is_lent: false,
             is_asleep: false,
             light,
@@ -817,7 +822,7 @@ mod tests {
 
     const fn light(brightness: u8) -> Order {
         Order::Light(Light {
-            brightness,
+            brightness: Some(brightness),
             warmth: None,
         })
     }

@@ -11,6 +11,7 @@ use bathynomos_ink::touch::{Phase, Touch};
 use evdev::{AbsoluteAxisCode, Device, EventSummary, KeyCode, SynchronizationCode};
 use tracing::error;
 
+use crate::hold::Hold;
 use bathynomos_paper::device::{Event, Tell};
 
 /// The largest value of an axis of the panel, and that of the screen.
@@ -24,6 +25,23 @@ impl Axis {
     fn on_screen(self, value: i32) -> i32 {
         let value = i64::from(value) * i64::from(self.screen) / i64::from(self.panel.max(1));
         i32::try_from(value).map_or(0, |value| value.clamp(0, self.screen))
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Panel {
+    across: Axis,
+    down: Axis,
+}
+
+impl Panel {
+    fn on_screen(self, (x, y): (i32, i32), is_upside_down: bool) -> (i32, i32) {
+        let (x, y) = (self.across.on_screen(x), self.down.on_screen(y));
+        if is_upside_down {
+            (self.across.screen - x, self.down.screen - y)
+        } else {
+            (x, y)
+        }
     }
 }
 
@@ -135,16 +153,25 @@ impl Fingers {
     }
 }
 
-/// Keeps what the finger does from the system.
-pub struct Grip(Device);
+/// Keeps what the finger does, and the buttons, from the system.
+#[derive(Default)]
+pub struct Grip(Vec<Device>);
 
 impl Grip {
+    /// Holds this one too, which stays with whoever waits on it.
+    pub fn hold(&mut self, device: &Device) -> io::Result<()> {
+        let mut same = Device::from_fd(device.as_fd().try_clone_to_owned()?)?;
+        same.grab()?;
+        self.0.push(same);
+        Ok(())
+    }
+
     pub fn take(&mut self) -> io::Result<()> {
-        self.0.grab()
+        self.0.iter_mut().try_for_each(Device::grab)
     }
 
     pub fn release(&mut self) -> io::Result<()> {
-        self.0.ungrab()
+        self.0.iter_mut().try_for_each(Device::ungrab)
     }
 }
 
@@ -157,7 +184,7 @@ fn largest(panel: &Device, axis: AbsoluteAxisCode) -> io::Result<i32> {
 
 /// Tells what the finger does, on a thread of its own, and only to the application
 /// until the grip is released.
-pub fn follow((width, height): (u16, u16), tell: Tell) -> io::Result<Grip> {
+pub fn follow((width, height): (u16, u16), hold: Hold, tell: Tell) -> io::Result<Grip> {
     let is_panel = |device: &Device| {
         let axes = device.supported_absolute_axes();
         axes.is_some_and(|axes| axes.contains(AbsoluteAxisCode::ABS_MT_POSITION_X))
@@ -172,11 +199,12 @@ pub fn follow((width, height): (u16, u16), tell: Tell) -> io::Result<Grip> {
             screen: i32::from(size) - 1,
         })
     };
-    let across = axis(AbsoluteAxisCode::ABS_MT_POSITION_X, width)?;
-    let down = axis(AbsoluteAxisCode::ABS_MT_POSITION_Y, height)?;
-    // The same opening of the panel, which the thread below waits on.
-    let mut grip = Grip(Device::from_fd(panel.as_fd().try_clone_to_owned()?)?);
-    grip.take()?;
+    let places = Panel {
+        across: axis(AbsoluteAxisCode::ABS_MT_POSITION_X, width)?,
+        down: axis(AbsoluteAxisCode::ABS_MT_POSITION_Y, height)?,
+    };
+    let mut grip = Grip::default();
+    grip.hold(&panel)?;
     let mut fingers = Fingers::default();
     let hear = Arc::clone(&tell);
     let mut follow = move || -> io::Result<()> {
@@ -186,15 +214,13 @@ pub fn follow((width, height): (u16, u16), tell: Tell) -> io::Result<Grip> {
                     EventSummary::AbsoluteAxis(_, code, value) => fingers.go(code, value),
                     EventSummary::Key(_, KeyCode::BTN_TOUCH, 0) => fingers.lift(),
                     EventSummary::Synchronization(_, SynchronizationCode::SYN_REPORT, _) => {
-                        for touch in fingers.report() {
-                            let touch = Touch {
-                                x: across.on_screen(touch.x),
-                                y: down.on_screen(touch.y),
-                                ..touch
-                            };
+                        let is_upside_down = hold.is_upside_down();
+                        let screen = |x, y| places.on_screen((x, y), is_upside_down);
+                        for Touch { phase, x, y } in fingers.report() {
+                            let (x, y) = screen(x, y);
+                            let touch = Touch { phase, x, y };
                             hear(Event::Touch(touch, Instant::now()));
                         }
-                        let screen = |x, y| (across.on_screen(x), down.on_screen(y));
                         if let Some((around, is_apart)) = fingers.pinch(screen) {
                             hear(Event::Pinch { around, is_apart });
                         }
@@ -313,14 +339,19 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_is_as_large_as_the_screen() {
-        let axis = Axis {
-            panel: 4095,
-            screen: 1235,
+    fn the_panel_is_as_large_as_the_screen_and_turns_with_it() {
+        let axis = |panel, screen| Axis { panel, screen };
+        let panel = Panel {
+            across: axis(4095, 1235),
+            down: axis(8191, 1647),
         };
-        assert_eq!(
-            [0, 4095, 5000].map(|at| axis.on_screen(at)),
-            [0, 1235, 1235]
-        );
+        for (place, upright, turned) in [
+            ((0, 0), (0, 0), (1235, 1647)),
+            ((4095, 0), (1235, 0), (0, 1647)),
+            ((5000, 9000), (1235, 1647), (0, 0)),
+        ] {
+            assert_eq!(panel.on_screen(place, false), upright);
+            assert_eq!(panel.on_screen(place, true), turned);
+        }
     }
 }

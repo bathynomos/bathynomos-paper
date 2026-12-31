@@ -4,6 +4,8 @@
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod bluetooth;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
+mod buttons;
+#[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod chime;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod cover;
@@ -15,6 +17,8 @@ mod drive;
 mod finger;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod framework;
+#[cfg(all(target_os = "linux", target_arch = "arm"))]
+mod hold;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod lipc;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
@@ -34,6 +38,7 @@ mod run {
 
     use crate::device::Kindle;
     use crate::drive::{self, Drive, PORT};
+    use crate::hold::{self, Hold};
     use crate::lipc;
     use anyhow::{Context, anyhow, ensure};
     use bathynomos_paper::app::{self, App, End, Happening};
@@ -86,6 +91,13 @@ mod run {
     /// have it now. Versions that know nothing of it are not disturbed.
     const CABLE: &str = "PAPER_CABLE";
 
+    /// What the window manager told `start.sh` of the way the Kindle is held.
+    const HELD: &str = "PAPER_HELD";
+
+    fn hold() -> Hold {
+        Hold::new(env::var(HELD).is_ok_and(|held| held == hold::DOWN))
+    }
+
     pub fn run() -> anyhow::Result<End> {
         let cli = Cli::parse();
         let locale = env::var("LANG").unwrap_or_default();
@@ -108,8 +120,8 @@ mod run {
         let hear: Tell = Arc::new(move |event| {
             hear.send(Some(event)).ok();
         });
-        let device =
-            Kindle::open(&hear, Vec::new(), None, None).context("cannot take the screen")?;
+        let device = Kindle::open(&hear, &hold(), Vec::new(), None, None)
+            .context("cannot take the screen")?;
         let mut waiting = Waiting::start(device, words, &cli.kept)?;
         let _watch = lipc::watch(PORT, "usbUnconfigured", move |event| {
             if event.is_some() {
@@ -161,8 +173,14 @@ mod run {
         });
         // What is kept is in the extension, wherever the package opens from.
         let extension = cli.package.as_ref().and(cli.kept.parent());
-        let device = Kindle::open(&hear, cli.starts, cli.package.as_deref(), extension)
-            .context("cannot take the screen")?;
+        let device = Kindle::open(
+            &hear,
+            &hold(),
+            cli.starts,
+            cli.package.as_deref(),
+            extension,
+        )
+        .context("cannot take the screen")?;
         let gives_drive = follows_cable
             && Drive::find()
                 .inspect_err(|error| warn!(%error, "a computer cannot have the drive"))

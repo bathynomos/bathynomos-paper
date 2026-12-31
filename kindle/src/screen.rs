@@ -35,6 +35,9 @@ unsafe extern "C" {
     ) -> c_int;
 }
 
+/// Of a pixel on a screen in colour: blue, green, red, and an opaque alpha.
+const COLOUR: usize = 4;
+
 /// The ink does not move for less than this, across or down.
 const LEAST: i32 = 2;
 
@@ -50,6 +53,8 @@ pub struct Screen {
     width: u16,
     height: u16,
     stride: usize,
+    /// In bytes: one of grey, or `COLOUR`.
+    pixel: usize,
     is_inverted: bool,
     /// Of `open`.
     pixels: &'static mut [u8],
@@ -67,7 +72,12 @@ impl Screen {
         let stride = about.stride as usize;
         let width = u16::try_from(about.width).map_err(|_| unsupported())?;
         let height = u16::try_from(about.height).map_err(|_| unsupported())?;
-        if about.depth != 8 || stride < usize::from(width) {
+        let pixel = match about.depth {
+            8 => 1,
+            32 => COLOUR,
+            _ => return Err(unsupported()),
+        };
+        if stride < usize::from(width) * pixel {
             return Err(unsupported());
         }
         let mut size = 0;
@@ -83,6 +93,7 @@ impl Screen {
             width,
             height,
             stride,
+            pixel,
             is_inverted: about.is_inverted,
             pixels,
             open,
@@ -108,9 +119,15 @@ impl Screen {
         );
         for y in area.y..area.bottom() {
             let row = canvas.row(y, area.x, area.right());
-            let start = y as usize * self.stride + area.x as usize;
-            let shown = &mut self.pixels[start..start + row.len()];
-            shown.copy_from_slice(row);
+            let start = y as usize * self.stride + area.x as usize * self.pixel;
+            let shown = &mut self.pixels[start..start + row.len() * self.pixel];
+            if self.pixel == COLOUR {
+                for (pixel, &grey) in shown.chunks_exact_mut(COLOUR).zip(row) {
+                    pixel.copy_from_slice(&[grey, grey, grey, u8::MAX]);
+                }
+            } else {
+                shown.copy_from_slice(row);
+            }
             if self.is_inverted {
                 shown.iter_mut().for_each(|pixel| *pixel = WHITE - *pixel);
             }

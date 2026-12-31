@@ -1,5 +1,14 @@
 # Nouveautés
 
+## 0.10.0
+
+### Paper
+
+- Les boutons de page des Kindle qui en ont tournent les pages.
+- Paper s’ouvre sur les Kindle à écran couleur, en nuances de gris pour l’instant.
+- Sur une Oasis tenue à l’envers à l’ouverture de Paper, le toucher et les boutons de page répondent dans le bon sens.
+- Un Kindle sans éclairage n’en montre plus le réglage.
+
 ## 0.9.0
 
 ### Paper
