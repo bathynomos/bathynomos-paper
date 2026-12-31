@@ -1635,3 +1635,47 @@ fn the_reader_decides_what_opens_at_start_and_uninstalls() -> anyhow::Result<()>
     assert_eq!(run.end()?, End::Removed);
     Ok(())
 }
+
+#[test]
+fn the_reader_names_the_device_or_gives_it_up() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    fs::create_dir_all(&books)?;
+    link(&kept, NOBODY)?;
+    let file = kept.join("servers.json");
+    let mut servers: serde_json::Value = serde_json::from_slice(&fs::read(&file)?)?;
+    servers[0]["account"]["other"] = "http://100.64.0.2".into();
+    fs::write(&file, servers.to_string())?;
+
+    let run = Run::start(&kept, &books);
+    run.wait_for((117, 1518), 0)?;
+    run.tap(SETTINGS)?;
+    run.wait_for(ON_SETTINGS, 0)?;
+    run.tap((1134, 578))?;
+    let (link, server) = ((179, 613), (1134, 460));
+    run.wait_for(link, 0)?;
+    run.tap(server)?;
+    let sign_out = (57, 1322);
+    run.wait_for(sign_out, 0)?;
+    let (keyboard, cancel, done) = ((118, 1430), (190, 170), (1034, 1562));
+    // The button above it asks for the name of the server, and only that.
+    run.tap((1066, 982))?;
+    run.wait_for(keyboard, 0)?;
+    run.tap(cancel)?;
+    run.wait_for(link, 0)?;
+    run.tap(server)?;
+    run.wait_for(sign_out, 0)?;
+    let rename = (1066, 1146);
+    run.tap(rename)?;
+    run.wait_for(keyboard, 0)?;
+    run.tap(cancel)?;
+    run.wait_for(sign_out, 0)?;
+    run.tap(rename)?;
+    run.wait_for(keyboard, 0)?;
+    run.tap(done)?;
+    run.wait_for(sign_out, 0)?;
+    run.quit()?;
+    let kept: serde_json::Value = serde_json::from_slice(&fs::read(kept.join("options.json"))?)?;
+    assert_eq!(kept["name"], "bathynomos-paper");
+    Ok(())
+}
