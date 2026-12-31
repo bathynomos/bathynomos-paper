@@ -158,7 +158,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 [[package]]
 name = "bathynomos-audio-core"
 version = "0.4.9"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=442562f26882bf935ad52f75f3c930577fcb1a94#442562f26882bf935ad52f75f3c930577fcb1a94"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=c24a305c93b36aa37ac593e15a3b3bc8c16a8352#c24a305c93b36aa37ac593e15a3b3bc8c16a8352"
 dependencies = [
  "bathynomos-kit",
  "jiff",
@@ -201,7 +201,7 @@ dependencies = [
 
 [[package]]
 name = "bathynomos-ink"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "bathynomos-reader-core",
  "kurbo",
@@ -211,7 +211,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-kit"
 version = "0.4.9"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=442562f26882bf935ad52f75f3c930577fcb1a94#442562f26882bf935ad52f75f3c930577fcb1a94"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=c24a305c93b36aa37ac593e15a3b3bc8c16a8352#c24a305c93b36aa37ac593e15a3b3bc8c16a8352"
 dependencies = [
  "bathynomos-controller",
  "fs4",
@@ -234,7 +234,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-novel"
 version = "0.4.9"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=442562f26882bf935ad52f75f3c930577fcb1a94#442562f26882bf935ad52f75f3c930577fcb1a94"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=c24a305c93b36aa37ac593e15a3b3bc8c16a8352#c24a305c93b36aa37ac593e15a3b3bc8c16a8352"
 dependencies = [
  "hypher",
  "image",
@@ -248,7 +248,7 @@ dependencies = [
 
 [[package]]
 name = "bathynomos-paper"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "anyhow",
  "bathynomos-audio-core",
@@ -277,7 +277,7 @@ dependencies = [
 
 [[package]]
 name = "bathynomos-paper-kindle"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "anyhow",
  "bathynomos-ink",
@@ -297,7 +297,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-reader-core"
 version = "0.4.9"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=442562f26882bf935ad52f75f3c930577fcb1a94#442562f26882bf935ad52f75f3c930577fcb1a94"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=c24a305c93b36aa37ac593e15a3b3bc8c16a8352#c24a305c93b36aa37ac593e15a3b3bc8c16a8352"
 dependencies = [
  "base64 0.22.1",
  "bathynomos-book-files",
@@ -329,7 +329,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-reader-pdf"
 version = "0.4.9"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=442562f26882bf935ad52f75f3c930577fcb1a94#442562f26882bf935ad52f75f3c930577fcb1a94"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=c24a305c93b36aa37ac593e15a3b3bc8c16a8352#c24a305c93b36aa37ac593e15a3b3bc8c16a8352"
 dependencies = [
  "anyhow",
  "hayro",
@@ -341,7 +341,7 @@ dependencies = [
 
 [[package]]
 name = "bathynomos-sound"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "symphonia",
  "tempfile",
@@ -3063,7 +3063,7 @@ checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
 
 [[package]]
 name = "xtask"
-version = "0.14.0"
+version = "0.15.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
