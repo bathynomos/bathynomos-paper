@@ -722,8 +722,10 @@ fn a_book_that_is_resumed_shows_its_cover_first_if_it_is_wanted() -> anyhow::Res
     run.tap(SETTINGS)?;
     run.wait_for(ON_SETTINGS, 0)?;
     run.tap((1110, 718))?;
+    // The settings may be drawn once more before that page.
+    let back = (57, 170);
+    run.wait_for(back, 0)?;
     let switch = (1124, 415);
-    run.wait_for(switch, 255)?;
     run.tap(switch)?;
     run.wait_for(switch, 0)?;
     run.tap((150, 1540))?;
