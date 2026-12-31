@@ -6,6 +6,7 @@
 
 - Votre temps de lecture est gardé jour par jour, seulement sur l’appareil. Paramètres, Lecture permet de l’arrêter ou de l’effacer.
 - Un essai d’une heure, dans la fiche du casque, joue des notes douces pendant que l’appareil paraît en veille.
+- Paper ne prend plus qu’une ligne dans KUAL, qui contient toutes ses entrées.
 
 ## 0.8.0
 

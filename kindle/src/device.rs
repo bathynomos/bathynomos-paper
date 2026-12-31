@@ -21,8 +21,14 @@ use crate::screen::Screen;
 use crate::system::{self, MOST_LIGHT, System};
 use bathynomos_paper::device::{Address, Device, Light, Refresh, Status, Tell};
 
-/// What opens Paper: it follows the version that is fetched.
-const START: &[u8] = include_bytes!("../package/extension/start.sh");
+/// What opens Paper, and its menu in KUAL: they follow the version that is fetched.
+const OPENS: [(&str, &[u8]); 2] = [
+    ("start.sh", include_bytes!("../package/extension/start.sh")),
+    (
+        "menu.json",
+        include_bytes!("../package/extension/menu.json"),
+    ),
+];
 
 /// The system only sleeps after minutes without a finger.
 const STAY_AWAKE_EVERY: Duration = Duration::from_secs(30);
@@ -59,14 +65,15 @@ impl Kindle {
     }
 }
 
-/// Puts this script in the package, if it has another. The one that runs goes on as it was.
-fn renew(package: &Path, script: &[u8]) -> io::Result<()> {
-    let file = package.join("start.sh");
-    if fs::read(&file)? == script {
+/// Has this file of the package hold this, if it does not. A script that runs goes on as it
+/// was.
+fn renew(package: &Path, (name, content): (&str, &[u8])) -> io::Result<()> {
+    let file = package.join(name);
+    if fs::read(&file)? == content {
         return Ok(());
     }
-    let new = package.join("start.sh.new");
-    fs::write(&new, script)?;
+    let new = package.join(format!("{name}.new"));
+    fs::write(&new, content)?;
     fs::set_permissions(&new, Permissions::from_mode(0o755))?;
     File::open(&new)?.sync_all()?;
     fs::rename(new, file)?;
@@ -184,10 +191,12 @@ impl Device for Kindle {
                 warn!(%error, "this start counts as a failure");
             }
         }
-        if let Some(package) = self.package.take()
-            && let Err(error) = renew(&package, START)
-        {
-            warn!(%error, "Paper opens as the version of the package does");
+        if let Some(package) = self.package.take() {
+            for part in OPENS {
+                if let Err(error) = renew(&package, part) {
+                    warn!(%error, "Paper opens as the version of the package does");
+                }
+            }
         }
     }
 
@@ -225,7 +234,7 @@ mod tests {
         let file = package.path().join("start.sh");
         fs::write(&file, "of an older version")?;
         for _ in 0..2 {
-            renew(package.path(), b"of this one")?;
+            renew(package.path(), ("start.sh", b"of this one"))?;
             assert_eq!(fs::read(&file)?, b"of this one");
         }
         assert_eq!(fs::metadata(&file)?.permissions().mode() & 0o777, 0o755);

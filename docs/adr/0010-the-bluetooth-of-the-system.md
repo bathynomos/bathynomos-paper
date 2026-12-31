@@ -31,7 +31,7 @@ The service of the firmware 5.14.2 was read, and its orders played in [eink-emul
 
 On a real Kindle, headphones were paired and connected, and played the short sound. The volume was then played in the emulator, with the real `audiomgrd` and without anything to hear; that and the classes were not tried on a real Kindle yet.
 
-Two minutes of sound went on in the emulator behind the picture shown asleep, past the time when the device stops. Without a radio its mixer is slower than a clock. What the emulator cannot tell is asked by a trial of an hour, on the card of the headphones: whether the connection holds, with the Wi-Fi and without, and what it takes from the battery, each minute in the log, with the buttons that are pressed. The trial goes once a real Kindle has answered.
+The sound went on in the emulator behind the picture shown asleep, for twenty minutes, long past the time when the device stops. Without a radio its mixer is slower than a clock. What the emulator cannot tell is asked by a trial of an hour, on the card of the headphones: whether the connection holds, with the Wi-Fi and without, and what it takes from the battery, each minute in the log, with the buttons that are pressed. The trial goes once a real Kindle has answered.
 
 ## What would change it
 A page turner that the service cannot connect while it plays.
