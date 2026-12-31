@@ -1577,6 +1577,9 @@ fn keep_server(kept: &Path, account: &serde_json::Value) -> anyhow::Result<()> {
     fs::create_dir_all(kept)?;
     let servers = serde_json::json!([{ "name": null, "account": account }]);
     fs::write(kept.join("servers.json"), servers.to_string())?;
+    // The time of the internet would come at any moment, with a question over the page.
+    let options = serde_json::json!({ "is_on_network_time": false });
+    fs::write(kept.join("options.json"), options.to_string())?;
     Ok(())
 }
 
