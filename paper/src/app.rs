@@ -33,7 +33,6 @@ use bathynomos_reader_core::state::{
     Sign, State, Subject, Top,
 };
 use bathynomos_reader_core::worker::Kept;
-use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp, Zoned};
 use tracing::{error, warn};
 
@@ -345,7 +344,6 @@ pub struct App<D> {
     minute: Instant,
     vigil: Vigil,
     time: Zoned,
-    zone: TimeZone,
     /// When the network is to be asked for the time.
     time_due: clock::Due,
     is_time_asked: bool,
@@ -463,7 +461,7 @@ impl<D: Device> App<D> {
             state.frame_novels(screen::FRAME);
             state.rest();
         });
-        let zone = clock::zone(chosen.options.zone.as_deref());
+        session.zone = clock::zone(chosen.options.zone.as_deref());
         let words = chosen.options.words(words);
         let mut app = Self {
             now: Now::of(&device),
@@ -523,7 +521,6 @@ impl<D: Device> App<D> {
             minute: Instant::now(),
             vigil: Vigil::new(Instant::now()),
             time: Zoned::now(),
-            zone,
             time_due: clock::Due::now(),
             is_time_asked: false,
             is_zone_due: false,
@@ -674,6 +671,7 @@ impl<D: Device> App<D> {
             Happening::Device(Event::Held) => {}
             Happening::Device(Event::Asleep { is_lent }) => {
                 self.rest = if is_lent { Rest::Lent } else { Rest::Shown };
+                self.session.set_down();
                 (self.held, self.now.is_open) = (None, false);
                 self.leave_question();
                 if self.has_controls() {
@@ -685,7 +683,7 @@ impl<D: Device> App<D> {
             Happening::Device(Event::Stopping) => self.finishing.end_soon(Instant::now()),
             Happening::Device(Event::Awake) => {
                 self.finishing.wake();
-                (self.rest, self.is_lost) = (Rest::Awake, true);
+                self.wake();
                 self.vigil = Vigil::new(Instant::now());
                 (self.awaited, self.is_told_to_wait) = (None, false);
                 self.look_at_status();
@@ -697,6 +695,7 @@ impl<D: Device> App<D> {
             }
             Happening::Device(Event::Emptied) if self.rest != Rest::Lent => {
                 (self.rest, self.is_lost) = (Rest::Empty, true);
+                self.session.set_down();
                 (self.held, self.now.is_open) = (None, false);
                 self.leave_question();
                 self.draw_in(Duration::ZERO);
@@ -1009,7 +1008,7 @@ impl<D: Device> App<D> {
     }
 
     fn tell_time(&mut self) {
-        let now = self.now.tell_time(self.words, &self.zone);
+        let now = self.now.tell_time(self.words, &self.session.zone);
         let second = u64::try_from(now.second()).unwrap_or(0);
         self.minute = Instant::now() + MINUTE.saturating_sub(Duration::from_secs(second));
         self.time = now;
@@ -1098,8 +1097,13 @@ impl<D: Device> App<D> {
 
     /// The device goes on after all.
     fn leave_empty(&mut self) {
-        (self.rest, self.is_lost) = (Rest::Awake, true);
+        self.wake();
         self.draw_in(Duration::ZERO);
+    }
+
+    fn wake(&mut self) {
+        (self.rest, self.is_lost) = (Rest::Awake, true);
+        self.session.pick_up();
     }
 
     fn look_at_status(&mut self) {
@@ -1908,7 +1912,7 @@ impl<D: Device> App<D> {
                 self.has_chosen(kept);
             }
             Action::Zone(zone) => {
-                self.zone = clock::zone(Some(zone));
+                self.session.zone = clock::zone(Some(zone));
                 if self.is_at_leaf() {
                     self.leaf = Some(Leaf::Locale);
                 }

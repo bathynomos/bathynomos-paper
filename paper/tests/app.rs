@@ -323,11 +323,21 @@ fn a_comic_is_read_and_opens_again_where_it_was_left() -> anyhow::Result<()> {
     run.tap(left)?;
     run.wait_for(MIDDLE, 102)?;
 
-    // Asleep, it shows the cover of the book, and no finger is for it.
+    // Asleep, it shows the cover of the book, and no finger is for it. Less than a second
+    // of reading is not kept.
+    thread::sleep(Duration::from_secs(1));
     let is_lent = false;
     run.happen
         .send(Happening::Device(Event::Asleep { is_lent }))?;
     assert_eq!(run.wait_for(MIDDLE, 51)?, Refresh::Clean);
+    let start = Instant::now();
+    while fs::read_dir(kept.join("activity")).map_or(0, Iterator::count) == 0 {
+        assert!(
+            start.elapsed() < PATIENCE,
+            "what was read is not written down"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
     run.tap(right)?;
     run.happen.send(Happening::Device(Event::Awake))?;
     assert_eq!(run.wait_for(MIDDLE, 102)?, Refresh::Clean);
