@@ -1,5 +1,13 @@
 # Nouveautés
 
+## 0.11.0
+
+### Paper
+
+- Un nouvel onglet Audio lit les livres audio que vous copiez dans le dossier « audiobooks », avec leurs chapitres et une minuterie.
+- Le son continue pendant que vous lisez, et ses commandes sont dans le menu.
+- Les nouveautés d’une version s’affichent en entier.
+
 ## 0.10.0
 
 ### Paper

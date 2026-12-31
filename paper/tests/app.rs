@@ -16,12 +16,13 @@ use anyhow::anyhow;
 use bathynomos_ink::canvas::{Canvas, Rect, Shade, WHITE};
 use bathynomos_ink::touch::{Phase, Touch};
 use bathynomos_kit::servers::Account as _;
-use bathynomos_paper::app::{self, App, End, Happening};
+use bathynomos_paper::app::{self, App, Directories, End, Happening};
 use bathynomos_paper::clock::Told;
 use bathynomos_paper::device::{
     self, Address, Bluetooth, Device, Event, Found, Light, Link, Nearby, Network, Refresh, Status,
     Wifi,
 };
+use bathynomos_paper::player::Output;
 use bathynomos_paper::words::Language;
 use bathynomos_reader_core::copies::{Copies, Copy, Store};
 use bathynomos_reader_core::naming::{Kind, Name};
@@ -35,9 +36,9 @@ const SCREEN: (u16, u16) = (1236, 1648);
 const MIDDLE: (i32, i32) = (618, 1000);
 /// The first that is linked.
 const SERVER: ShelfId = 1;
-/// The third tab, and the black of its icon once it is open.
-const SETTINGS: (i32, i32) = (1014, 1540);
-const ON_SETTINGS: (i32, i32) = (959, 1518);
+/// The last tab, and the black of its icon once it is open.
+const SETTINGS: (i32, i32) = (1063, 1540);
+const ON_SETTINGS: (i32, i32) = (1008, 1518);
 const PATIENCE: Duration = Duration::from_secs(20);
 
 type Joined = (String, Option<String>);
@@ -61,6 +62,42 @@ struct Screen {
     battery: Arc<AtomicU8>,
     /// How many times the device was told to go on.
     put_off: Arc<AtomicU8>,
+    is_heard: Arc<AtomicBool>,
+}
+
+/// Tells whether something is heard.
+struct Ear(Arc<AtomicBool>);
+
+/// Takes a sound at its own pace.
+struct Sound {
+    is_heard: Arc<AtomicBool>,
+    rate: u32,
+}
+
+impl Output for Ear {
+    fn open(&self, rate: u32) -> io::Result<Box<dyn Write + Send>> {
+        self.0.store(true, Ordering::Relaxed);
+        let is_heard = Arc::clone(&self.0);
+        Ok(Box::new(Sound { is_heard, rate }))
+    }
+}
+
+impl Write for Sound {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        let samples = bytes.len() as u32 / 4;
+        thread::sleep(Duration::from_secs(1) * samples / self.rate);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Drop for Sound {
+    fn drop(&mut self) {
+        self.is_heard.store(false, Ordering::Relaxed);
+    }
 }
 
 impl Screen {
@@ -172,8 +209,8 @@ impl Device for Screen {
 
     fn play_sound(&mut self) {}
 
-    fn listen(&mut self, is_on: bool) {
-        self.bluetooth().is_listening = is_on;
+    fn output(&self) -> Arc<dyn Output> {
+        Arc::new(Ear(Arc::clone(&self.is_heard)))
     }
 
     fn set_time(&mut self, _: Timestamp) {}
@@ -203,6 +240,7 @@ struct Run {
     app: JoinHandle<anyhow::Result<End>>,
     battery: Arc<AtomicU8>,
     put_off: Arc<AtomicU8>,
+    is_heard: Arc<AtomicBool>,
 }
 
 impl Run {
@@ -210,13 +248,18 @@ impl Run {
         let (happen, happenings) = mpsc::channel();
         let (show, screens) = mpsc::channel();
         let (join, joined) = mpsc::channel();
-        let (kept, books) = (kept.to_owned(), vec![books.to_owned()]);
+        let kept = kept.to_owned();
+        let directories = Directories {
+            audiobooks: books.with_file_name("audiobooks"),
+            books: vec![books.to_owned()],
+        };
         let tell = happen.clone();
         let has_answered = Arc::new(AtomicBool::new(false));
         let network = Arc::new(Mutex::new(Network::Away));
         let bluetooth = Arc::<Mutex<Bluetooth>>::default();
         let battery = Arc::new(AtomicU8::new(80));
         let put_off = Arc::<AtomicU8>::default();
+        let is_heard = Arc::<AtomicBool>::default();
         let screen = Screen {
             show,
             joined: join,
@@ -225,11 +268,12 @@ impl Run {
             has_answered: Arc::clone(&has_answered),
             battery: Arc::clone(&battery),
             put_off: Arc::clone(&put_off),
+            is_heard: Arc::clone(&is_heard),
         };
         let app = thread::spawn(move || {
             let opened = app::open(&kept, None, None, "en", &tell)?;
             let words = Language::English.words();
-            let app = App::start(screen, words, opened, books, &tell)?;
+            let app = App::start(screen, words, opened, directories, &tell)?;
             Ok(app.run(&happenings)?.0)
         });
         Self {
@@ -241,6 +285,7 @@ impl Run {
             has_answered,
             battery,
             put_off,
+            is_heard,
             app,
         }
     }
@@ -564,7 +609,7 @@ fn the_cover_of_the_last_book_is_shown_asleep_without_it() -> anyhow::Result<()>
 
     let run = Run::start(&kept, &books);
     // The home screen is there, under its tab.
-    run.wait_for((167, 1518), 0)?;
+    run.wait_for((117, 1518), 0)?;
     let is_lent = false;
     run.happen
         .send(Happening::Device(Event::Asleep { is_lent }))?;
@@ -577,11 +622,11 @@ fn the_reader_goes_on_where_they_were_once_a_computer_gives_the_drive_back() -> 
     let place = tempfile::tempdir()?;
     let (kept, books) = (place.path().join("kept"), place.path().join("books"));
     fs::create_dir_all(&books)?;
-    let library = (618, 1540);
+    let library = (469, 1540);
     let run = Run::start(&kept, &books);
     run.wait_for(MIDDLE, 255)?;
     run.tap(library)?;
-    run.wait_for((563, 1518), 0)?;
+    run.wait_for((414, 1518), 0)?;
     run.happen.send(Happening::Device(Event::Computer))?;
     assert_eq!(run.end()?, End::Wanted);
 
@@ -605,7 +650,7 @@ fn the_reader_goes_on_where_they_were_once_a_computer_gives_the_drive_back() -> 
     run.quit()?;
     // Once only.
     let run = Run::start(&kept, &books);
-    run.wait_for((167, 1518), 0)?;
+    run.wait_for((117, 1518), 0)?;
     run.quit()
 }
 
@@ -623,8 +668,8 @@ fn the_library_leads_from_an_author_to_a_series_and_its_volumes() -> anyhow::Res
         comic(&file, &[grey])?;
     }
     let run = Run::start(&kept, &books);
-    run.wait_for((167, 1518), 0)?;
-    run.tap((618, 1540))?;
+    run.wait_for((117, 1518), 0)?;
+    run.tap((469, 1540))?;
     // The cover of the second series, in the frame of their author.
     run.wait_for((240, 450), 153)?;
     run.tap((180, 450))?;
@@ -654,7 +699,7 @@ fn a_book_that_is_resumed_shows_its_cover_first_if_it_is_wanted() -> anyhow::Res
     comic(&books.join("Harbour T01.cbz"), &[51, 102, 153, 204])?;
     let run = Run::start(&kept, &books);
     // The switch is the first of a page of the settings.
-    run.wait_for((167, 1518), 0)?;
+    run.wait_for((117, 1518), 0)?;
     run.tap(SETTINGS)?;
     run.wait_for(ON_SETTINGS, 0)?;
     run.tap((1110, 718))?;
@@ -700,8 +745,8 @@ fn a_list_stays_where_it_is_as_the_panel_closes() -> anyhow::Result<()> {
     // The cover of the first author of the library, and a button of the panel.
     let (first, button) = ((180, 500), (665, 170));
     // The home screen is there, under its tab.
-    run.wait_for((167, 1518), 0)?;
-    run.tap((618, 1540))?;
+    run.wait_for((117, 1518), 0)?;
+    run.tap((469, 1540))?;
     run.wait_for(first, 51)?;
     for _ in 0..2 {
         run.swipe((70, 40), 700)?;
@@ -767,7 +812,7 @@ fn the_panel_opens_over_a_page_and_leads_to_the_settings() -> anyhow::Result<()>
     run.wait_for(last, 51)?;
 
     // The controls of a book lead home from wherever it was opened.
-    run.tap((618, 1540))?;
+    run.tap((469, 1540))?;
     run.wait_for((180, 500), 51)?;
     run.tap((180, 500))?;
     run.wait_for(read, 0)?;
@@ -776,7 +821,7 @@ fn the_panel_opens_over_a_page_and_leads_to_the_settings() -> anyhow::Result<()>
     run.tap(MIDDLE)?;
     run.wait_for(wifi, 0)?;
     run.tap((190, 170))?;
-    run.wait_for((167, 1518), 0)?;
+    run.wait_for((117, 1518), 0)?;
     run.quit()
 }
 
@@ -786,7 +831,7 @@ fn a_network_is_joined_with_what_is_typed() -> anyhow::Result<()> {
     let (kept, books) = (place.path().join("kept"), place.path().join("books"));
     fs::create_dir_all(&books)?;
     let run = Run::start(&kept, &books);
-    run.wait_for((167, 1518), 0)?;
+    run.wait_for((117, 1518), 0)?;
     run.tap(SETTINGS)?;
     run.wait_for(ON_SETTINGS, 0)?;
     run.tap((1086, 298))?;
@@ -826,7 +871,7 @@ fn headphones_are_found_connected_and_left() -> anyhow::Result<()> {
         bluetooth.unwrap_or_else(PoisonError::into_inner)
     };
     let link = || bluetooth().found.first().map(|it| it.link);
-    run.wait_for((167, 1518), 0)?;
+    run.wait_for((117, 1518), 0)?;
     run.tap(SETTINGS)?;
     run.wait_for(ON_SETTINGS, 0)?;
     run.tap((400, 438))?;
@@ -839,37 +884,17 @@ fn headphones_are_found_connected_and_left() -> anyhow::Result<()> {
     run.wait_for(under_found, 187)?;
     assert_eq!(link(), Some(Link::Apart));
     run.tap(found)?;
-    // Connected, it has a card: its edge, then its second and third buttons.
-    let (edge, louder) = ((169, 824), (890, 604));
-    let (listen, disconnect) = ((618, 824), (618, 934));
+    // Connected, it has a card: its edge, and its second button.
+    let (edge, louder) = ((169, 824), (890, 659));
+    let disconnect = (618, 879);
     run.wait_for((1009, 730), 85)?;
     assert_eq!(link(), Some(Link::Connected));
     run.tap(found)?;
     run.wait_for(edge, 0)?;
     run.tap(louder)?;
     // The fifth of its blocks.
-    run.wait_for((640, 604), 0)?;
+    run.wait_for((640, 659), 0)?;
     assert_eq!(bluetooth().volume, Some(5));
-
-    // What is listened to goes on while the device sleeps, until the battery is low.
-    run.tap(listen)?;
-    run.wait_until("the sound starts", || bluetooth().is_listening);
-    let is_lent = false;
-    run.happen
-        .send(Happening::Device(Event::Asleep { is_lent }))?;
-    run.wait_for(edge, 255)?;
-    run.happen.send(Happening::Device(Event::Stopping))?;
-    run.wait_until("the device goes on", || {
-        run.put_off.load(Ordering::Relaxed) == 1
-    });
-    run.battery.store(20, Ordering::Relaxed);
-    run.happen.send(Happening::Device(Event::Status))?;
-    run.happen.send(Happening::Device(Event::Stopping))?;
-    run.wait_until("the sound ends", || !bluetooth().is_listening);
-    assert_eq!(run.put_off.load(Ordering::Relaxed), 1);
-    // The card is still there.
-    run.happen.send(Happening::Device(Event::Awake))?;
-    run.wait_for(edge, 0)?;
 
     run.tap(disconnect)?;
     run.wait_for(edge, 255)?;
@@ -964,6 +989,91 @@ fn a_finger_that_stays_on_a_radio_shows_what_it_knows() -> anyhow::Result<()> {
     run.quit()
 }
 
+/// Silence, for so many seconds.
+fn sound(path: &Path, seconds: u32) -> io::Result<()> {
+    const RATE: u32 = 8_000;
+    let size = seconds * RATE * 2;
+    let mut bytes = b"RIFF".to_vec();
+    bytes.extend((36 + size).to_le_bytes());
+    bytes.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    bytes.extend([RATE, RATE * 2].map(u32::to_le_bytes).concat());
+    bytes.extend(b"\x02\0\x10\0data");
+    bytes.extend(size.to_le_bytes());
+    bytes.resize(bytes.len() + size as usize, 0);
+    fs::write(path, bytes)
+}
+
+#[test]
+fn an_audiobook_goes_on_until_its_headphones_leave() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    let audiobooks = place.path().join("audiobooks");
+    fs::create_dir_all(&books)?;
+    fs::create_dir_all(&audiobooks)?;
+    sound(&audiobooks.join("Harbour.wav"), 600)?;
+    let run = Run::start(&kept, &books);
+    let link = |link| -> anyhow::Result<()> {
+        let bluetooth = run.bluetooth.lock();
+        let mut bluetooth = bluetooth.unwrap_or_else(PoisonError::into_inner);
+        bluetooth.is_on = true;
+        bluetooth.found = vec![Nearby {
+            address: Address("known".to_owned()),
+            name: "Headphones".to_owned(),
+            kind: device::Kind::Headphones,
+            is_known: true,
+            link,
+        }];
+        run.happen.send(Happening::Device(Event::Status))?;
+        Ok(())
+    };
+    let is_heard = || run.is_heard.load(Ordering::Relaxed);
+    let (audio, on_audio) = ((766, 1540), (711, 1518));
+    let (book, edge) = ((180, 400), (618, 501));
+    // The black of the button that plays.
+    let play = (560, 1234);
+    link(Link::Apart)?;
+    run.wait_for((117, 1518), 0)?;
+    run.tap(audio)?;
+    run.wait_for(on_audio, 0)?;
+    // The edge of its cover.
+    run.wait_for((57, 400), 0)?;
+    run.tap(book)?;
+    // Nothing is there to hear it with: what can be connected is shown.
+    run.wait_for(edge, 0)?;
+    assert!(!is_heard());
+    run.tap((400, 730))?;
+    run.wait_until("it is heard", is_heard);
+    run.wait_for(play, 0)?;
+
+    // It goes on while the device sleeps, until the battery is nearly empty.
+    let stop = |battery| -> anyhow::Result<()> {
+        run.battery.store(battery, Ordering::Relaxed);
+        run.happen.send(Happening::Device(Event::Status))?;
+        run.happen.send(Happening::Device(Event::Stopping))?;
+        Ok(())
+    };
+    let is_lent = false;
+    run.happen
+        .send(Happening::Device(Event::Asleep { is_lent }))?;
+    stop(20)?;
+    run.wait_until("the device goes on", || {
+        run.put_off.load(Ordering::Relaxed) == 1
+    });
+    assert!(is_heard());
+    stop(5)?;
+    run.wait_until("the sound ends", || !is_heard());
+    assert_eq!(run.put_off.load(Ordering::Relaxed), 1);
+    assert!(kept.join("listened.json").exists());
+
+    run.happen.send(Happening::Device(Event::Awake))?;
+    run.wait_for(play, 0)?;
+    run.tap(play)?;
+    run.wait_until("it is heard again", is_heard);
+    link(Link::Apart)?;
+    run.wait_until("it stops with its headphones", || !is_heard());
+    run.quit()
+}
+
 #[test]
 fn the_reader_turns_the_history_off_and_erases_it() -> anyhow::Result<()> {
     let place = tempfile::tempdir()?;
@@ -974,7 +1084,7 @@ fn the_reader_turns_the_history_off_and_erases_it() -> anyhow::Result<()> {
     let month = activity.join("2026-12.json");
     fs::write(&month, "{}")?;
     let run = Run::start(&kept, &books);
-    run.wait_for((167, 1518), 0)?;
+    run.wait_for((117, 1518), 0)?;
     run.tap(SETTINGS)?;
     run.wait_for(ON_SETTINGS, 0)?;
     run.tap((400, 718))?;
@@ -992,7 +1102,7 @@ fn the_reader_turns_the_history_off_and_erases_it() -> anyhow::Result<()> {
 
     // The choice is kept.
     let run = Run::start(&kept, &books);
-    run.wait_for((167, 1518), 0)?;
+    run.wait_for((117, 1518), 0)?;
     run.tap(SETTINGS)?;
     run.wait_for(ON_SETTINGS, 0)?;
     run.tap((400, 718))?;
@@ -1006,7 +1116,7 @@ fn the_reader_chooses_a_language_and_restarts_the_device() -> anyhow::Result<()>
     let (kept, books) = (place.path().join("kept"), place.path().join("books"));
     fs::create_dir_all(&books)?;
     let run = Run::start(&kept, &books);
-    run.wait_for((167, 1518), 0)?;
+    run.wait_for((117, 1518), 0)?;
     run.tap(SETTINGS)?;
     run.wait_for(ON_SETTINGS, 0)?;
     // The language and the region, then the language, then the second one.
@@ -1046,7 +1156,7 @@ fn an_empty_battery_is_told_until_the_reader_goes_on() -> anyhow::Result<()> {
     let (kept, books) = (place.path().join("kept"), place.path().join("books"));
     fs::create_dir_all(&books)?;
     let run = Run::start(&kept, &books);
-    let home = (167, 1518);
+    let home = (117, 1518);
     run.wait_for(home, 0)?;
     run.happen.send(Happening::Device(Event::Emptied))?;
     assert_eq!(run.wait_for(home, WHITE)?, Refresh::Clean);
@@ -1062,7 +1172,7 @@ fn the_wifi_is_offered_when_it_is_needed() -> anyhow::Result<()> {
     let (kept, books) = (place.path().join("kept"), place.path().join("books"));
     fs::create_dir_all(&books)?;
     let run = Run::start(&kept, &books);
-    run.wait_for((167, 1518), 0)?;
+    run.wait_for((117, 1518), 0)?;
     run.turn(Network::Off)?;
     run.tap(SETTINGS)?;
     run.wait_for(ON_SETTINGS, 0)?;
@@ -1088,7 +1198,7 @@ fn the_time_zone_is_asked_once() -> anyhow::Result<()> {
     // In the black of the answer that leads to the cities.
     let (choose, not_now) = ((418, 872), (260, 872));
     let run = Run::start(&kept, &books);
-    let home = (167, 1518);
+    let home = (117, 1518);
     run.wait_for(home, 0)?;
     // Not under the panel, but once it is closed.
     let button = (665, 170);
@@ -1233,8 +1343,8 @@ fn the_volumes_of_a_server_are_picked_and_come_on_the_device() -> anyhow::Result
     link(&kept, &address)?;
 
     let run = Run::start(&kept, &books);
-    run.wait_for((167, 1518), 0)?;
-    run.tap((618, 1540))?;
+    run.wait_for((117, 1518), 0)?;
+    run.tap((469, 1540))?;
     // Without a network, only what is on the device is shown.
     let (switch, first_card) = ((400, 276), (180, 500));
     run.wait_for((372, 276), 0)?;
@@ -1332,7 +1442,7 @@ fn a_server_is_given_an_address_away_from_home() -> anyhow::Result<()> {
     let address = format!("127.0.0.1:{}", serve(nothing)?);
 
     let run = Run::start(&kept, &books);
-    run.wait_for((167, 1518), 0)?;
+    run.wait_for((117, 1518), 0)?;
     run.tap(SETTINGS)?;
     run.wait_for(ON_SETTINGS, 0)?;
     run.tap((1134, 578))?;
@@ -1421,10 +1531,10 @@ fn the_downloads_are_paused_moved_and_taken_away() -> anyhow::Result<()> {
     fs::create_dir_all(&books)?;
     let keys = downloads_to_come(&kept)?;
     let run = Run::start(&kept, &books);
-    run.wait_for((167, 1518), 0)?;
-    run.tap((618, 1540))?;
+    run.wait_for((117, 1518), 0)?;
+    run.tap((469, 1540))?;
     // The button of the downloads, then the choice of those that are to come.
-    run.wait_for((563, 1518), 0)?;
+    run.wait_for((414, 1518), 0)?;
     run.tap((1134, 168))?;
     run.wait_for((75, 400), 0)?;
 

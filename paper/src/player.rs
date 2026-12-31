@@ -48,6 +48,7 @@ enum Order {
     Play,
     Pause,
     Go(usize, Duration),
+    Loud(f64),
 }
 
 /// Plays until it is dropped.
@@ -79,6 +80,7 @@ impl Player {
             decoder: None,
             sound: None,
             bytes: Vec::new(),
+            loud: 1.0,
         };
         thread::Builder::new()
             .name("player".to_owned())
@@ -103,6 +105,11 @@ impl Player {
         self.order(Order::Go(file, at));
     }
 
+    /// How loud it is until it stops, from 0 to 1.
+    pub fn fade(&self, loud: f64) {
+        self.order(Order::Loud(loud));
+    }
+
     fn order(&self, order: Order) {
         // The thread ends after this only.
         self.orders.send(order).ok();
@@ -119,6 +126,7 @@ struct Playing {
     /// With how many samples it takes in a second.
     sound: Option<(u32, Box<dyn Write + Send>)>,
     bytes: Vec<u8>,
+    loud: f64,
 }
 
 impl Playing {
@@ -172,6 +180,7 @@ impl Playing {
             }
             Order::Pause if now.state == State::Playing => self.stop(State::Paused),
             Order::Pause => {}
+            Order::Loud(loud) => self.loud = loud,
             Order::Go(file, at) => {
                 // What the device still holds is of the place before.
                 (self.decoder, self.sound) = (None, None);
@@ -193,7 +202,7 @@ impl Playing {
             // It just went there.
             _ => now.at,
         };
-        self.decoder = None;
+        (self.decoder, self.loud) = (None, 1.0);
         self.change(Told { state, at, ..now });
     }
 
@@ -225,8 +234,10 @@ impl Playing {
         self.bytes.clear();
         match decoder.next_samples() {
             Ok(Some(samples)) => {
+                let loud = self.loud;
                 let samples = samples.iter().flatten();
-                self.bytes.extend(samples.flat_map(|it| it.to_le_bytes()));
+                let samples = samples.map(|&it| (f64::from(it) * loud) as i16);
+                self.bytes.extend(samples.flat_map(i16::to_le_bytes));
             }
             Ok(None) => {
                 self.decoder = None;

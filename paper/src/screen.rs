@@ -1,5 +1,6 @@
 //! What each screen shows.
 
+mod audio;
 mod bluetooth;
 pub mod cable;
 mod choices;
@@ -34,6 +35,7 @@ use bathynomos_reader_core::state::{Asking, Dialog, Page, Question, State, Subje
 use jiff::Zoned;
 
 use crate::action::{Action, Ask, Leaf, Radio};
+use crate::audio::{Audio, Listening};
 use crate::choosing::Choosing;
 use crate::device::{Found, Nearby};
 use crate::library::Browse;
@@ -47,6 +49,7 @@ use crate::typing::Typing;
 use crate::update::Standing;
 use crate::words::Words;
 
+pub use audio::{chapter, trouble};
 pub use comic::{Strip, can_enlarge, is_enlarged};
 pub use downloads::Queue;
 pub use novel::FRAME;
@@ -67,6 +70,7 @@ pub struct Scene<'a> {
     pub queue: &'a mut Queue,
     /// How long the downloads still take.
     pub left: Left,
+    pub audio: &'a Audio,
     /// The books that the reader picks, over the page of their series.
     pub choosing: Option<&'a Choosing>,
     pub options: &'a Options,
@@ -194,6 +198,11 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) -> bool {
             scene.settle(paint, true);
             true
         }
+        // What is under it stays as it was.
+        _ if scene.audio.is_seen() => {
+            audio::draw(paint, scene);
+            true
+        }
         _ if scene.state.is_opening() && !scene.state.is_book_held() => {
             scene.settle(paint, false);
             false
@@ -241,7 +250,16 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) -> bool {
         }
     }
     if scene.now.is_open {
-        status::panel(paint, scene.now, scene.words);
+        status::panel(
+            paint,
+            scene.now,
+            scene.audio.listening.as_ref(),
+            scene.words,
+        );
+    }
+    if scene.audio.is_timer_open {
+        let until = scene.audio.listening.as_ref().and_then(Listening::until);
+        audio::timer(paint, scene.words, until);
     }
     if let Some(radio) = scene.radio {
         radio::draw(paint, scene, radio);

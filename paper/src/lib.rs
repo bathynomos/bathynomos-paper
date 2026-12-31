@@ -3,6 +3,7 @@
 
 pub mod action;
 pub mod app;
+pub mod audio;
 mod back;
 mod books;
 pub mod cable;

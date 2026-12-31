@@ -102,18 +102,24 @@ pub fn tabs(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     let top = screen.bottom() - paint.px(TABS);
     paint.rule(Rect::new(0, top, screen.width, 0));
     let edge = paint.px(24);
-    let width = (screen.width - 2 * edge) / 3;
-    let here = here(scene.state);
+    let audio = (Tab::Audio, "headphones", words.audio);
+    let has_audio = scene.now.status.bluetooth.is_some();
+    let tabs = [
+        Some((Tab::Home, "house", words.home)),
+        Some((Tab::Library, "squares-four", words.library)),
+        has_audio.then_some(audio),
+        Some((Tab::Settings, "gear-six", words.settings)),
+    ];
+    let tabs = tabs.into_iter().flatten();
+    let width = (screen.width - 2 * edge) / tabs.clone().count() as i32;
+    let here = if scene.audio.is_open {
+        Tab::Audio
+    } else {
+        here(scene.state)
+    };
     let (round, height) = (paint.px(140), paint.px(76));
     let line = paint.look(Size::Caption, BLACK).line;
-    for (at, (tab, icon, label)) in [
-        (Tab::Home, "house", words.home),
-        (Tab::Library, "squares-four", words.library),
-        (Tab::Settings, "gear-six", words.settings),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    for (at, (tab, icon, label)) in tabs.enumerate() {
         let left = edge + at as i32 * width;
         let place = Rect::new(left, top + paint.px(24), width, height);
         let mut shade = BLACK;
@@ -252,7 +258,12 @@ pub fn way_back(paint: &mut Painter<'_, Action>, label: &str, action: Action) {
 /// What leads from the book that is read to the home page, beside the status and the
 /// light.
 pub fn reading_head(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
-    status::controls(paint, scene.now, scene.words);
+    status::controls(
+        paint,
+        scene.now,
+        scene.audio.listening.as_ref(),
+        scene.words,
+    );
     let home = Pill {
         icon: Some("house"),
         label: Some(scene.words.home),

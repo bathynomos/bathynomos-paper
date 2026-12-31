@@ -22,8 +22,6 @@ mod hold;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod lipc;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
-mod listening;
-#[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod screen;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod sound;
@@ -32,6 +30,7 @@ mod system;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod run {
     use std::env;
+    use std::fs;
     use std::path::PathBuf;
     use std::process::Command;
     use std::sync::mpsc::{Receiver, RecvTimeoutError};
@@ -43,7 +42,7 @@ mod run {
     use crate::hold::{self, Hold};
     use crate::lipc;
     use anyhow::{Context, anyhow, ensure};
-    use bathynomos_paper::app::{self, App, End, Happening};
+    use bathynomos_paper::app::{self, App, Directories, End, Happening};
     use bathynomos_paper::cable::Waiting;
     use bathynomos_paper::device::{Event, Tell};
     use bathynomos_paper::screen::cable::Cable;
@@ -151,6 +150,16 @@ mod run {
         Ok(End::Left)
     }
 
+    /// Where the audiobooks go, beside the books. The reader finds it on their computer.
+    fn beside(books: &[PathBuf]) -> PathBuf {
+        let audiobooks = books.first().map(|it| it.with_file_name("audiobooks"));
+        let audiobooks = audiobooks.unwrap_or_default();
+        if let Err(error) = fs::create_dir_all(&audiobooks) {
+            warn!(%error, "there is no directory for the audiobooks");
+        }
+        audiobooks
+    }
+
     fn read(
         cli: Cli,
         locale: &str,
@@ -190,7 +199,11 @@ mod run {
         let _watches = gives_drive
             .then(|| drive::watch_cable(move || hear(Event::Computer)))
             .transpose()?;
-        let (end, device) = App::start(device, words, opened, cli.directories, &tell)?
+        let directories = Directories {
+            audiobooks: beside(&cli.directories),
+            books: cli.directories,
+        };
+        let (end, device) = App::start(device, words, opened, directories, &tell)?
             .run(&happenings)
             .map_err(|error| anyhow!(error).context("the screen shows nothing any more"))?;
         let stopped = match end {

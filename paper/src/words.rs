@@ -1,6 +1,8 @@
 //! What the interface says, in each language that it speaks. The words that the
 //! applications share are in `docs/interface.md`.
 
+use std::time::Duration;
+
 use bathynomos_reader_core::naming::{Kind, Name};
 use bathynomos_reader_core::novel::PAGES;
 use bathynomos_reader_core::shelf::Progress;
@@ -147,6 +149,17 @@ words! {
     by_arrival: "Date added", "Ajout";
     by_reading: "Last read", "Dernière lecture";
     go_to_letter: "Go to a letter", "Aller à une lettre";
+    audio: "Audio", "Audio";
+    audiobooks: "Audiobooks", "Livres audio";
+    how_to_listen: "Copy your audiobooks to the “audiobooks” folder.",
+        "Copiez vos livres audio dans le dossier «\u{a0}audiobooks\u{a0}».";
+    chapters: "Chapters", "Chapitres";
+    timer: "Timer", "Minuterie";
+    timer_off: "Off", "Désactivée";
+    end_of_chapter: "End of the chapter", "Fin du chapitre";
+    volume_of_sound: "Volume", "Volume";
+    no_sound: "The sound cannot be played", "Le son ne peut pas être joué";
+    unreadable_sound: "This file cannot be played", "Ce fichier ne peut pas être lu";
     settings: "Settings", "Paramètres";
     close: "Close", "Fermer";
     back: "Back", "Retour";
@@ -165,8 +178,6 @@ words! {
     bluetooth: "Bluetooth", "Bluetooth";
     not_turned_on: "Could not turn on", "Activation impossible";
     test_sound: "Test the sound", "Tester le son";
-    listen: "One-hour trial", "Essai d’une heure";
-    stop_listening: "End the trial", "Arrêter l’essai";
     disconnect: "Disconnect", "Déconnecter";
     connected: "Connected", "Connecté";
     not_connected: "Not connected", "Pas connecté";
@@ -621,7 +632,33 @@ impl Words {
         }
     }
 
-    fn duration(&self, minutes: u64) -> String {
+    /// How long a sound lasts, or how much of it is heard.
+    pub fn clock(&self, time: Duration) -> String {
+        let seconds = time.as_secs();
+        let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+        if hours > 0 {
+            format!("{hours}:{minutes:02}:{seconds:02}")
+        } else {
+            format!("{minutes}:{seconds:02}")
+        }
+    }
+
+    pub fn chapter(&self, number: usize) -> String {
+        match self.language {
+            Language::English => format!("Chapter {number}"),
+            Language::French => format!("Chapitre {number}"),
+        }
+    }
+
+    /// The time at which the sound stops, as the device seems to sleep.
+    pub fn stops_at(&self, time: &str) -> String {
+        match self.language {
+            Language::English => format!("Stops at {time}"),
+            Language::French => format!("Arrêt à {time}"),
+        }
+    }
+
+    pub fn duration(&self, minutes: u64) -> String {
         match (minutes / 60, minutes % 60) {
             (0, minutes) => format!("{minutes}{NO_BREAK}min"),
             (hours, 0) => format!("{hours}{NO_BREAK}h"),

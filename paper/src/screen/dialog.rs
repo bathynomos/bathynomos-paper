@@ -166,16 +166,9 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     } else if let Some(nearby) = scene.nearby {
         let forget = (words.forget, Devices::Forget);
         let is_connected = nearby.link == Link::Connected;
-        let bluetooth = scene.now.status.bluetooth.as_ref();
-        let listen = if bluetooth.is_some_and(|it| it.is_listening) {
-            words.stop_listening
-        } else {
-            words.listen
-        };
         let answers = if is_connected {
             vec![
                 (words.test_sound, Devices::PlaySound),
-                (listen, Devices::Listen),
                 (words.disconnect, Devices::Disconnect),
                 forget,
             ]
