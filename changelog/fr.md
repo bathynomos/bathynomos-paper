@@ -1,5 +1,11 @@
 # Nouveautés
 
+## 0.12.1
+
+### Paper
+
+- Le bouton qui renomme la liseuse sur Tailscale ouvre tout de suite sa page.
+
 ## 0.12.0
 
 ### Paper

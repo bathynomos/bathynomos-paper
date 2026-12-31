@@ -1394,6 +1394,7 @@ impl<D: Device> App<D> {
     fn ask(&mut self, question: Question) {
         let arrangement = self.session.state.preferences().arrangement;
         self.typing = Some(Typing::new(question, arrangement));
+        self.draw_in(Duration::ZERO);
     }
 
     /// Names the device on Tailscale.

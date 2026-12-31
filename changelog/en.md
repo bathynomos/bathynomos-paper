@@ -1,5 +1,11 @@
 # What is new
 
+## 0.12.1
+
+### Paper
+
+- The button that names the e-reader on Tailscale opens its page at once.
+
 ## 0.12.0
 
 ### Paper

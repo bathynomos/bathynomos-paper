@@ -192,7 +192,7 @@ dependencies = [
 
 [[package]]
 name = "bathynomos-ink"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "bathynomos-reader-core",
  "kurbo",
@@ -239,7 +239,7 @@ dependencies = [
 
 [[package]]
 name = "bathynomos-paper"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "anyhow",
  "bathynomos-audio-core",
@@ -267,7 +267,7 @@ dependencies = [
 
 [[package]]
 name = "bathynomos-paper-kindle"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "anyhow",
  "bathynomos-ink",
@@ -331,7 +331,7 @@ dependencies = [
 
 [[package]]
 name = "bathynomos-sound"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "symphonia",
  "tempfile",
@@ -3013,7 +3013,7 @@ checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
 
 [[package]]
 name = "xtask"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
