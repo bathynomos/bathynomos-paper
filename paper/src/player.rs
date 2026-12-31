@@ -476,7 +476,8 @@ pub mod tests {
         let told = it.player.told();
         assert_eq!(told.state, State::Paused);
         rest(&it.heard)?;
-        assert!((2.9..3.5).contains(&told.at.as_secs_f64()), "{told:?}");
+        // What the device took last may not be told yet.
+        assert!((2.8..3.5).contains(&told.at.as_secs_f64()), "{told:?}");
         // What was done for another is not told.
         assert_eq!(it.player.told(), told);
         it.player.play();

@@ -566,6 +566,7 @@ impl<D: Device> App<D> {
     /// stays until the device is let go of.
     pub fn run(mut self, happenings: &Receiver<Happening>) -> io::Result<(End, D)> {
         let ended = self.go_on(happenings);
+        self.audio.keep_place();
         let ended = ended.and_then(|()| match self.end {
             End::Wanted => {
                 self.keep_where();
@@ -621,7 +622,7 @@ impl<D: Device> App<D> {
         let now = Instant::now();
         if self.rest == Rest::Lent {
             let next = self.finishing.next();
-            let next = [next, self.audio.next(), Some(self.minute)];
+            let next = [next, self.audio.next(false), Some(self.minute)];
             let next = next.into_iter().flatten().min().unwrap_or(now);
             return next.saturating_duration_since(now);
         }
@@ -646,7 +647,7 @@ impl<D: Device> App<D> {
             self.bedtime(),
             self.next_try(),
             self.finishing.next(),
-            self.audio.next(),
+            self.audio.next(self.tells_what_is_heard()),
         ];
         let next = next.into_iter().flatten().min().unwrap_or(now);
         next.saturating_duration_since(now)
@@ -1019,9 +1020,9 @@ impl<D: Device> App<D> {
             self.held = Some(Held::Answered);
             self.answer(action);
         }
-        if self.audio.next().is_some_and(|next| now >= next) {
-            let is_told = self.tells_what_is_heard();
-            self.audio.keep_time(now, is_told);
+        let is_told = self.tells_what_is_heard();
+        if self.audio.next(is_told).is_some_and(|next| now >= next) {
+            self.audio.keep_time(now);
             if is_told {
                 self.draw_in(Duration::ZERO);
             }
@@ -2469,7 +2470,7 @@ impl<D: Device> App<D> {
     /// The last page stays until the picture is there, or is awaited for too long.
     fn draw_asleep(&mut self) -> io::Result<()> {
         // The picture tells when the timer ends.
-        self.audio.keep_time(Instant::now(), false);
+        self.audio.keep_time(Instant::now());
         let listening = self.audio.listening.as_ref();
         let playing = listening.filter(|it| it.is_playing()).map(|it| Playing {
             cover: self.audio.cover(&it.book, self.device.size().0.into()),

@@ -136,7 +136,8 @@ pub struct Audio {
     pub is_timer_open: bool,
     /// It is to be heard once something is connected.
     pub is_awaited: bool,
-    /// When to look next at what is played.
+    /// When it was last looked at, and is to be next.
+    looked: Instant,
     next: Instant,
     /// When its place was last kept.
     kept: Instant,
@@ -164,6 +165,7 @@ impl Audio {
             over: None,
             is_timer_open: false,
             is_awaited: false,
+            looked: now,
             next: now,
             kept: now,
         })
@@ -244,35 +246,37 @@ impl Audio {
     pub fn look(&mut self) {
         let now = Instant::now();
         if !self.is_playing() {
-            self.keep_time(now, false);
+            self.keep_time(now);
         }
         // It may be played without another word.
         self.next = now;
     }
 
-    /// Keeps where the listener is, and waits for the device to be silent.
-    pub fn end(mut self) {
-        self.keep_place();
+    /// Waits for the device to be silent.
+    pub fn end(self) {
         if let Some(listening) = self.listening {
             listening.end();
         }
     }
 
-    pub fn next(&self) -> Option<Instant> {
-        self.is_playing().then_some(self.next)
+    /// When to look next at what is played: soon where its time `is_told` on the screen.
+    pub fn next(&self, is_told: bool) -> Option<Instant> {
+        let next = if is_told {
+            self.next.min(self.looked + SECOND)
+        } else {
+            self.next
+        };
+        self.is_playing().then_some(next)
     }
 
-    /// Follows what is played, and keeps its place now and then. It is looked at again
-    /// soon where its time `is_told` on the screen.
-    pub fn keep_time(&mut self, now: Instant, is_told: bool) {
+    /// Follows what is played, and keeps its place now and then.
+    pub fn keep_time(&mut self, now: Instant) {
+        self.looked = now;
         if let Some(listening) = &mut self.listening {
             listening.keep_time(now);
             let left = listening.left();
-            let next = match left.map(|it| it.saturating_sub(BEFORE_END)) {
-                _ if is_told => SECOND,
-                Some(left) => left.clamp(SECOND / 2, EVERY),
-                None => EVERY,
-            };
+            let left = left.map(|it| it.saturating_sub(BEFORE_END));
+            let next = left.map_or(EVERY, |it| it.clamp(SECOND / 2, EVERY));
             self.next = now + next;
         }
         if now >= self.kept + EVERY || !self.is_playing() {
