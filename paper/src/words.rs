@@ -156,6 +156,10 @@ words! {
     loading: "Loading…", "Chargement…";
     counting_pages: "Counting pages…", "Calcul des pages…";
     wifi: "Wi-Fi", "Wi-Fi";
+    wifi_settings: "Wi-Fi settings", "Paramètres Wi-Fi";
+    bluetooth_settings: "Bluetooth settings", "Paramètres Bluetooth";
+    no_known_network: "No known network nearby", "Aucun réseau connu à proximité";
+    no_known_device: "No known device", "Aucun appareil connu";
     is_off: "Off", "Désactivé";
     is_on: "On", "Activé";
     bluetooth: "Bluetooth", "Bluetooth";

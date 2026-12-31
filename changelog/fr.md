@@ -8,6 +8,8 @@
 - Paper s’ouvre sur les Kindle à écran couleur, en nuances de gris pour l’instant.
 - Sur une Oasis tenue à l’envers à l’ouverture de Paper, le toucher et les boutons de page répondent dans le bon sens.
 - Un Kindle sans éclairage n’en montre plus le réglage.
+- Un appui long sur le bouton Wi-Fi ou Bluetooth montre les réseaux ou appareils connus, et un toucher en connecte un.
+- Le casque ne se déconnecte plus après vingt minutes de son.
 
 ## 0.9.0
 

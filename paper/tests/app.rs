@@ -906,6 +906,65 @@ fn headphones_are_found_connected_and_left() -> anyhow::Result<()> {
 }
 
 #[test]
+fn a_finger_that_stays_on_a_radio_shows_what_it_knows() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    fs::create_dir_all(&books)?;
+    comic(&books.join("Harbour T01.cbz"), &[51])?;
+    let run = Run::start(&kept, &books);
+    let bluetooth = || {
+        let bluetooth = run.bluetooth.lock();
+        bluetooth.unwrap_or_else(PoisonError::into_inner)
+    };
+    let link = || bluetooth().found.first().map(|it| it.link);
+    bluetooth().is_on = true;
+    bluetooth().found.push(Nearby {
+        address: Address("known".to_owned()),
+        name: "Headphones".to_owned(),
+        kind: device::Kind::Headphones,
+        is_known: true,
+        link: Link::Apart,
+    });
+    let (wifi, headphones) = ((694, 170), (804, 170));
+    // The edge of the card, then what is in it.
+    let edge = (618, 501);
+    let (switch, first) = ((928, 602), (400, 730));
+    let (settings, close) = ((618, 1102), (618, 1212));
+
+    let first_card = (180, 500);
+    run.wait_for(first_card, 51)?;
+    run.tap(first_card)?;
+    let read = (380, 570);
+    run.wait_for(read, 0)?;
+    run.tap(read)?;
+    run.wait_for(MIDDLE, 51)?;
+    run.happen.send(Happening::Device(Event::Status))?;
+    run.tap(MIDDLE)?;
+    run.wait_for((772, 170), 0)?;
+    run.touch(Phase::Down, headphones)?;
+    run.wait_for(edge, 0)?;
+    run.touch(Phase::Up, headphones)?;
+
+    run.tap(first)?;
+    run.wait_until("it is connected", || link() == Some(Link::Connected));
+    assert!(bluetooth().is_on);
+    run.tap(first)?;
+    run.wait_until("it is left", || link() == Some(Link::Refused));
+    run.tap(switch)?;
+    run.wait_until("it is off", || !bluetooth().is_on);
+    run.tap(close)?;
+    run.wait_for(edge, 51)?;
+
+    // The settings close the book.
+    run.touch(Phase::Down, wifi)?;
+    run.wait_for(edge, 0)?;
+    run.touch(Phase::Up, wifi)?;
+    run.tap(settings)?;
+    run.wait_for(ON_SETTINGS, 0)?;
+    run.quit()
+}
+
+#[test]
 fn the_reader_turns_the_history_off_and_erases_it() -> anyhow::Result<()> {
     let place = tempfile::tempdir()?;
     let (kept, books) = (place.path().join("kept"), place.path().join("books"));

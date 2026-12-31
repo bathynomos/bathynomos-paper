@@ -6,7 +6,7 @@ use super::Scene;
 use super::parts::{Answer, entry, label, rows, tabs};
 use super::settings::leaf;
 use crate::action::{Action, Networks};
-use crate::device::{Found, Joining, Network};
+use crate::device::{Found, Joining, Status};
 use crate::paint::{BUTTON, FADED, Painter, Pill, SIDE, Size};
 use crate::status;
 use crate::words::Words;
@@ -17,7 +17,7 @@ const ICON: i32 = 48;
 pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     let words = scene.words;
     let top = leaf(paint, scene, words.wifi, words.settings);
-    let is_on = !matches!(scene.now.status.network, Network::Airplane | Network::Off);
+    let is_on = scene.now.status.network.is_on();
     let mut top = entry(
         paint,
         top,
@@ -41,6 +41,28 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     tabs(paint, scene);
 }
 
+/// The icon of how well it is heard.
+pub const fn strength(found: &Found) -> &'static str {
+    match found.strength {
+        3.. => "wifi-high",
+        2 => "wifi-medium",
+        _ => "wifi-low",
+    }
+}
+
+pub fn state(status: &Status, found: &Found, words: &Words) -> &'static str {
+    let joining = status.wifi.joining.as_ref();
+    let joining = joining.filter(|(name, _)| *name == found.name);
+    match joining {
+        _ if !found.is_supported => words.not_supported,
+        Some((_, Joining::UnderWay)) => words.connecting,
+        Some((_, Joining::Refused)) => words.not_joined,
+        None if status.is_joined(&found.name) => words.connected,
+        None if found.is_known => words.saved,
+        None => "",
+    }
+}
+
 fn line(
     paint: &mut Painter<'_, Action>,
     scene: &Scene<'_>,
@@ -51,28 +73,12 @@ fn line(
     let (side, icon) = (paint.px(SIDE), paint.px(ICON));
     let place = |left| Rect::new(left, row.y, icon, row.height);
     let shade = if found.is_supported { BLACK } else { FADED };
-    let strength = match found.strength {
-        3.. => "wifi-high",
-        2 => "wifi-medium",
-        _ => "wifi-low",
-    };
-    paint.icon(strength, icon, shade, place(side));
+    paint.icon(strength(found), icon, shade, place(side));
     let mut right = row.width - side - icon;
     if found.is_secured {
         paint.icon("lock-simple", icon, FADED, place(right));
     }
-    let joining = status.wifi.joining.as_ref();
-    let joining = joining.filter(|(name, _)| *name == found.name);
-    let is_joined =
-        status.network == Network::Connected && status.network_name.as_ref() == Some(&found.name);
-    let state = match joining {
-        _ if !found.is_supported => words.not_supported,
-        Some((_, Joining::UnderWay)) => words.connecting,
-        Some((_, Joining::Refused)) => words.not_joined,
-        None if is_joined => words.connected,
-        None if found.is_known => words.saved,
-        None => "",
-    };
+    let state = state(status, found, words);
     let width = paint.width(state, Size::Caption);
     right -= paint.px(24) + width;
     let told = Rect::new(right, row.y, width, row.height);

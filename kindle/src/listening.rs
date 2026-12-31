@@ -1,6 +1,6 @@
 //! An hour of soft notes, for the log to tell whether listening goes on while the device
-//! seems to sleep, and what it takes from the battery. It is a trial, which goes once a
-//! real Kindle has answered.
+//! seems to sleep, and what it takes from the battery. It is a trial, which goes once it has
+//! lasted an hour on a real Kindle.
 
 use std::f32::consts::TAU;
 use std::fs;
@@ -13,6 +13,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use tracing::{info, warn};
+
+use crate::sound::Playing;
 
 /// What the system mixes in.
 const RATE: u32 = 48_000;
@@ -40,6 +42,7 @@ const WIFI: &str = "/sys/class/net/wlan0/operstate";
 /// Under way until it is dropped.
 pub struct Listening {
     player: Child,
+    _playing: Playing,
     /// How many seconds of sound the player took.
     taken: Arc<AtomicU32>,
     start: Instant,
@@ -73,6 +76,7 @@ impl Listening {
         let start = Instant::now();
         let listening = Self {
             player,
+            _playing: Playing::start(),
             taken,
             start,
             next: start + EVERY,

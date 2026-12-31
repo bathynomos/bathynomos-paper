@@ -26,6 +26,8 @@ mod listening;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod screen;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
+mod sound;
+#[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod system;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod run {
