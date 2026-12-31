@@ -44,7 +44,8 @@ const fn shown_name(shown: Shown, words: &Words) -> &'static str {
     }
 }
 
-/// What is shown of them, each in black while it leaves something out, then how.
+/// What is there at the left, and at the right what is shown of it, in which order, and
+/// how. What leaves something out is black.
 pub fn draw(
     paint: &mut Painter<'_, Action>,
     (browse, of): (&Browse, Of),
@@ -57,26 +58,6 @@ pub fn draw(
         let pill = label(words.on_device, browse.is_only_here);
         left = paint.pill((left, top), pill, Action::OnlyHere).right() + gap;
     }
-    let is_filtered = browse.shown != Shown::All;
-    let name = if is_filtered {
-        shown_name(browse.shown, words)
-    } else {
-        words.filter
-    };
-    let filter = Pill {
-        icon: Some("funnel"),
-        ..label(name, is_filtered)
-    };
-    if of == Of::Audio(Kind::Music) {
-        // It is heard again and again: none of it is finished.
-        let shuffle = Pill {
-            icon: Some("shuffle"),
-            ..label(words.shuffle, false)
-        };
-        paint.pill((left, top), shuffle, Action::Audio(Audio::Shuffle));
-    } else {
-        paint.pill((left, top), filter, Action::Card(Card::Shown));
-    }
     let (icon, other) = match browse.look {
         Look::Covers => ("list-bullets", Look::List),
         Look::List => ("squares-four", Look::Covers),
@@ -87,8 +68,29 @@ pub fn draw(
         icon: Some("arrows-down-up"),
         ..label(order_name(browse.order, of, words), false)
     };
-    let left = right - gap - paint.pill_width(sort);
-    paint.pill((left, top), sort, Action::Card(Card::Order));
+    let right = right - gap - paint.pill_width(sort);
+    paint.pill((right, top), sort, Action::Card(Card::Order));
+    if of == Of::Audio(Kind::Music) {
+        // It is heard again and again: none of it is finished.
+        let shuffle = Pill {
+            icon: Some("shuffle"),
+            ..label(words.shuffle, false)
+        };
+        paint.pill((left, top), shuffle, Action::Audio(Audio::Shuffle));
+        return;
+    }
+    let is_filtered = browse.shown != Shown::All;
+    let name = if is_filtered {
+        shown_name(browse.shown, words)
+    } else {
+        words.filter
+    };
+    let filter = Pill {
+        icon: Some("funnel"),
+        ..label(name, is_filtered)
+    };
+    let right = right - gap - paint.pill_width(filter);
+    paint.pill((right, top), filter, Action::Card(Card::Shown));
 }
 
 const SHOWN: [Shown; 4] = [Shown::All, Shown::Started, Shown::Unread, Shown::Finished];
