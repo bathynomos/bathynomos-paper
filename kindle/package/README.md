@@ -11,11 +11,11 @@ To install it, extract the archive at the root of the Kindle's drive. "BathynomO
 
 "Uninstall Paper", under "System" in the settings of Paper, takes back all that Paper put on the Kindle, with its settings, the places in the books and the downloads, then restarts it. The files that you copied stay.
 
-If Paper does not open any more, choose "Stop opening Paper as the Kindle starts" and "Undo the updates of Paper" in KUAL, then delete `extensions/bathynomos-paper` and `documents/bathynomos-paper.sh`. Delete `WIFI_NO_NET_PROBE` too for the Wi-Fi to ask a page of Amazon again after each connection ([ADR 0005](../../docs/adr/0005-the-wifi-of-the-system-without-its-maker.md)).
+If Paper does not open any more, copy the package again and uninstall it from there. Otherwise, choose "Stop opening Paper as the Kindle starts" and "Undo the updates of Paper" in KUAL, then delete `extensions/bathynomos-paper` and `documents/bathynomos-paper.sh`. What Tailscale keeps stays in the system: remove the Kindle from your network on its website. Delete `WIFI_NO_NET_PROBE` too for the Wi-Fi to ask a page of Amazon again after each connection ([ADR 0005](../../docs/adr/0005-the-wifi-of-the-system-without-its-maker.md)).
 
 ## Update it
 
-"Update", under "System" in the settings of Paper, finds the new versions and installs them over Wi-Fi. The last one comes back by itself if the new one does not start. A package can also be copied over the last one with a computer, and is then the one that opens. The same page goes back to the version before. "Undo the updates of Paper", in KUAL, removes all that was fetched. [ADR 0007](../../docs/adr/0007-updates-beside-the-version-that-runs.md) tells how.
+"Update", under "System" in the settings of Paper, finds the new versions and installs them over Wi-Fi. The last one comes back by itself if the new one does not start. A package can also be copied over the last one with a computer, and is then the one that opens. The same page goes back to the version before. "Undo the updates of Paper", in KUAL, removes the versions that were fetched. [ADR 0007](../../docs/adr/0007-updates-beside-the-version-that-runs.md) tells how.
 
 ## Copy books with a cable
 

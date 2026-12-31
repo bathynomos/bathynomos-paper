@@ -80,6 +80,8 @@ pub struct Tailscale {
     tell: Tell,
     /// That of this device among those of the reader.
     name: Mutex<String>,
+    /// Held while it is told.
+    naming: Mutex<()>,
     need: Mutex<Need>,
     /// Held while it opens, and while it is removed.
     opening: Mutex<()>,
@@ -183,6 +185,7 @@ impl Tailscale {
             directory,
             tell: Box::new(tell),
             name: Mutex::new(name.to_owned()),
+            naming: Mutex::default(),
             need: Mutex::new(Need::Kept),
             opening: Mutex::default(),
             open: Mutex::default(),
@@ -339,7 +342,10 @@ impl Tailscale {
     }
 
     fn want(&self) -> io::Result<()> {
-        self.local().want(&lock(&self.name))
+        // The last one that is told is the last one that was given.
+        let _naming = lock(&self.naming);
+        let name = lock(&self.name).clone();
+        self.local().want(&name)
     }
 
     /// One outlives a Paper that was cut short, and holds the socket.
@@ -389,7 +395,12 @@ impl Tailscale {
             // It does not answer at once.
             let standing = local.standing().unwrap_or_default();
             match &*standing.state {
-                "Running" => return self.want(),
+                "Running" => {
+                    if let Err(error) = self.want() {
+                        warn!(%error, "the device keeps its name for now");
+                    }
+                    return Ok(());
+                }
                 "NeedsLogin" if self.need() != Need::Asked => {
                     (self.tell)(Stage::Unknown);
                     return Err(io::Error::other("Tailscale does not know this device"));

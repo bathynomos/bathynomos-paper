@@ -75,9 +75,14 @@ impl Startup {
         }));
     }
 
+    /// Waits for the last change. The system is not to be left half written.
+    pub fn finish(&mut self) {
+        wait(self.work.take());
+    }
+
     /// Removes Paper from the Kindle, and all that it kept. Tells whether it is gone.
     pub fn uninstall(&mut self) -> bool {
-        wait(self.work.take());
+        self.finish();
         // The log is among what goes: a line that it cannot take would end Paper.
         let log = match let_go_of_log() {
             Ok(log) => log,
@@ -99,9 +104,8 @@ impl Startup {
 }
 
 impl Drop for Startup {
-    /// The system is not to be left half written.
     fn drop(&mut self) {
-        wait(self.work.take());
+        self.finish();
     }
 }
 

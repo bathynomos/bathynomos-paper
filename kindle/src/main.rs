@@ -208,6 +208,7 @@ mod run {
         let (end, mut device) = App::start(device, words, opened, directories, &tell)?
             .run(&happenings)
             .map_err(|error| anyhow!(error).context("the screen shows nothing any more"))?;
+        device.finish();
         let stopped = match end {
             // It opens again if it is still there.
             End::Removed if !device.uninstall() => return Ok(End::Updated),

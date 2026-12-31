@@ -106,6 +106,13 @@ impl Kindle {
         })
     }
 
+    /// Before the Kindle stops.
+    pub fn finish(&mut self) {
+        if let Some(startup) = &mut self.startup {
+            startup.finish();
+        }
+    }
+
     /// Removes Paper, and all that it kept. Tells whether it is gone.
     pub fn uninstall(&mut self) -> bool {
         self.startup.as_mut().is_some_and(Startup::uninstall)

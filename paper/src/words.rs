@@ -283,10 +283,10 @@ words! {
     start_detail: "The e-reader will open Paper directly, without its original interface. This can be undone here.",
         "La liseuse s’allumera directement sur Paper, sans passer par son interface d’origine. Ce réglage s’annule ici.";
     enable: "Turn on", "Activer";
-    no_start: "The start of the e-reader is not changed", "Le démarrage de la liseuse n’est pas changé";
+    no_start: "The start could not be changed", "Le démarrage n’a pas pu être changé";
     needs_charge: "Charge it above 50%, then try again.", "Chargez-la à plus de 50 %, puis réessayez.";
     needs_room: "There is not enough space in its system.", "Il n’y a pas assez de place dans son système.";
-    system_refuses: "Its system does not allow it.", "Son système ne le permet pas.";
+    system_refuses: "Restart the e-reader, then try again.", "Redémarrez-la, puis réessayez.";
     uninstall: "Uninstall", "Désinstaller";
     uninstall_paper: "Uninstall Paper", "Désinstaller Paper";
     uninstall_question: "Uninstall Paper?", "Désinstaller Paper ?";

@@ -116,9 +116,9 @@ impl Updates {
 
     /// Has the version before be the next to start.
     pub fn go_back(&mut self) -> io::Result<()> {
-        self.before = None;
         let fetched = &self.package.fetched;
         drop_at_once(fetched, &fetched.join("paper"))?;
+        self.before = None;
         File::open(fetched)?.sync_all()
     }
 
