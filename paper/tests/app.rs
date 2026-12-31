@@ -3,6 +3,7 @@
 use std::fs::{self, File};
 use std::io::{self, BufRead as _, BufReader, Cursor, Read as _, Write};
 use std::net::{Ipv4Addr, TcpListener};
+use std::panic::Location;
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -352,10 +353,16 @@ impl Run {
     }
 
     /// Until this is in this shade; tells how it came.
+    #[track_caller]
     fn wait_for(&self, (x, y): (i32, i32), shade: Shade) -> anyhow::Result<Refresh> {
         let at = y as usize * usize::from(SCREEN.0) + x as usize;
+        let line = Location::caller().line();
+        let mut seen = None;
         loop {
-            let (screen, refresh) = self.screens.recv_timeout(PATIENCE)?;
+            let (screen, refresh) = self.screens.recv_timeout(PATIENCE).with_context(|| {
+                format!("line {line}: awaited {shade} at ({x}, {y}), last seen {seen:?}")
+            })?;
+            seen = Some(screen.pixels()[at]);
             if screen.pixels()[at].abs_diff(shade) < 4 {
                 return Ok(refresh);
             }
