@@ -18,6 +18,8 @@ mod finger;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod framework;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
+mod hold;
+#[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod lipc;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod listening;
@@ -36,6 +38,7 @@ mod run {
 
     use crate::device::Kindle;
     use crate::drive::{self, Drive, PORT};
+    use crate::hold::{self, Hold};
     use crate::lipc;
     use anyhow::{Context, anyhow, ensure};
     use bathynomos_paper::app::{self, App, End, Happening};
@@ -88,11 +91,11 @@ mod run {
     /// have it now. Versions that know nothing of it are not disturbed.
     const CABLE: &str = "PAPER_CABLE";
 
-    /// What `start.sh` tells of the way the screen is held, if not upright.
+    /// What the window manager told `start.sh` of the way the Kindle is held.
     const HELD: &str = "PAPER_HELD";
 
-    fn is_upside_down() -> bool {
-        env::var(HELD).is_ok_and(|held| held == "down")
+    fn hold() -> Hold {
+        Hold::new(env::var(HELD).is_ok_and(|held| held == hold::DOWN))
     }
 
     pub fn run() -> anyhow::Result<End> {
@@ -117,7 +120,7 @@ mod run {
         let hear: Tell = Arc::new(move |event| {
             hear.send(Some(event)).ok();
         });
-        let device = Kindle::open(&hear, is_upside_down(), Vec::new(), None, None)
+        let device = Kindle::open(&hear, &hold(), Vec::new(), None, None)
             .context("cannot take the screen")?;
         let mut waiting = Waiting::start(device, words, &cli.kept)?;
         let _watch = lipc::watch(PORT, "usbUnconfigured", move |event| {
@@ -172,7 +175,7 @@ mod run {
         let extension = cli.package.as_ref().and(cli.kept.parent());
         let device = Kindle::open(
             &hear,
-            is_upside_down(),
+            &hold(),
             cli.starts,
             cli.package.as_deref(),
             extension,

@@ -17,6 +17,7 @@ use tracing::warn;
 use crate::bluetooth::Service;
 use crate::cover::Cover;
 use crate::finger::Grip;
+use crate::hold::Hold;
 use crate::lipc::{self, Property, Table, Value, Watch};
 use bathynomos_paper::device::{Event, Found, Joining, Light, Network, Status, Tell, Wifi};
 
@@ -379,6 +380,7 @@ struct Worker {
     waiting: VecDeque<Order>,
     grip: Grip,
     cover: Cover,
+    hold: Hold,
     /// Whether the system has the screen and the finger.
     is_lent: bool,
     /// The button that has it sleep would then wake it.
@@ -535,6 +537,7 @@ impl Worker {
         if !self.wait_for_waking() {
             return false;
         }
+        self.hold.look();
         lipc::run("killall", &["-STOP", WINDOWS]);
         if let Err(error) = self.cover.lay_again() {
             warn!(%error, "the system may draw over the pages");
@@ -645,7 +648,7 @@ impl Worker {
 
 impl System {
     /// Lends it the screen and the finger while it sleeps, for a reader with a code.
-    pub fn start(grip: Grip, cover: Cover, tell: &Tell) -> io::Result<Self> {
+    pub fn start(grip: Grip, cover: Cover, hold: Hold, tell: &Tell) -> io::Result<Self> {
         let first = Known {
             status: status(),
             light: light(),
@@ -659,6 +662,7 @@ impl System {
             waiting: VecDeque::new(),
             grip,
             cover,
+            hold,
             is_lent: false,
             is_asleep: false,
             light,

@@ -364,6 +364,9 @@ fn a_comic_is_read_and_opens_again_where_it_was_left() -> anyhow::Result<()> {
     let month = || fs::read_dir(&activity).ok()?.next()?.ok();
     run.wait_until("what was read is written down", || month().is_some());
     run.tap(right)?;
+    let is_forward = true;
+    run.happen
+        .send(Happening::Device(Event::Turn { is_forward }))?;
     run.happen.send(Happening::Device(Event::Awake))?;
     assert_eq!(run.wait_for(MIDDLE, 102)?, Refresh::Clean);
 

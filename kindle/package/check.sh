@@ -14,9 +14,15 @@ qemu-arm-static "$extension/bathynomos-paper-kindle" --version
 python3 -m json.tool "$extension/menu.json" > "$work/menu.json"
 
 mkdir "$work/commands"
-for command in killall lipc-get-prop lipc-set-prop restart sleep stop; do
+for command in killall lipc-set-prop restart sleep stop; do
   printf '#!/bin/sh\necho "%s $*" >> "%s/calls"\n' "$command" "$work" > "$work/commands/$command"
 done
+# The Kindle is held upside down.
+cat > "$work/commands/lipc-get-prop" << END
+#!/bin/sh
+echo "lipc-get-prop \$*" >> "$work/calls"
+[ "\$*" != "com.lab126.winmgr orientation" ] || echo D
+END
 # It tells whether the Wi-Fi is kept off, and takes what it is to be.
 cat > "$work/commands/lipc-hash-prop" << END
 #!/bin/sh
@@ -50,8 +56,12 @@ comes() {
 
 # The application becomes this, and the status of the script is to be 0 or not.
 launch() {
-  printf '#!/bin/sh\necho "read $*" >> "%s/calls"\n%s\n' "$work" "$1" \
-    > "$extension/bathynomos-paper-kindle"
+  cat > "$extension/bathynomos-paper-kindle" << END
+#!/bin/sh
+echo "read \$*" >> "$work/calls"
+[ "\$PAPER_HELD" = D ] || exit 1
+$1
+END
   chmod +x "$work/commands/"* "$extension/bathynomos-paper-kindle"
   : > "$work/calls"
   local status=0

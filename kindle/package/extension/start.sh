@@ -30,8 +30,8 @@ if [ "$0" != "$running/start.sh" ]; then
   if ! mkdir "$running" 2> /dev/null; then
     pidof bathynomos-paper-kindle > /dev/null && exit 0
     grep -q start.sh "/proc/$(cat "$running/pid")/cmdline" 2> /dev/null && exit 0
-    # That run may have left it frozen, and it is asked for the drive.
-    killall -CONT volumd
+    # That run may have left them frozen, and they are asked things.
+    killall -CONT awesome volumd
   fi
   echo $$ > "$running/pid"
   touch "$stopped"
@@ -171,12 +171,14 @@ trap 'exit 1' HUP INT TERM
 # It would give the drive to a computer while the books are read: Paper lets go of them
 # first.
 has_drive=$(lipc-get-prop com.lab126.volumd driveModeState)
-# The picture stays as the Kindle is held now, while the finger is told as if it were upright.
-[ "$(lipc-get-prop com.lab126.winmgr orientation)" != D ] || export PAPER_HELD=down
 killall -STOP volumd
 # The menu that started this has closed.
 sleep 1
-# The window manager would put other windows above Paper.
+# The window manager turns the picture when the Kindle is held upside down, but not what the
+# finger and the buttons tell.
+PAPER_HELD=$(lipc-get-prop com.lab126.winmgr orientation)
+export PAPER_HELD
+# It would put other windows above Paper.
 killall -STOP awesome
 for service in $services; do
   stop "$service" && echo "$service" >> "$stopped"

@@ -6,7 +6,7 @@
 
 - The page buttons of the Kindles that have some turn the pages.
 - It opens on the Kindles whose screen is in colour, in shades of grey for now.
-- An Oasis held upside down when Paper opens stays the right way up for the finger and the buttons.
+- On an Oasis held upside down when Paper opens, touch and the page buttons work the right way round.
 - A Kindle without a light no longer shows its setting.
 
 ## 0.9.0

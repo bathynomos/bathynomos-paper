@@ -11,6 +11,7 @@ use bathynomos_ink::touch::{Phase, Touch};
 use evdev::{AbsoluteAxisCode, Device, EventSummary, KeyCode, SynchronizationCode};
 use tracing::error;
 
+use crate::hold::Hold;
 use bathynomos_paper::device::{Event, Tell};
 
 /// The largest value of an axis of the panel, and that of the screen.
@@ -18,18 +19,28 @@ use bathynomos_paper::device::{Event, Tell};
 struct Axis {
     panel: i32,
     screen: i32,
-    /// The panel counts from the other end.
-    is_turned: bool,
 }
 
 impl Axis {
     fn on_screen(self, value: i32) -> i32 {
         let value = i64::from(value) * i64::from(self.screen) / i64::from(self.panel.max(1));
-        let value = i32::try_from(value).map_or(0, |value| value.clamp(0, self.screen));
-        if self.is_turned {
-            self.screen - value
+        i32::try_from(value).map_or(0, |value| value.clamp(0, self.screen))
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Panel {
+    across: Axis,
+    down: Axis,
+}
+
+impl Panel {
+    fn on_screen(self, (x, y): (i32, i32), is_upside_down: bool) -> (i32, i32) {
+        let (x, y) = (self.across.on_screen(x), self.down.on_screen(y));
+        if is_upside_down {
+            (self.across.screen - x, self.down.screen - y)
         } else {
-            value
+            (x, y)
         }
     }
 }
@@ -173,7 +184,7 @@ fn largest(panel: &Device, axis: AbsoluteAxisCode) -> io::Result<i32> {
 
 /// Tells what the finger does, on a thread of its own, and only to the application
 /// until the grip is released.
-pub fn follow((width, height): (u16, u16), is_upside_down: bool, tell: Tell) -> io::Result<Grip> {
+pub fn follow((width, height): (u16, u16), hold: Hold, tell: Tell) -> io::Result<Grip> {
     let is_panel = |device: &Device| {
         let axes = device.supported_absolute_axes();
         axes.is_some_and(|axes| axes.contains(AbsoluteAxisCode::ABS_MT_POSITION_X))
@@ -186,11 +197,12 @@ pub fn follow((width, height): (u16, u16), is_upside_down: bool, tell: Tell) -> 
         Ok(Axis {
             panel: largest(&panel, code)?,
             screen: i32::from(size) - 1,
-            is_turned: is_upside_down,
         })
     };
-    let across = axis(AbsoluteAxisCode::ABS_MT_POSITION_X, width)?;
-    let down = axis(AbsoluteAxisCode::ABS_MT_POSITION_Y, height)?;
+    let places = Panel {
+        across: axis(AbsoluteAxisCode::ABS_MT_POSITION_X, width)?,
+        down: axis(AbsoluteAxisCode::ABS_MT_POSITION_Y, height)?,
+    };
     let mut grip = Grip::default();
     grip.hold(&panel)?;
     let mut fingers = Fingers::default();
@@ -202,15 +214,13 @@ pub fn follow((width, height): (u16, u16), is_upside_down: bool, tell: Tell) -> 
                     EventSummary::AbsoluteAxis(_, code, value) => fingers.go(code, value),
                     EventSummary::Key(_, KeyCode::BTN_TOUCH, 0) => fingers.lift(),
                     EventSummary::Synchronization(_, SynchronizationCode::SYN_REPORT, _) => {
-                        for touch in fingers.report() {
-                            let touch = Touch {
-                                x: across.on_screen(touch.x),
-                                y: down.on_screen(touch.y),
-                                ..touch
-                            };
+                        let is_upside_down = hold.is_upside_down();
+                        let screen = |x, y| places.on_screen((x, y), is_upside_down);
+                        for Touch { phase, x, y } in fingers.report() {
+                            let (x, y) = screen(x, y);
+                            let touch = Touch { phase, x, y };
                             hear(Event::Touch(touch, Instant::now()));
                         }
-                        let screen = |x, y| (across.on_screen(x), down.on_screen(y));
                         if let Some((around, is_apart)) = fingers.pinch(screen) {
                             hear(Event::Pinch { around, is_apart });
                         }
@@ -329,16 +339,19 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_is_as_large_as_the_screen() {
-        let on_screen = |is_turned| {
-            let axis = Axis {
-                panel: 4095,
-                screen: 1235,
-                is_turned,
-            };
-            [0, 4095, 5000].map(|at| axis.on_screen(at))
+    fn the_panel_is_as_large_as_the_screen_and_turns_with_it() {
+        let axis = |panel, screen| Axis { panel, screen };
+        let panel = Panel {
+            across: axis(4095, 1235),
+            down: axis(8191, 1647),
         };
-        assert_eq!(on_screen(false), [0, 1235, 1235]);
-        assert_eq!(on_screen(true), [1235, 0, 0]);
+        for (place, upright, turned) in [
+            ((0, 0), (0, 0), (1235, 1647)),
+            ((4095, 0), (1235, 0), (0, 1647)),
+            ((5000, 9000), (1235, 1647), (0, 0)),
+        ] {
+            assert_eq!(panel.on_screen(place, false), upright);
+            assert_eq!(panel.on_screen(place, true), turned);
+        }
     }
 }
