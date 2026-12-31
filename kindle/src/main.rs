@@ -79,8 +79,7 @@ mod run {
         directories: Vec<PathBuf>,
     }
 
-    /// What the package of a release is called, and holds of what runs.
-    const FILE: &str = "bathynomos-paper-kindle.zip";
+    /// What the package of a release holds of what runs.
     const ROOT: &str = "extensions/bathynomos-paper";
     const PARTS: &[&str] = &[
         "bathynomos-paper-kindle",
@@ -171,7 +170,7 @@ mod run {
         let (tell, happenings) = mpsc::channel();
         let package = cli.package.clone().zip(cli.programs.clone());
         let package = package.map(|(copied, fetched)| Package {
-            file: FILE,
+            file: |version| format!("bathynomos-paper-kindle-{version}.zip"),
             key: include_bytes!("../package/release.pub"),
             root: ROOT,
             parts: PARTS,

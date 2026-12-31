@@ -10,21 +10,19 @@ use super::parts::{
     COLUMNS, COVER, LINE, alone, arrows, back, card_place, cloud, cover_of, done, foot, label,
     line, tabs,
 };
+use super::ways::{self, COVERS, LIST, sheet};
 use super::{List, Scene};
 use crate::action::Action;
 use crate::library::{self, Author, Browse, Card, Held, Look, Order, Shown};
-use crate::paint::{BUTTON, FADED, Painter, Pill, SIDE, SWITCH, Size, icon_only};
+use crate::paint::{BUTTON, FADED, Painter, Pill, SIDE, Size, icon_only};
 use crate::status;
 use crate::words::Words;
 
-/// The top of what tells how the library is shown, and that of the title of an author.
-const WAYS: i32 = status::BUTTONS + BUTTON + 16;
+/// The top of the title of an author.
 const TITLE: i32 = 238;
-/// The top of the lines of a list, and how many there are.
-const LIST: i32 = 334;
+/// How many lines a list has.
 const LINES: usize = 13;
-/// The top of the covers, and their rows.
-const COVERS: i32 = 358;
+/// The rows of covers.
 const ROWS: usize = 2;
 /// Under a cover: its title, or a name, and how much is read.
 const TITLES: i32 = 12 + 2 * 44;
@@ -95,13 +93,16 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, grid: &Grid)
         return of_author(paint, scene, all, author);
     }
     choices(paint, scene);
-    ways(paint, scene);
+    let has_servers = !scene.state.servers().is_empty();
+    ways::draw(paint, scene.browse, has_servers, words);
     let shelves = Shelves::of(scene.browse, all);
     if shelves.len() == 0 {
         alone(
             paint,
             if grid.waiting {
                 words.loading
+            } else if scene.browse.shown != Shown::All {
+                words.nothing_matches
             } else {
                 words.nothing_here
             },
@@ -116,7 +117,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, grid: &Grid)
     turns(paint, scene, &initials);
     match scene.browse.card {
         Some(Card::Letters) => letters(paint, words, &initials),
-        Some(Card::Order) => order(paint, scene),
+        Some(Card::Shown | Card::Order) => ways::card(paint, scene.browse, words),
         None => {}
     }
 }
@@ -148,54 +149,6 @@ fn choices(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
         }
     }
 }
-
-const fn order_name(order: Order, words: &Words) -> &'static str {
-    match order {
-        Order::Authors => words.by_author,
-        Order::Titles => words.by_title,
-        Order::Added => words.by_arrival,
-        Order::Read => words.by_reading,
-    }
-}
-
-/// What the library has, and how it is shown.
-fn ways(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
-    let (words, browse) = (scene.words, scene.browse);
-    let (side, top, button) = (paint.px(SIDE), paint.px(WAYS), paint.px(BUTTON));
-    if !scene.state.servers().is_empty() {
-        let width = paint.width(words.on_device, Size::Body);
-        let row = Rect::new(side, top, width, button);
-        paint.middle_line(words.on_device, Size::Body, BLACK, row);
-        let place = (
-            row.right() + paint.px(28),
-            top + (button - paint.px(SWITCH.1)) / 2,
-        );
-        let switch = paint.toggle(place, browse.is_only_here);
-        let whole = Rect::new(side, top, switch.right() - side, button);
-        paint.answer(whole, Action::OnlyHere);
-    }
-    let sort = |order| Pill {
-        icon: Some("arrows-down-up"),
-        label: Some(order_name(order, words)),
-        ..Pill::default()
-    };
-    // The buttons stay where they are, whatever this one says.
-    let widths = ORDERS.map(|order| paint.pill_width(sort(order)));
-    let widest = widths.into_iter().max().unwrap_or_default();
-    let left = paint.canvas.bounds().right() - side - widest;
-    paint.pill((left, top), sort(browse.order), Action::Card(Card::Order));
-    let looks = [("squares-four", Look::Covers), ("list-bullets", Look::List)];
-    let mut left = left - paint.px(24) - 2 * button - paint.px(12);
-    for (icon, look) in looks {
-        let pill = Pill {
-            is_on: browse.look == look,
-            ..icon_only(icon)
-        };
-        left = paint.pill((left, top), pill, Action::Look(look)).right() + paint.px(12);
-    }
-}
-
-const ORDERS: [Order; 4] = [Order::Authors, Order::Titles, Order::Added, Order::Read];
 
 /// How much there is of some series: those of several books, then all the books, as far
 /// as they are counted.
@@ -442,17 +395,6 @@ fn turns(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, initials: &[char]) 
     }
 }
 
-/// A sheet over the library: a touch beside it takes it away.
-fn sheet(paint: &mut Painter<'_, Action>, card: Card, (top, height): (i32, i32)) -> Rect {
-    let screen = paint.canvas.bounds();
-    paint.answer(screen, Action::Card(card));
-    let side = paint.px(SIDE);
-    let rect = Rect::new(side, top, screen.width - 2 * side, height);
-    paint.card(rect);
-    paint.answer(rect, Action::Nothing);
-    rect
-}
-
 fn letters(paint: &mut Painter<'_, Action>, words: &Words, initials: &[char]) {
     let height = paint.px(530);
     let top = foot(paint) - paint.px(20) - height;
@@ -496,33 +438,3 @@ fn letters(paint: &mut Painter<'_, Action>, words: &Words, initials: &[char]) {
 
 /// A letter that nothing starts with.
 const NOT_THERE: u8 = 170;
-
-/// Which series are shown, and in which order.
-fn order(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
-    let (words, browse) = (scene.words, scene.browse);
-    let shown = [
-        (words.everything, Shown::All),
-        (words.under_way, Shown::Started),
-        (words.unread, Shown::Unread),
-        (words.finished, Shown::Finished),
-    ]
-    .map(|(name, it)| (name, browse.shown == it, Action::Shown(it)));
-    let orders = ORDERS.map(|it| {
-        let name = order_name(it, words);
-        (name, browse.order == it, Action::Order(it))
-    });
-    let place = (paint.px(WAYS + BUTTON + 12), paint.px(480));
-    let card = sheet(paint, Card::Order, place);
-    let mut top = card.y + paint.px(40);
-    for (title, choices) in [(words.show, shown), (words.sort_by, orders)] {
-        let line = paint.look(Size::Caption, FADED).line;
-        let row = Rect::new(card.x + paint.px(44), top, card.width, line);
-        paint.line(title, Size::Caption, FADED, row, Align::Left);
-        let mut left = card.x + paint.px(40);
-        for (name, is_on, action) in choices {
-            let pill = label(name, is_on);
-            left = paint.pill((left, top + paint.px(60)), pill, action).right() + paint.px(12);
-        }
-        top += paint.px(210);
-    }
-}

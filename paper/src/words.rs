@@ -141,17 +141,22 @@ words! {
     authors: "Authors", "Auteurs";
     unknown_author: "Unknown author", "Auteur inconnu";
     show: "Show", "Afficher";
+    filter: "Filter", "Filtrer";
     under_way: "Started", "En cours";
+    // Of several books.
+    those_unread: "Unread", "Non lus";
+    those_finished: "Finished", "Lus";
     unread: "Not read yet", "Pas encore lu";
     all_read: "All read", "Tout lu";
     sort_by: "Sort by", "Trier par";
     by_author: "Author", "Auteur";
     by_title: "Title", "Titre";
     by_arrival: "Date added", "Ajout";
-    by_reading: "Last read", "Dernière lecture";
+    by_reading: "Last opened", "Lecture";
     go_to_letter: "Go to a letter", "Aller à une lettre";
     audio: "Audio", "Audio";
     audiobooks: "Audiobooks", "Livres audio";
+    listen: "Listen", "Écouter";
     how_to_listen: "Copy your audiobooks to the “audiobooks” folder.",
         "Copiez vos livres audio dans le dossier «\u{a0}audiobooks\u{a0}».";
     chapters: "Chapters", "Chapitres";
@@ -280,8 +285,8 @@ words! {
     restarting: "Restarting…", "Redémarrage…";
     start: "Open Paper as the e-reader starts", "Ouvrir Paper au démarrage";
     start_question: "Open Paper as the e-reader starts?", "Ouvrir Paper au démarrage ?";
-    start_detail: "The e-reader will open Paper directly, without its original interface. This can be undone here.",
-        "La liseuse s’allumera directement sur Paper, sans passer par son interface d’origine. Ce réglage s’annule ici.";
+    start_detail: "The e-reader will open Paper directly, without its original interface. This adds a file to its system and has been little tried: an e-reader that no longer starts may be impossible to repair.",
+        "La liseuse s’allumera directement sur Paper, sans passer par son interface d’origine. Cela ajoute un fichier à son système et a été peu essayé\u{a0}: une liseuse qui ne démarre plus peut être impossible à réparer.";
     enable: "Turn on", "Activer";
     no_start: "The start could not be changed", "Le démarrage n’a pas pu être changé";
     needs_charge: "Charge it above 50%, then try again.", "Chargez-la à plus de 50 %, puis réessayez.";

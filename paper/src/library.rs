@@ -19,6 +19,18 @@ pub enum Shown {
     Finished,
 }
 
+impl Shown {
+    /// Whether it has what is started, or finished.
+    pub const fn has(self, is_started: bool, is_finished: bool) -> bool {
+        match self {
+            Self::All => true,
+            Self::Started => is_started && !is_finished,
+            Self::Unread => !is_started && !is_finished,
+            Self::Finished => is_finished,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Order {
     #[default]
@@ -50,6 +62,8 @@ pub struct Held<'a> {
 pub enum Card {
     /// Goes to a letter.
     Letters,
+    /// Which series are shown.
+    Shown,
     /// How the library is sorted.
     Order,
 }
@@ -96,8 +110,7 @@ fn family(name: &str) -> &str {
 }
 
 /// Those that nobody signed come last.
-fn by_family(author: &Author) -> (bool, Natural, Natural) {
-    let name = &*author.name;
+pub fn by_family(name: &str) -> impl Ord + use<> {
     let family = Natural(plain(family(name)));
     (name.is_empty(), family, Natural(plain(name)))
 }
@@ -163,7 +176,20 @@ fn is_finished(series: &Series) -> bool {
     read(series).is_some_and(|(read, books)| read == books) || series.unread == Some(0)
 }
 
+/// Titles are looked for without their article.
+pub fn by_title(title: &str) -> impl Ord + use<> {
+    Natural(plain(naming::without_article(title)))
+}
+
 impl Browse {
+    /// The books that are seen, whatever is over them.
+    pub fn without_card(&self) -> Self {
+        Self {
+            card: None,
+            ..self.clone()
+        }
+    }
+
     /// The series of all the shelves, each with only its books that are on the device
     /// where only those are shown.
     pub fn held<'a>(&self, state: &'a State, all: &'a [Series]) -> Vec<Held<'a>> {
@@ -183,23 +209,15 @@ impl Browse {
             let series = held.series;
             let is_started =
                 series.read.is_some() || read(series).is_some_and(|(read, _)| read > 0);
-            let is_shown = match self.shown {
-                Shown::All => true,
-                Shown::Started => is_started && !is_finished(series),
-                Shown::Unread => !is_started && !is_finished(series),
-                Shown::Finished => is_finished(series),
-            };
-            is_shown
+            self.shown.has(is_started, is_finished(series))
                 && (held.is_here || !self.is_only_here)
                 && self.kind.is_none_or(|kind| series.kind == Some(kind))
         };
         let shown = all.iter().enumerate().filter(|(_, it)| is_shown(it));
         let mut shown: Vec<usize> = shown.map(|(at, _)| at).collect();
         match self.order {
-            Order::Authors | Order::Titles => shown.sort_by_cached_key(|&at| {
-                let title = plain(naming::without_article(&all[at].series.title));
-                (Natural(title), all[at].series.year)
-            }),
+            Order::Authors | Order::Titles => shown
+                .sort_by_cached_key(|&at| (by_title(&all[at].series.title), all[at].series.year)),
             Order::Added => shown.sort_by_key(|&at| Reverse(all[at].series.added)),
             Order::Read => shown.sort_by_key(|&at| Reverse(all[at].series.read)),
         }
@@ -224,7 +242,7 @@ impl Browse {
             series,
         });
         let mut authors: Vec<Author> = authors.collect();
-        authors.sort_by_cached_key(by_family);
+        authors.sort_by_cached_key(|it| by_family(&it.name));
         authors
     }
 

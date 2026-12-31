@@ -247,8 +247,14 @@ pub enum Networks {
 /// What can be done with what is listened to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Audio {
-    /// Opens the player of this one of the audiobooks, and plays it.
+    /// Opens the page of this one of the audiobooks.
+    Page(usize),
+    /// Opens its player, and plays it.
     Book(usize),
+    /// The same for the one whose page is open, from this chapter.
+    From(usize),
+    /// Marks it as listened to, or not.
+    Mark(bool),
     /// Opens the player of what is listened to.
     Open,
     /// Plays it, or pauses.

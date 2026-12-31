@@ -39,8 +39,8 @@ const SPARE: u64 = 32 << 20;
 /// How the package of a maker is made, and where its versions go.
 #[derive(Debug, Clone)]
 pub struct Package {
-    /// The name of its file among those of a release.
-    pub file: &'static str,
+    /// The name of its file among those of the release of a version.
+    pub file: fn(Version) -> String,
     /// What signs it.
     pub key: &'static [u8],
     /// What is taken out of it, from this directory in it.
@@ -245,7 +245,7 @@ fn is_newer(version: &str) -> bool {
     version > VERSION.parse().ok()
 }
 
-fn newer(file: &str, language: &str) -> anyhow::Result<Option<Found>> {
+fn newer(file: fn(Version) -> String, language: &str) -> anyhow::Result<Option<Found>> {
     let current: Version = VERSION.parse()?;
     let newest = releases::newest_in(REPOSITORY, file)?;
     let Some(release) = newest.filter(|release| release.version > current) else {
@@ -406,7 +406,7 @@ mod tests {
             fs::create_dir(&copied)?;
             fs::write(copied.join("version"), "1.0.0")?;
             let package = Package {
-                file: "paper.zip",
+                file: |version| format!("paper-{version}.zip"),
                 key: Box::leak(key()?.public_key().as_ref().into()),
                 root: "paper",
                 parts: PARTS,

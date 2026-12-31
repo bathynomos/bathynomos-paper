@@ -1,5 +1,13 @@
 # What is new
 
+## 0.13.0
+
+### Paper
+
+- In the library, what is shown and its order each have a button. The first is black while it leaves something out.
+- Audiobooks are filtered and sorted in the same way, and each has a page with its chapters.
+- The question asked before Paper opens as the e-reader starts tells the risk.
+
 ## 0.12.1
 
 ### Paper

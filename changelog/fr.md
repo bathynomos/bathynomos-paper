@@ -1,5 +1,13 @@
 # Nouveautés
 
+## 0.13.0
+
+### Paper
+
+- Dans la bibliothèque, le filtre et le tri ont chacun leur bouton. Celui du filtre est noir tant qu’il laisse des livres de côté.
+- Les livres audio se filtrent et se trient de la même façon, et chacun a sa page avec ses chapitres.
+- La question posée avant d’ouvrir Paper au démarrage de la liseuse dit le risque.
+
 ## 0.12.1
 
 ### Paper

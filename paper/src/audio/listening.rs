@@ -201,6 +201,7 @@ mod tests {
             id: "storm".to_owned(),
             title: "Storm".to_owned(),
             author: String::new(),
+            added: 0,
             book: Book::new(told.collect()),
             files,
         };

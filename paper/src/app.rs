@@ -159,7 +159,8 @@ enum Listed {
     Contents,
     Servers,
     Leaf(Leaf),
-    Audiobooks,
+    Audiobooks(Browse),
+    Audiobook(String),
     Chapters,
     Other,
 }
@@ -172,10 +173,7 @@ impl Listed {
         match state.page() {
             Page::Home => Self::Home,
             Page::Grid => match state.grid().map(|it| &it.subject) {
-                Some(Subject::Everything) => Self::Library(Browse {
-                    card: None,
-                    ..browse.clone()
-                }),
+                Some(Subject::Everything) => Self::Library(browse.without_card()),
                 Some(subject) => Self::Grid(subject.clone()),
                 None => Self::Other,
             },
@@ -868,7 +866,12 @@ impl<D: Device> App<D> {
         match self.audio.over {
             Some(audio::Over::Player) => return Listed::Other,
             Some(audio::Over::Chapters) => return Listed::Chapters,
-            None if self.audio.is_open => return Listed::Audiobooks,
+            None if let Some((_, book)) = self.audio.page() => {
+                return Listed::Audiobook(book.id.clone());
+            }
+            None if self.audio.is_open => {
+                return Listed::Audiobooks(self.audio.browse.without_card());
+            }
             None => {}
         }
         if self.choosing.is_some() {
@@ -1567,7 +1570,8 @@ impl<D: Device> App<D> {
     }
 
     fn has_card(&self) -> bool {
-        self.browse.card.is_some() || self.queue.card.is_some()
+        let cards = [self.browse.card, self.audio.browse.card];
+        cards.iter().any(Option::is_some) || self.queue.card.is_some()
     }
 
     fn is_covered(&self) -> bool {
@@ -1769,10 +1773,20 @@ impl<D: Device> App<D> {
         self.draw_in(Duration::ZERO);
     }
 
-    /// Looks at the library in another way.
+    /// What the reader chose of the books that are seen.
+    const fn browsed(&mut self) -> &mut Browse {
+        if self.audio.is_open {
+            &mut self.audio.browse
+        } else {
+            &mut self.browse
+        }
+    }
+
+    /// Looks at the books in another way.
     fn browse(&mut self, change: impl FnOnce(&mut Browse)) {
-        self.browse.card = None;
-        change(&mut self.browse);
+        let browse = self.browsed();
+        browse.card = None;
+        change(browse);
         self.draw_in(Duration::ZERO);
     }
 
@@ -2027,7 +2041,8 @@ impl<D: Device> App<D> {
                 self.browse(|browse| browse.author = author.map(|it| it.name));
             }
             Action::Card(card) => {
-                self.browse.card = self.browse.card.xor(Some(card));
+                let browse = self.browsed();
+                browse.card = browse.card.xor(Some(card));
                 self.draw_in(Duration::ZERO);
             }
             Action::Letter(letter) => {
@@ -2200,9 +2215,15 @@ impl<D: Device> App<D> {
 
     fn listen(&mut self, action: Listen) {
         match action {
+            Listen::Page(at) => self.audio.open_page(at),
+            Listen::Mark(is_heard) => self.audio.mark(is_heard),
+            Listen::From(chapter) => {
+                if let Some((at, _)) = self.audio.page() {
+                    self.listen_to(at, Some(chapter));
+                }
+            }
             Listen::Book(at) => {
-                self.audio.choose(at);
-                self.play();
+                self.listen_to(at, None);
             }
             Listen::Open => {
                 self.now.is_open = false;
@@ -2242,6 +2263,18 @@ impl<D: Device> App<D> {
         }
         self.audio.look();
         self.draw_in(Duration::ZERO);
+    }
+
+    /// Opens the player of an audiobook, where it was left or from this chapter.
+    fn listen_to(&mut self, at: usize, chapter: Option<usize>) {
+        if self.audio.page().is_some() {
+            // Its page is then at the chapter that is heard by the time it is seen again.
+            let listed = self.listed();
+            *self.lists.open(listed) = List::default();
+        }
+        if self.audio.choose(at, chapter) {
+            self.play();
+        }
     }
 
     /// Plays what is listened to, once something is there to hear it with: the reader is
@@ -2368,7 +2401,8 @@ impl<D: Device> App<D> {
         let is_told_to_wait = self.is_told_to_wait && !is_there;
         // As it is seen, until it is drawn again.
         self.browse.is_only_here = self.is_only_here();
-        self.browse.look = self.chosen.options.look;
+        let look = self.chosen.options.look;
+        (self.browse.look, self.audio.browse.look) = (look, look);
         let listed = self.listed();
         let (patience, comic_page) = (self.patience(), self.comic_page());
         let is_bare = self.is_bare();
