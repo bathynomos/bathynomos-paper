@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bathynomos_audio_core::book::{Book, File};
+use bathynomos_audio_core::book::Book;
 use bathynomos_audio_core::downloads::{Copies, Download, Downloads, Progress};
 use bathynomos_audio_core::library::{self, Album, Library, Song};
 use bathynomos_audio_core::server::account::Account;
@@ -189,8 +189,8 @@ pub struct Servers {
     /// What was gathered since it was last taken.
     given: Arc<Mutex<Option<Given>>>,
     order: Sender<Order>,
-    /// Where the listener stops, for the servers to know it.
-    teller: Sender<Stop>,
+    /// Where the listener stops, for each server to know it, by its owner.
+    tellers: HashMap<String, Sender<Stop>>,
     asked: Option<Instant>,
     /// How many times they were asked.
     round: u64,
@@ -283,11 +283,6 @@ impl Servers {
         thread::Builder::new()
             .name("servers of audio".to_owned())
             .spawn(move || gathering.run(&orders))?;
-        let (teller, stops) = mpsc::channel();
-        let told = reach.clone();
-        thread::Builder::new()
-            .name("places in audiobooks".to_owned())
-            .spawn(move || tell_places(&told, &stops))?;
         Ok(Self {
             downloads,
             reach,
@@ -297,7 +292,7 @@ impl Servers {
             lists,
             given,
             order,
-            teller,
+            tellers: HashMap::new(),
             asked: None,
             round: 0,
             is_asking: false,
@@ -335,9 +330,24 @@ impl Servers {
 
     /// Tells the server that has this book where the listener is in it. It is told again
     /// once it answers, if it does not now.
-    pub fn tell(&self, stop: Stop) {
-        // The thread only ends after this.
-        self.teller.send(stop).ok();
+    pub fn tell(&mut self, stop: Stop) {
+        let Some(owner) = scope_of(&stop.shelf) else {
+            return;
+        };
+        if !self.tellers.contains_key(owner) {
+            let (teller, stops) = mpsc::channel();
+            let reach = self.reach.clone();
+            let told = thread::Builder::new()
+                .name("places in audiobooks".to_owned())
+                .spawn(move || tell_places(&reach, &stops));
+            if let Err(error) = told {
+                warn!(%error, "a server is not told where the listener is");
+                return;
+            }
+            self.tellers.insert(owner.to_owned(), teller);
+        }
+        // Its thread ends after this, if at all.
+        self.tellers[owner].send(stop).ok();
     }
 
     /// Asks the server that has this book where the listener is, if one does.
@@ -396,6 +406,8 @@ impl Servers {
                 self.forget(&left.owner);
             }
         }
+        self.tellers
+            .retain(|owner, _| accounts.iter().any(|it| it.owner() == *owner));
         let is_left = |it: &Known| {
             accounts
                 .iter()
@@ -639,7 +651,7 @@ fn give_places(server: &dyn Server, owner: String, back: &Sender<Order>) {
     }
 }
 
-/// Tells each server the last of the places that are to be told.
+/// Tells a server the last of the places that are to be told.
 fn tell_places(reach: &Reach, stops: &Receiver<Stop>) {
     while let Ok(first) = stops.recv() {
         let mut last = HashMap::new();
@@ -781,18 +793,8 @@ fn records(songs: Vec<Song>) -> Vec<Record> {
 
 fn record(album: Album, kind: Kind) -> Record {
     let added = album.songs.iter().filter_map(|it| it.added).max();
-    let songs = album.songs.iter();
-    let by = songs.clone().find_map(|it| it.album_artist.clone());
-    let files = songs.map(|song| {
-        let marks = song.in_book.as_ref().map(|it| it.marks.clone());
-        File {
-            id: song.id.clone(),
-            title: song.title.clone(),
-            length: song.length,
-            marks: marks.unwrap_or_default(),
-        }
-    });
-    let book = Book::new(files.collect());
+    let by = album.songs.iter().find_map(|it| it.album_artist.clone());
+    let book = Book::from(&album);
     // Songs outside any album.
     let title = match &album.songs[..] {
         [song] => Some(song.title.clone()),

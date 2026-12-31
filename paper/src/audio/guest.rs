@@ -47,7 +47,7 @@ impl Guest for Audiobookshelf {
     fn answers(&self, address: &str, agent: &Agent) -> Result<Option<String>> {
         match audiobookshelf::at(address, agent) {
             Ok(found) => Ok(Some(found.address)),
-            Err(http::Error::AnotherServer | http::Error::Missing) => Ok(None),
+            Err(http::Error::AnotherServer) => Ok(None),
             Err(error) => Err(error.into()),
         }
     }

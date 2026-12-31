@@ -31,6 +31,7 @@ use tracing::warn;
 
 use crate::app::Happening;
 use crate::audio::covers::Covers;
+use crate::audio::listening::now_after;
 pub use crate::audio::listening::{Listening, Song};
 use crate::audio::servers::Reach;
 pub use crate::audio::servers::{Coming, Servers, part};
@@ -129,13 +130,14 @@ impl Bookmarks {
         }
     }
 
-    /// Tells whether it is another place than the one that was kept.
+    /// Tells whether it is another place than the one that was kept, or a later time.
     pub fn keep(&mut self, book: &Record, place: book::Place) -> bool {
         // Nothing here plays faster yet.
         let bookmark = Bookmark { place, speed: 1.0 };
         let is_same = |it: &book::Place| {
             let place = &bookmark.place;
-            (&it.file, it.at, it.is_finished) == (&place.file, place.at, place.is_finished)
+            it.heard >= place.heard
+                && (&it.file, it.at, it.is_finished) == (&place.file, place.at, place.is_finished)
         };
         if self.of(book).is_some_and(is_same) {
             return false;
@@ -442,7 +444,9 @@ impl Audio {
             match there {
                 Some(stop) if there_at > here_at => {
                     let listening = self.listening.as_mut().filter(|it| it.is_of(book));
-                    if listening.as_ref().is_some_and(|it| !it.is_to_follow()) {
+                    let can_follow =
+                        |it: &&mut Listening| it.is_to_follow() && it.book.is_same(&book.book);
+                    if listening.as_ref().is_some_and(|it| !can_follow(it)) {
                         continue;
                     }
                     // The file where it is may still come.
@@ -450,7 +454,7 @@ impl Audio {
                         continue;
                     };
                     if let Some(listening) = listening {
-                        listening.follow(book.book.resume(&place), place.heard);
+                        listening.follow(&place);
                     }
                     self.bookmarks.keep(book, place);
                 }
@@ -628,9 +632,10 @@ impl Audio {
             return;
         };
         self.listening.take_if(|it| it.is_of(&book));
+        let now = now_after(self.bookmarks.of(&book).map(|it| it.heard));
         let last = book.book.files().iter().enumerate().next_back();
-        let end = last.and_then(|(at, it)| book.book.place(at, it.length, Timestamp::now()));
-        let start = book.book.place(0, Duration::ZERO, Timestamp::now());
+        let end = last.and_then(|(at, it)| book.book.place(at, it.length, now));
+        let start = book.book.place(0, Duration::ZERO, now);
         // Its server has to know that it starts again.
         let is_told = book.songs().next().is_some();
         match if is_heard {
@@ -754,15 +759,15 @@ impl Audio {
         if self.is_away && !self.is_heard_from_here(&(Arc::clone(&book), first)) {
             return Chosen::Away;
         }
-        let is_listened = self.listening.as_ref().is_some_and(|it| it.is_of(&book));
-        if !is_listened && !self.start(queue_of(&book).collect(), start, since) {
+        let is_listened = |it: &Listening| it.is_of(&book) && it.book.is_same(&book.book);
+        if !self.listening.as_ref().is_some_and(is_listened)
+            && !self.start(queue_of(&book).collect(), start, since)
+        {
             return Chosen::Gone;
         }
         if let Some((listening, chapter)) = self.listening.as_mut().zip(chapter) {
             listening.go_to_chapter(chapter);
         }
-        // They may have gone on from another device since.
-        self.servers.ask_places(&book);
         self.over = Some(Over::Player);
         Chosen::Open
     }
@@ -883,6 +888,15 @@ impl Audio {
         }
         if now >= self.kept + EVERY || !self.is_playing() {
             self.keep_place();
+        }
+    }
+
+    /// Plays what is listened to, once more or for the first time.
+    pub fn play(&mut self) {
+        if let Some(listening) = &mut self.listening {
+            listening.play();
+            // They may have gone on from another device since.
+            self.servers.ask_places(&listening.now().0);
         }
     }
 

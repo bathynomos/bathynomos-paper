@@ -1819,7 +1819,7 @@ impl<D: Device> App<D> {
     /// Has the library and what is listened to show what they are to.
     fn tell_what_is_here(&mut self) {
         let is_only_here = self.is_only_here();
-        self.browse.is_only_here = is_only_here;
+        self.browse.is_only_here = is_only_here && library::has_servers(&self.session.state);
         self.audio.browse_mut().is_only_here = is_only_here && self.audio.servers.are_any();
     }
 
@@ -1829,7 +1829,7 @@ impl<D: Device> App<D> {
         let is_away = self.now.status.network != Network::Connected;
         let is_chosen = self.chosen.options.is_only_here;
         let is_only_here = self.is_only_here.unwrap_or(is_chosen || is_away);
-        is_only_here && library::has_servers(&self.session.state)
+        is_only_here && !self.session.state.servers().is_empty()
     }
 
     fn turn_only_here(&mut self) {
@@ -2428,9 +2428,7 @@ impl<D: Device> App<D> {
     fn play(&mut self) {
         let bluetooth = self.now.status.bluetooth.as_ref();
         if bluetooth.is_some_and(|it| it.connected().is_some()) {
-            if let Some(listening) = &mut self.audio.listening {
-                listening.play();
-            }
+            self.audio.play();
         } else {
             self.obey(Action::Known(Radio::Bluetooth));
             self.audio.is_awaited = true;
