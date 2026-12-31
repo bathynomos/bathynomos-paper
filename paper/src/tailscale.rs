@@ -32,11 +32,14 @@ const SUM: &str = "ea9d0c86cc5018233ad4a0669e0ddda5de9b38c97d86782ff59cbfee04d62
 const PROGRAM: &str = "tailscaled";
 /// Larger than the archive.
 const LARGEST: u64 = 128 << 20;
-/// As its owner sees this device among theirs.
-const NAME: &str = "bathynomos-paper";
+/// As its owner sees this device among theirs, until they name it.
+pub const NAME: &str = "bathynomos-paper";
+pub const LONGEST_NAME: usize = 63;
 /// How long it may take to connect a device that was let in, and to let one in.
 const CONNECTS_WITHIN: Duration = Duration::from_secs(20);
 const LET_IN_WITHIN: Duration = Duration::from_secs(10 * 60);
+/// A name goes to the others after it was taken, which nothing tells.
+const NAMED_WITHIN: Duration = Duration::from_secs(5);
 const ENDS_WITHIN: Duration = Duration::from_secs(2);
 /// How long it stays open for nothing at least: it wakes the processor several times a second,
 /// and takes a few seconds to open again.
@@ -75,6 +78,8 @@ pub struct Tailscale {
     /// Its program, and what it keeps. Programs can run there.
     directory: PathBuf,
     tell: Tell,
+    /// That of this device among those of the reader.
+    name: Mutex<String>,
     need: Mutex<Need>,
     /// Held while it opens, and while it is removed.
     opening: Mutex<()>,
@@ -164,12 +169,33 @@ impl Tunnel for Tailscale {
         if !is_within(address) {
             return Ok(None);
         }
+        Ok(Some(self.opened()?))
+    }
+}
+
+impl Tailscale {
+    pub fn new(
+        directory: PathBuf,
+        name: &str,
+        tell: impl Fn(Stage) + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            directory,
+            tell: Box::new(tell),
+            name: Mutex::new(name.to_owned()),
+            need: Mutex::new(Need::Kept),
+            opening: Mutex::default(),
+            open: Mutex::default(),
+        }
+    }
+
+    fn opened(&self) -> io::Result<Arc<Open>> {
         let _opening = lock(&self.opening);
         self.go_on()?;
         let open = lock(&self.open).upgrade();
         if let Some(open) = open.filter(|open| open.is_running()) {
             open.awaits();
-            return Ok(Some(open));
+            return Ok(open);
         }
         let open = self.start().inspect_err(|error| {
             warn!(%error, "no server is reached through Tailscale");
@@ -177,18 +203,28 @@ impl Tunnel for Tailscale {
         })?;
         open.awaits();
         (self.tell)(Stage::Linked);
-        Ok(Some(open))
+        Ok(open)
     }
-}
 
-impl Tailscale {
-    pub fn new(directory: PathBuf, tell: impl Fn(Stage) + Send + Sync + 'static) -> Self {
-        Self {
-            directory,
-            tell: Box::new(tell),
-            need: Mutex::new(Need::Kept),
-            opening: Mutex::default(),
-            open: Mutex::default(),
+    /// Has the reader see this device under this name. Without a network, they do the next
+    /// time that it opens.
+    pub fn rename(self: &Arc<Self>, name: &str) {
+        name.clone_into(&mut lock(&self.name));
+        let tailscale = Arc::clone(self);
+        let renaming = thread::Builder::new().name("tailscale".to_owned());
+        let renaming = renaming.spawn(move || {
+            let named = tailscale.opened().and_then(|open| {
+                // It may have been open with the last name.
+                tailscale.want()?;
+                Ok(open)
+            });
+            match named {
+                Ok(_open) => thread::sleep(NAMED_WITHIN),
+                Err(error) => warn!(%error, "the device keeps its name for now"),
+            }
+        });
+        if let Err(error) = renaming {
+            warn!(%error, "the device keeps its name for now");
         }
     }
 
@@ -268,14 +304,14 @@ impl Tailscale {
         }
         // It is free as long as nobody else asks for one at this very moment.
         let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?.local_addr()?;
-        let socket = self.directory.join("socket");
+        let local = self.local();
         // Once it is among what can be ended, or not at all.
         let mut last = lock(&self.open);
         self.go_on()?;
         let child = Command::new(&program)
             .arg("--tun=userspace-networking")
             .arg(format!("--statedir={}", self.directory.display()))
-            .arg(format!("--socket={}", socket.display()))
+            .arg(format!("--socket={}", local.0.display()))
             .arg(format!("--outbound-http-proxy-listen={port}"))
             // Its makers would be told what it does.
             .arg("--no-logs-no-support")
@@ -294,8 +330,16 @@ impl Tailscale {
         });
         *last = Arc::downgrade(&open);
         drop(last);
-        self.connect(&open, &Local(socket))?;
+        self.connect(&open, &local)?;
         Ok(open)
+    }
+
+    fn local(&self) -> Local {
+        Local(self.directory.join("socket"))
+    }
+
+    fn want(&self) -> io::Result<()> {
+        self.local().want(&lock(&self.name))
     }
 
     /// One outlives a Paper that was cut short, and holds the socket.
@@ -345,16 +389,17 @@ impl Tailscale {
             // It does not answer at once.
             let standing = local.standing().unwrap_or_default();
             match &*standing.state {
-                "Running" => return Ok(()),
+                "Running" => return self.want(),
                 "NeedsLogin" if self.need() != Need::Asked => {
                     (self.tell)(Stage::Unknown);
                     return Err(io::Error::other("Tailscale does not know this device"));
                 }
                 "NeedsLogin" if !is_asked => {
+                    self.want()?;
                     local.ask_to_enter()?;
                     is_asked = true;
                 }
-                "Stopped" => local.want()?,
+                "Stopped" => self.want()?,
                 _ => {}
             }
             if !standing.page.is_empty() && last.as_ref() != Some(&standing.page) {
@@ -480,11 +525,11 @@ impl Local {
         serde_json::from_str(&answer).map_err(io::Error::other)
     }
 
-    fn want(&self) -> io::Result<()> {
+    fn want(&self, name: &str) -> io::Result<()> {
         let wanted = json!({
             "WantRunning": true,
             "WantRunningSet": true,
-            "Hostname": NAME,
+            "Hostname": name,
             "HostnameSet": true,
             // Nothing comes in: what this device keeps to itself would be open to the others.
             "ShieldsUp": true,
@@ -495,7 +540,6 @@ impl Local {
     }
 
     fn ask_to_enter(&self) -> io::Result<()> {
-        self.want()?;
         self.ask("POST", "login-interactive", "")?;
         Ok(())
     }
@@ -520,6 +564,17 @@ impl Local {
             Err(io::Error::other(format!("Tailscale answers {status}")))
         }
     }
+}
+
+/// The name that Tailscale makes of this one, unless nothing is left of it.
+pub fn name_of(typed: &str) -> Option<String> {
+    let name = typed.chars().filter_map(|c| match c {
+        ' ' | '.' | '@' | '_' | '-' => Some('-'),
+        _ => c.is_ascii_alphanumeric().then(|| c.to_ascii_lowercase()),
+    });
+    let name: String = name.take(LONGEST_NAME).collect();
+    let name = name.trim_matches('-');
+    (!name.is_empty()).then(|| name.to_owned())
 }
 
 /// Whether it takes Tailscale to reach the server of this account away from home.
@@ -607,7 +662,7 @@ mod tests {
             tell.send(stage).ok();
         };
         Ok(Fake {
-            tailscale: Arc::new(Tailscale::new(kept, tell)),
+            tailscale: Arc::new(Tailscale::new(kept, "reader", tell)),
             directory,
             told,
             standing,
@@ -649,6 +704,28 @@ mod tests {
         }
         assert!(fake.tailscale.open("100.64.0.2").is_err());
         Ok(())
+    }
+
+    #[test]
+    fn a_reader_names_the_device() -> anyhow::Result<()> {
+        let fake = fake(RUNNING)?;
+        let _passage = fake.tailscale.open("100.64.0.2")?.context("no passage")?;
+        let wanted = fake.asked.recv_timeout(PATIENCE)?;
+        assert!(wanted.contains(r#""Hostname":"reader""#), "{wanted}");
+        fake.tailscale.rename("beside-the-bed");
+        let wanted = fake.asked.recv_timeout(PATIENCE)?;
+        assert!(
+            wanted.contains(r#""Hostname":"beside-the-bed""#),
+            "{wanted}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_name_is_one_that_tailscale_takes() {
+        assert_eq!(name_of(" My Reader_2! "), Some("my-reader-2".to_owned()));
+        assert_eq!(name_of("-é-"), None);
+        assert_eq!(name_of(&"a".repeat(80)), Some("a".repeat(63)));
     }
 
     #[test]

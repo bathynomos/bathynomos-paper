@@ -166,8 +166,9 @@ impl<'a, A> Painter<'a, A> {
             side,
             side,
         );
-        self.canvas
-            .shape(icons::path(name), icons::VIEW, square, shade);
+        let path = icons::path(name);
+        debug_assert!(!path.is_empty(), "no icon {name}");
+        self.canvas.shape(path, icons::VIEW, square, shade);
     }
 
     pub fn pill_width(&mut self, pill: Pill<'_>) -> i32 {

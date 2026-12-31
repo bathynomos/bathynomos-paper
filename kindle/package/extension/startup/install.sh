@@ -1,6 +1,7 @@
 #!/bin/sh
 # Has BathynomOS Paper open as the Kindle starts. One file is added to the system of the
 # Kindle, once; the programs go beside its settings, where a computer cannot change them.
+# With `PAPER_OPEN`, Paper has the screen, and tells the reader itself what this ends with.
 
 extension=$(cd "$(dirname "$0")/.." && pwd)
 place=/var/local/bathynomos-paper
@@ -8,14 +9,18 @@ starts=/var/local/bathynomos-paper-starts
 job=/etc/upstart/bathynomos-paper.conf
 # In KB: twice the programs, and room for the system to go on.
 room=65536
+# What this ends with, for Paper to tell why.
+needs_charge=2
+needs_room=3
 
 say() {
   echo "$1"
-  eips 2 2 "$1"
+  [ -n "$PAPER_OPEN" ] || eips 2 2 "$1"
 }
+# `give_up <why> [<status>]`
 give_up() {
   say "$1"
-  exit 1
+  exit "${2:-1}"
 }
 
 # The system is never left open, whatever ends this.
@@ -33,10 +38,10 @@ if [ ! -d /etc/upstart ] || grep -q androidboot.veritymode /proc/cmdline; then
 fi
 # The power must not go while the file is written.
 [ "$(lipc-get-prop com.lab126.powerd battLevel)" -ge 50 ] 2> /dev/null \
-  || give_up "Charge the Kindle above 50% first."
+  || give_up "Charge the Kindle above 50% first." "$needs_charge"
 # shellcheck disable=SC2046 # Its words are the columns.
 set -- $(df -kP /var/local | tail -n 1)
-[ "$4" -ge "$room" ] || give_up "Not enough space in the system of the Kindle."
+[ "$4" -ge "$room" ] || give_up "Not enough space in the system of the Kindle." "$needs_room"
 
 say "Copying..."
 rm -rf "$place.new"

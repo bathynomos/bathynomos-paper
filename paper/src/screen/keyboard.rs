@@ -87,6 +87,7 @@ pub fn draw_for_device(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, typin
     let words = scene.words;
     let (title, detail) = match &typing.question {
         typing::Question::Network => (words.ask_network.to_owned(), ""),
+        typing::Question::Name(_) => (words.ask_name_on_tailscale.to_owned(), ""),
         typing::Question::Password { network, is_hidden } => {
             let detail = if *is_hidden {
                 words.password_or_none

@@ -5,6 +5,9 @@
 ### Paper
 
 - The audiobooks that you have started are on the home screen, beside your books.
+- Under Settings > System, choose whether Paper opens as the e-reader starts, or uninstall it.
+- The Update page goes back to the version before.
+- On the page of a server that Tailscale reaches, choose the name of the e-reader on Tailscale.
 
 ## 0.11.0
 

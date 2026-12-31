@@ -201,8 +201,20 @@ pub enum Event {
     Computer,
     /// The battery is empty: the system is about to turn the device off.
     Emptied,
+    /// What the reader asked of the start of the device is not done.
+    Refused(Refusal),
     /// The application can do nothing more for the reader, and is to end.
     Quit,
+}
+
+/// Why the start of the device stays as it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// The power could go while the system is written.
+    Battery,
+    Room,
+    /// The system does not let itself be changed.
+    System,
 }
 
 pub trait Device {
@@ -242,6 +254,10 @@ pub trait Device {
     fn play_sound(&mut self);
     /// Where what is listened to goes, on a device that plays sounds.
     fn output(&self) -> Option<Arc<dyn Output>>;
+    /// Whether the application opens as the device starts. `None` where it cannot.
+    fn opens_at_start(&self) -> Option<bool>;
+    /// It counts at once. [`Event::Refused`] tells that it does not after all.
+    fn set_opens_at_start(&mut self, is_wanted: bool);
     /// Has the device sleep now, which [`Event::Asleep`] tells.
     fn sleep(&mut self);
     /// Has it be awake, whatever it does.

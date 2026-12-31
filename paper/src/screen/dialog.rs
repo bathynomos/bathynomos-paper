@@ -11,7 +11,7 @@ use super::Scene;
 use super::bluetooth::kind;
 use super::parts::label;
 use crate::action::{Action, Ask, Devices, Gauge, Networks};
-use crate::device::Link;
+use crate::device::{Link, Refusal};
 use crate::paint::{BUTTON, FADED, ICON, Painter, Size};
 use crate::status::{self, Measure};
 use crate::words::Words;
@@ -127,13 +127,24 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
             ),
             Ask::Restart => (words.restart_question, agreed(words.restart)),
             Ask::TurnOff => (words.turn_off_question, agreed(words.turn_off)),
+            Ask::Start => (words.start_question, agreed(words.enable)),
+            Ask::NoStart(_) => (words.no_start, vec![(words.close, Action::Dismiss)]),
+            Ask::Removal => (words.uninstall_question, agreed(words.uninstall)),
             Ask::Wifi => (words.wifi_question, agreed(words.turn_on)),
             Ask::Joining => (words.connecting, vec![(words.cancel, Action::Dismiss)]),
             Ask::NoWifi => (words.no_wifi, agreed(words.choose_network)),
         };
+        let detail = match asked {
+            Ask::Start => words.start_detail,
+            Ask::NoStart(Refusal::Battery) => words.needs_charge,
+            Ask::NoStart(Refusal::Room) => words.needs_room,
+            Ask::NoStart(Refusal::System) => words.system_refuses,
+            Ask::Removal => words.uninstall_detail,
+            _ => "",
+        };
         let question = Question {
             title: title.to_owned(),
-            detail: "",
+            detail,
             answers: answers.iter().map(|(it, _)| (*it).to_owned()).collect(),
             icons: if is_power {
                 &["moon", "arrow-clockwise", "power"]

@@ -23,6 +23,7 @@ use bathynomos_paper::device::{
     Wifi,
 };
 use bathynomos_paper::player::{Output, Stop};
+use bathynomos_paper::update::Package;
 use bathynomos_paper::words::Language;
 use bathynomos_reader_core::copies::{Copies, Copy, Store};
 use bathynomos_reader_core::naming::{Kind, Name};
@@ -62,6 +63,7 @@ struct Screen {
     battery: Arc<AtomicU8>,
     /// How many times the device was told to go on.
     put_off: Arc<AtomicU8>,
+    opens_at_start: Arc<AtomicBool>,
     is_heard: Arc<AtomicBool>,
 }
 
@@ -210,6 +212,14 @@ impl Device for Screen {
 
     fn play_sound(&mut self) {}
 
+    fn opens_at_start(&self) -> Option<bool> {
+        Some(self.opens_at_start.load(Ordering::Relaxed))
+    }
+
+    fn set_opens_at_start(&mut self, is_wanted: bool) {
+        self.opens_at_start.store(is_wanted, Ordering::Relaxed);
+    }
+
     fn output(&self) -> Option<Arc<dyn Output>> {
         Some(Arc::new(Ear(Arc::clone(&self.is_heard))))
     }
@@ -241,11 +251,16 @@ struct Run {
     app: JoinHandle<anyhow::Result<End>>,
     battery: Arc<AtomicU8>,
     put_off: Arc<AtomicU8>,
+    opens_at_start: Arc<AtomicBool>,
     is_heard: Arc<AtomicBool>,
 }
 
 impl Run {
     fn start(kept: &Path, books: &Path) -> Self {
+        Self::of_package(kept, books, None)
+    }
+
+    fn of_package(kept: &Path, books: &Path, package: Option<Package>) -> Self {
         let (happen, happenings) = mpsc::channel();
         let (show, screens) = mpsc::channel();
         let (join, joined) = mpsc::channel();
@@ -261,6 +276,7 @@ impl Run {
         let battery = Arc::new(AtomicU8::new(80));
         let put_off = Arc::<AtomicU8>::default();
         let is_heard = Arc::<AtomicBool>::default();
+        let opens_at_start = Arc::<AtomicBool>::default();
         let screen = Screen {
             show,
             joined: join,
@@ -270,9 +286,10 @@ impl Run {
             battery: Arc::clone(&battery),
             put_off: Arc::clone(&put_off),
             is_heard: Arc::clone(&is_heard),
+            opens_at_start: Arc::clone(&opens_at_start),
         };
         let app = thread::spawn(move || {
-            let opened = app::open(&kept, None, None, "en", &tell)?;
+            let opened = app::open(&kept, None, package, "en", &tell)?;
             let words = Language::English.words();
             let app = App::start(screen, words, opened, directories, &tell)?;
             Ok(app.run(&happenings)?.0)
@@ -287,6 +304,7 @@ impl Run {
             battery,
             put_off,
             is_heard,
+            opens_at_start,
             app,
         }
     }
@@ -1569,5 +1587,49 @@ fn the_downloads_are_paused_moved_and_taken_away() -> anyhow::Result<()> {
     let copies = open_copies(&kept)?;
     assert_eq!(copies.copied().queue, [keys[0].clone(), keys[2].clone()]);
     assert!(matches!(copies.states()[&keys[2]], Copy::Paused(..)));
+    Ok(())
+}
+
+#[test]
+fn the_reader_decides_what_opens_at_start_and_uninstalls() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let books = place.path().join("books");
+    fs::create_dir_all(&books)?;
+    let package = Package {
+        file: "",
+        key: &[],
+        root: "",
+        parts: &[],
+        copied: place.path().join("copied"),
+        fetched: place.path().join("fetched"),
+    };
+    let run = Run::of_package(&place.path().join("kept"), &books, Some(package));
+    let opens = || run.opens_at_start.load(Ordering::Relaxed);
+    let system = (1134, 1138);
+    // Black on the switch only when it is on.
+    let switch = (1122, 578);
+    let (turn_on, uninstall) = ((392, 932), (1060, 810));
+
+    run.wait_for((117, 1518), 0)?;
+    run.tap(SETTINGS)?;
+    run.wait_for(ON_SETTINGS, 0)?;
+    run.tap(system)?;
+    let back = (57, 170);
+    run.wait_for(back, 0)?;
+    run.tap(switch)?;
+    run.wait_for(turn_on, 0)?;
+    assert!(!opens());
+    run.tap(turn_on)?;
+    run.wait_for(switch, 0)?;
+    assert!(opens());
+    run.tap(switch)?;
+    run.wait_for(switch, 255)?;
+    assert!(!opens());
+
+    run.tap(uninstall)?;
+    let agree = (392, 958);
+    run.wait_for(agree, 0)?;
+    run.tap(agree)?;
+    assert_eq!(run.end()?, End::Removed);
     Ok(())
 }
