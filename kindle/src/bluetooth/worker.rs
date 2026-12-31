@@ -546,13 +546,15 @@ impl<B: Btfd> Worker<B> {
             }
         }
         // Each search of the service starts its list again.
-        for listed in lists.heard {
-            if listed.name.is_some() && !is_in(&self.heard, &listed.address) {
-                self.heard.push(listed);
+        for listed in lists.heard.into_iter().filter(|it| it.name.is_some()) {
+            let mut heard = self.heard.iter_mut();
+            // The system may learn what it is after its name.
+            match heard.find(|it| it.address == listed.address) {
+                Some(heard) => *heard = listed,
+                None => self.heard.push(listed),
             }
         }
         lists.heard = self.heard.clone();
-        // The system keeps it, and headphones may have buttons for it.
         let is_heard = !lists.connected.is_empty();
         self.volume = is_heard.then(|| self.btfd.volume()).flatten();
         self.refused.take_if(|it| is_in(&lists.connected, it));
@@ -746,7 +748,12 @@ mod tests {
         run.obey(Order::Switch(true));
         assert_eq!(run.asked(), ["turn true true", "search true"]);
         run.fake.borrow_mut().lists.heard = listed(&["B"]);
+        run.fake.borrow_mut().lists.heard[0].kind = Kind::Other;
         run.hear("Discover_Result", "\"Headphones B\" \"B\"");
+        assert_eq!(run.shown().found[0].kind, Kind::Other);
+        run.fake.borrow_mut().lists.heard = listed(&["B"]);
+        run.hear("Discover_Result", "\"Headphones B\" \"B\"");
+        assert_eq!(run.shown().found[0].kind, Kind::Headphones);
         // The list of the service starts again with each search.
         run.fake.borrow_mut().lists.heard = listed(&["A"]);
         run.hear("Discover_Complete", "");

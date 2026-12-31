@@ -205,7 +205,8 @@ pub fn gauge(
         Gauge::Volume => "speaker-high",
     };
     paint.icon(icon, size, BLACK, Rect::new(left, top, size, button));
-    // As wide for all steps and all gauges, so that nothing beside it moves.
+    // As wide for all steps, and at least as for those of most lights: the gauges are
+    // aligned.
     let widest = words.number(usize::from(most).max(BLOCKS as usize));
     let number = paint.width(&widest, Size::Body);
     let told = words.number(step.into());
@@ -230,8 +231,9 @@ pub fn gauge(
     paint.blocks(blocks, (share, count), Action::Gauge(gauge));
 }
 
-/// The time, the battery, the network and the light, at the top of the screen, over a
-/// page or over that of a book. What is at the left of its buttons is the caller's.
+/// The time, the battery, the radios, the light and the volume, at the top of the screen,
+/// over a page or over that of a book. What is at the left of its buttons is the
+/// caller's.
 pub fn controls(paint: &mut Painter<'_, Action>, now: &Now, words: &Words) {
     // What comes and goes is the last: nothing moves.
     let gauges = [Gauge::Brightness, Gauge::Warmth, Gauge::Volume];

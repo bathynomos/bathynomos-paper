@@ -773,15 +773,11 @@ fn headphones_are_found_connected_and_left() -> anyhow::Result<()> {
     let (kept, books) = (place.path().join("kept"), place.path().join("books"));
     fs::create_dir_all(&books)?;
     let run = Run::start(&kept, &books);
-    let link = || {
+    let bluetooth = || {
         let bluetooth = run.bluetooth.lock();
-        let bluetooth = bluetooth.unwrap_or_else(PoisonError::into_inner);
-        bluetooth.found.first().map(|it| it.link)
+        bluetooth.unwrap_or_else(PoisonError::into_inner)
     };
-    let volume = || {
-        let bluetooth = run.bluetooth.lock();
-        bluetooth.unwrap_or_else(PoisonError::into_inner).volume
-    };
+    let link = || bluetooth().found.first().map(|it| it.link);
     run.wait_for((167, 1518), 0)?;
     run.tap(SETTINGS)?;
     run.wait_for(ON_SETTINGS, 0)?;
@@ -804,7 +800,7 @@ fn headphones_are_found_connected_and_left() -> anyhow::Result<()> {
     run.tap(louder)?;
     // The fifth of its blocks.
     run.wait_for((640, 659), 0)?;
-    assert_eq!(volume(), Some(5));
+    assert_eq!(bluetooth().volume, Some(5));
     run.tap(disconnect)?;
     run.wait_for(edge, 255)?;
     // One that refuses can still be forgotten.
@@ -816,8 +812,26 @@ fn headphones_are_found_connected_and_left() -> anyhow::Result<()> {
     run.tap(forget)?;
     run.wait_for(edge, 255)?;
     assert_eq!(link(), Some(Link::Apart));
+
+    // Headphones that leave take their card with them.
+    run.tap(found)?;
+    run.wait_for((1009, 730), 85)?;
+    run.tap(found)?;
+    run.wait_for((169, 824), 0)?;
+    if let Some(found) = bluetooth().found.first_mut() {
+        found.link = Link::Apart;
+    }
+    run.happen.send(Happening::Device(Event::Status))?;
+    run.wait_for((169, 824), 255)?;
+
     run.tap(switch)?;
     run.wait_for(switch, 255)?;
+    // The same from the panel, in the black of its button.
+    run.swipe((70, 40), 700)?;
+    run.wait_for((665, 170), 0)?;
+    run.tap((804, 170))?;
+    run.wait_for((772, 170), 0)?;
+    assert!(bluetooth().is_on);
     run.quit()
 }
 

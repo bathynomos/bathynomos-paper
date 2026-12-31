@@ -5,7 +5,7 @@
 ### Paper
 
 - Bluetooth turns on and off beside the Wi-Fi, at the top of the screen.
-- The volume of the headphones is set under the light, or from the headphones on the Bluetooth page.
+- The volume of the headphones is set under the light, or by touching the headphones on the Bluetooth page.
 - Headphones, speakers and cars have their own icon.
 - The time that a download still takes is told sooner.
 

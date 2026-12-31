@@ -27,7 +27,7 @@ Paper is to play audiobooks and podcasts, and later to hear a page turner. A Kin
 ## What was tried
 The service of the firmware 5.14.2 was read, and its orders played in [eink-emulator](https://github.com/katadelos/eink-emulator) with a stand-in for it: turning on and off, searching, pairing, a refusal, a connection, the sound, a service that never answers, sleep and wake. `kindle/src/bluetooth/worker.rs` has tests of the order of things. The service itself was then turned on there: it starts, and Paper tells that the radio does not follow.
 
-On a real Kindle, headphones were paired and connected, and played the short sound. The volume and the classes were not tried there yet.
+On a real Kindle, headphones were paired and connected, and played the short sound. The volume was then played in the emulator, with the real `audiomgrd` and without anything to hear; that and the classes were not tried on a real Kindle yet.
 
 ## What would change it
 A page turner that the service cannot connect while it plays.

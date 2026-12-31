@@ -1114,7 +1114,9 @@ impl<D: Device> App<D> {
         }
         self.nearby = self.nearby.take().and_then(|asked| {
             let found = self.now.status.bluetooth.iter().flat_map(|it| &it.found);
-            let mut found = found.filter(|it| it.has_card());
+            // Its card has other answers once the link is another: none takes the place of
+            // one that the finger goes to.
+            let mut found = found.filter(|it| it.link == asked.link);
             found.find(|it| it.address == asked.address).cloned()
         });
         let is_connected = |network| network == Network::Connected;
@@ -1386,7 +1388,7 @@ impl<D: Device> App<D> {
             Action::Gauge(gauge) => {
                 if let Some(measure) = self.now.measure(gauge) {
                     let share = share_of(place, touch.x);
-                    self.set(gauge, (share * f64::from(measure.most)).round() as u8);
+                    self.set(gauge, (share * f64::from(measure.most)).ceil() as u8);
                 }
                 if has_left {
                     self.draw_in(Duration::ZERO);
