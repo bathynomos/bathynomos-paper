@@ -1,0 +1,28 @@
+# 0011: Paper decodes what is listened to
+
+Status: accepted (2026-12-31).
+
+## Context
+The player of a Kindle opens the audiobooks of its maker's shop, and others as they come: neither their chapters, nor where the listener was, nor a timer. The GStreamer of the system has no decoder for most of what a reader copies, and changes with the firmware.
+
+## Decision
+- **Paper decodes**, with [Symphonia](https://github.com/pdeljanov/Symphonia), in the crate `sound`: MP3, AAC in M4A and M4B, ALAC, FLAC, Vorbis and WAV. The system only takes samples ([ADR 0010](0010-the-bluetooth-of-the-system.md)).
+- **`sound` reads the chapters of an M4B itself**, and finds a place in one: Symphonia tells no chapter, and counts the cover as a track.
+- **One player for the whole program**, not of a page: the sound goes on whatever is on the screen, and asleep. It pauses when the headphones leave, and under 10 % of battery.
+- **The audiobooks are those of a directory beside the books**, `audiobooks`. A directory in it is one book, whose files follow each other. What was read of their tags is kept, for files that have not changed.
+- **The place is kept each minute**, and when the sound stops, by the path of the book in that directory.
+- **The tab is only there on a device that has Bluetooth**: no other plays a sound.
+
+## Alternatives rejected
+- **Give the files to the system:** its formats, without chapters.
+- **FFmpeg:** all formats, in C, to build and to follow for each maker.
+
+## Consequences
+- No HE-AAC nor Opus, which Symphonia does not decode. Such a file is said to be unreadable, or is not listed.
+- Nothing plays faster yet: it takes a stretching of time.
+
+## What was tried
+In the emulator, with a stand-in for the service of Bluetooth and the real mixer: a book of one file with its chapters and its cover, one of five files, a chapter chosen, the bar, the volume, a novel read meanwhile, the timer, asleep, and the end of a chapter that stops the sound there. Decoding takes 6 % of a core. Not yet on a real Kindle.
+
+## What would change it
+A firmware without `gst-launch-0.10`, which later ones replace.
