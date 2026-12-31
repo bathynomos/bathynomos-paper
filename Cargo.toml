@@ -1,5 +1,5 @@
 [workspace]
-members = ["ink", "kindle", "paper", "xtask"]
+members = ["ink", "kindle", "paper", "sound", "xtask"]
 resolver = "3"
 
 [workspace.package]
@@ -16,6 +16,7 @@ bathynomos-ink = { path = "ink" }
 bathynomos-kit = { git = "https://github.com/bathynomos/bathynomos-apps", rev = "dbb38b00f517789da256d31368bd2e1209165ab1" }
 bathynomos-paper = { path = "paper" }
 bathynomos-reader-core = { git = "https://github.com/bathynomos/bathynomos-apps", rev = "dbb38b00f517789da256d31368bd2e1209165ab1" }
+bathynomos-sound = { path = "sound" }
 clap = { version = "4", features = ["derive"] }
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
 tracing = "0.1"

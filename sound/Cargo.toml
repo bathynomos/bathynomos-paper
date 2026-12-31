@@ -1,0 +1,18 @@
+[package]
+name = "bathynomos-sound"
+description = "Reads what is listened to: its samples, its tags and its chapters"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+symphonia = { version = "0.6", default-features = false, features = ["aac", "alac", "flac", "id3v2", "isomp4", "mp3", "ogg", "opt-simd", "pcm", "vorbis", "wav"] }
+
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
