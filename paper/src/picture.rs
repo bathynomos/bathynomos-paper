@@ -37,6 +37,14 @@ impl Grey {
         self.resized_with(width, height, ResizeOptions::new())
     }
 
+    /// As large as this allows, in its own shape.
+    pub fn within(self, width: u32, height: u32) -> Option<Self> {
+        let [own_width, own_height] = [self.width, self.height].map(f64::from);
+        let ratio = (f64::from(width) / own_width).min(f64::from(height) / own_height);
+        let side = |own: f64, most: u32| ((own * ratio).round() as u32).clamp(1, most);
+        self.resized(side(own_width, width), side(own_height, height))
+    }
+
     /// The same, in its own shape: what goes past the sides is left out.
     pub fn filling(self, width: u32, height: u32) -> Option<Self> {
         self.resized_with(

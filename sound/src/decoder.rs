@@ -1,0 +1,314 @@
+use std::fs::File;
+use std::io;
+use std::mem;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
+use symphonia::core::errors::Error as Fault;
+use symphonia::core::formats::probe::Hint;
+use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
+use symphonia::core::io::MediaSourceStream;
+use symphonia::core::meta::{
+    Chapter, ChapterGroupItem, MetadataContainer, MetadataOptions, RawValue, StandardTag,
+};
+use symphonia::core::units::{Time, TimeBase, Timestamp};
+use symphonia::default::{get_codecs, get_probe};
+
+use crate::mp3;
+use crate::mp4::{self, Mark, Sound};
+
+/// A file whose packets are damaged one after the other is not one of sound.
+const MOST_DAMAGED: usize = 100;
+
+#[derive(Debug)]
+pub enum Error {
+    Io(io::Error),
+    /// Nothing here reads it, or it is damaged.
+    Unreadable(String),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io(error) => error.fmt(f),
+            Self::Unreadable(why) => why.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<io::Error> for Error {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl From<Fault> for Error {
+    fn from(fault: Fault) -> Self {
+        match fault {
+            Fault::IoError(error) => Self::Io(error),
+            other => Self::Unreadable(other.to_string()),
+        }
+    }
+}
+
+/// What a file tells of itself.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Tags {
+    pub title: Option<String>,
+    /// The book, the podcast or the record that it is a part of.
+    pub album: Option<String>,
+    pub artist: Option<String>,
+    pub album_artist: Option<String>,
+    pub disc: Option<u64>,
+    pub number: Option<u64>,
+    /// An encoded picture.
+    pub cover: Option<Vec<u8>>,
+}
+
+/// A file of sound, from which samples come one packet after the other.
+pub struct Decoder {
+    path: PathBuf,
+    format: Box<dyn FormatReader>,
+    decoder: Box<dyn AudioDecoder>,
+    track: u32,
+    /// How long a unit of the time of its packets is.
+    base: TimeBase,
+    rate: u32,
+    length: Option<Duration>,
+    marks: Vec<Mark>,
+    /// How a place is gone to: over all that is before it, unless its own is known.
+    way: SeekMode,
+    /// Where the next samples are.
+    at: Duration,
+    /// Those before this place are not wanted.
+    from: Duration,
+    /// Not known to go back from its end, which Symphonia does not in an MP4 file.
+    is_over: bool,
+    /// Those of a packet, as it has them.
+    packet: Vec<i16>,
+    /// The same, for two ears.
+    pair: Vec<[i16; 2]>,
+}
+
+impl Decoder {
+    pub fn open(path: &Path) -> Result<Self, Error> {
+        let mut file = File::open(path)?;
+        let mut mp4 = mp4::read(&mut file)?;
+        let marks = mem::take(&mut mp4.marks);
+        let way = if mp3::is_constant(&mut file)? {
+            SeekMode::Coarse
+        } else {
+            SeekMode::Accurate
+        };
+        let mut hint = Hint::new();
+        if let Some(extension) = path.extension().and_then(|it| it.to_str()) {
+            hint.with_extension(extension);
+        }
+        let source = MediaSourceStream::new(Box::new(Sound::new(file, mp4)?), Default::default());
+        let options = FormatOptions::default();
+        let format = get_probe().probe(&hint, source, options, MetadataOptions::default())?;
+        let nothing = || Error::Unreadable("it has no sound".to_owned());
+        let track = format.default_track(TrackType::Audio).ok_or_else(nothing)?;
+        let codec = track.codec_params.as_ref().and_then(|it| it.audio());
+        let codec = codec.ok_or_else(nothing)?;
+        let rate = codec.sample_rate.ok_or_else(nothing)?;
+        let decoder = get_codecs().make_audio_decoder(codec, &AudioDecoderOptions::default())?;
+        let base = track.time_base.or_else(|| TimeBase::try_from_recip(rate));
+        let base = base.ok_or_else(nothing)?;
+        let length = match (track.duration, track.num_frames) {
+            (Some(length), _) => base.calc_duration(length).map(since_start),
+            (None, Some(frames)) => Some(frames_last(frames, rate)),
+            (None, None) => None,
+        };
+        let mut told = Vec::new();
+        collect(format.chapters().map_or(&[], |all| &all.items), &mut told);
+        Ok(Self {
+            path: path.to_owned(),
+            track: track.id,
+            base,
+            rate,
+            length,
+            marks: if marks.is_empty() { told } else { marks },
+            way,
+            at: Duration::ZERO,
+            from: Duration::ZERO,
+            is_over: false,
+            packet: Vec::new(),
+            pair: Vec::new(),
+            decoder,
+            format,
+        })
+    }
+
+    /// How many samples there are in a second.
+    pub fn rate(&self) -> u32 {
+        self.rate
+    }
+
+    pub fn length(&self) -> Option<Duration> {
+        self.length
+    }
+
+    pub fn marks(&self) -> &[Mark] {
+        &self.marks
+    }
+
+    /// Where the next samples are.
+    pub fn at(&self) -> Duration {
+        self.at
+    }
+
+    pub fn tags(&mut self) -> Tags {
+        let mut tags = Tags::default();
+        let mut metadata = self.format.metadata();
+        if let Some(told) = metadata.skip_to_latest() {
+            tags.take(&told.media);
+            let own = told.per_track.iter();
+            let own = own.filter(|its| its.track_id == u64::from(self.track));
+            own.for_each(|its| tags.take(&its.metadata));
+        }
+        tags
+    }
+
+    /// The next samples are those of this place, or the end if it is after it.
+    pub fn seek(&mut self, to: Duration) -> Result<(), Error> {
+        if mem::take(&mut self.is_over) {
+            *self = Self::open(&self.path)?;
+        }
+        if let Some(length) = self.length.filter(|length| to >= *length) {
+            (self.at, self.is_over) = (length, true);
+            return Ok(());
+        }
+        let time = Time::try_from_nanos_u128(to.as_nanos()).unwrap_or_default();
+        let to_time = SeekTo::Time {
+            time,
+            track_id: Some(self.track),
+        };
+        self.format.seek(self.way, to_time)?;
+        self.decoder.reset();
+        (self.at, self.from) = (to, to);
+        Ok(())
+    }
+
+    /// The next samples, for the left ear and the right one. `None` once it is over.
+    pub fn next_samples(&mut self) -> Result<Option<&[[i16; 2]]>, Error> {
+        if self.is_over {
+            return Ok(None);
+        }
+        let mut damaged = 0;
+        loop {
+            let packet = match self.format.next_packet() {
+                Ok(Some(packet)) => packet,
+                // Another recording may follow in the same file, which is not read.
+                Ok(None) | Err(Fault::ResetRequired) => break,
+                // One that was cut short is heard as far as it goes.
+                Err(Fault::IoError(error)) if error.kind() == io::ErrorKind::UnexpectedEof => break,
+                Err(fault) => return Err(fault.into()),
+            };
+            if packet.track_id != self.track {
+                continue;
+            }
+            let start = self.place(packet.pts);
+            let samples = match self.decoder.decode(&packet) {
+                Ok(samples) => samples,
+                Err(Fault::DecodeError(why)) => {
+                    damaged += 1;
+                    if damaged == MOST_DAMAGED {
+                        return Err(Error::Unreadable(why.to_owned()));
+                    }
+                    continue;
+                }
+                Err(fault) => return Err(fault.into()),
+            };
+            let ears = samples.num_planes();
+            self.packet.resize(samples.samples_interleaved(), 0);
+            samples.copy_to_slice_interleaved(&mut self.packet);
+            self.pair.clear();
+            if ears > 0 {
+                let both = self.packet.chunks_exact(ears);
+                // The first two of more are the left and the right.
+                self.pair
+                    .extend(both.map(|all| [all[0], all[1.min(ears - 1)]]));
+            }
+            let end = start + frames_last(self.pair.len() as u64, self.rate);
+            if end <= self.from {
+                continue;
+            }
+            let early = self.from.saturating_sub(start).as_secs_f64() * f64::from(self.rate);
+            let early = (early as usize).min(self.pair.len());
+            self.at = end;
+            return Ok(Some(&self.pair[early..]));
+        }
+        self.is_over = true;
+        Ok(None)
+    }
+
+    fn place(&self, at: Timestamp) -> Duration {
+        self.base.calc_time(at).map_or(self.at, since_start)
+    }
+}
+
+impl Tags {
+    /// What was told first stays.
+    fn take(&mut self, told: &MetadataContainer) {
+        for tag in told.tags.iter().filter_map(|tag| tag.std.as_ref()) {
+            let (place, text) = match tag {
+                StandardTag::TrackTitle(text) => (&mut self.title, text),
+                StandardTag::Album(text) => (&mut self.album, text),
+                StandardTag::Artist(text) => (&mut self.artist, text),
+                StandardTag::AlbumArtist(text) => (&mut self.album_artist, text),
+                StandardTag::TrackNumber(number) => {
+                    self.number.get_or_insert(*number);
+                    continue;
+                }
+                StandardTag::DiscNumber(number) => {
+                    self.disc.get_or_insert(*number);
+                    continue;
+                }
+                _ => continue,
+            };
+            if place.is_none() && !text.trim().is_empty() {
+                *place = Some(text.trim().to_owned());
+            }
+        }
+        if self.cover.is_none() {
+            self.cover = told.visuals.first().map(|cover| cover.data.to_vec());
+        }
+    }
+}
+
+fn collect(told: &[ChapterGroupItem], marks: &mut Vec<Mark>) {
+    for item in told {
+        match item {
+            ChapterGroupItem::Group(group) => collect(&group.items, marks),
+            ChapterGroupItem::Chapter(chapter) => marks.push(Mark {
+                title: title(chapter),
+                start: since_start(chapter.start_time),
+            }),
+        }
+    }
+}
+
+fn title(chapter: &Chapter) -> Option<String> {
+    let mut tags = chapter.tags.iter();
+    tags.find_map(|tag| match (&tag.std, &tag.raw.value) {
+        (Some(StandardTag::ChapterTitle(title) | StandardTag::TrackTitle(title)), _) => {
+            Some(title.trim().to_owned())
+        }
+        (None, RawValue::String(title)) if tag.raw.key == "TIT2" => Some(title.trim().to_owned()),
+        _ => None,
+    })
+}
+
+/// What comes before the first sample is not heard.
+fn since_start(time: Time) -> Duration {
+    let nanos = u64::try_from(time.as_nanos()).unwrap_or_default();
+    Duration::from_nanos(nanos)
+}
+
+fn frames_last(frames: u64, rate: u32) -> Duration {
+    Duration::from_secs_f64(frames as f64 / f64::from(rate.max(1)))
+}

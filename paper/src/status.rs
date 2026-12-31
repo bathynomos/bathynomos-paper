@@ -2,13 +2,15 @@
 //! under them, over a page or over that of a book.
 
 use bathynomos_ink::canvas::{BLACK, Rect};
+use bathynomos_ink::text::Align;
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, Zoned};
 
-use crate::action::{Action, Gauge, Radio, Tab};
+use crate::action::{Action, Audio, Gauge, Radio, Tab};
+use crate::audio::Listening;
 use crate::device::{Bluetooth, Device, Joining, Light, Link, Network, Status};
-use crate::paint::{BETWEEN, BUTTON, FADED, Painter, Pill, SIDE, Size, icon_only};
-use crate::screen::sheet;
+use crate::paint::{BETWEEN, BUTTON, EDGE, FADED, Painter, Pill, SIDE, Size, icon_only};
+use crate::screen::{chapter, sheet, trouble};
 use crate::words::Words;
 
 /// What is under this is not the line at the top any more.
@@ -231,15 +233,112 @@ pub fn gauge(
     paint.blocks(blocks, (share, count), Action::Gauge(gauge));
 }
 
-/// The time, the battery, the radios, the light and the volume, at the top of the screen,
-/// over a page or over that of a book. What is at the left of its buttons is the
+/// What is listened to, and the buttons that change it, which stay where they are: over
+/// the bar of the chapter, or the volume in its place.
+fn listened(
+    paint: &mut Painter<'_, Action>,
+    (now, words): (&Now, &Words),
+    listening: &Listening,
+    place: Rect,
+) {
+    let (button, gap) = (paint.px(BUTTON), paint.px(BETWEEN));
+    let volume = now.measure(Gauge::Volume);
+    let widest = words.number(now.most_volume.into());
+    let step = volume.map(|it| words.number(it.step.into()));
+    let pill = |label| Pill {
+        icon: Some("speaker-high"),
+        label: Some(label),
+        is_on: listening.is_volume_open,
+        is_off: false,
+    };
+    let mut left = place.right() - paint.pill_width(pill(&widest));
+    if let Some(step) = &step {
+        paint.pill((left, place.y), pill(step), Action::Audio(Audio::Volume));
+    }
+    let turn = if listening.is_playing() {
+        "pause"
+    } else {
+        "play"
+    };
+    for (icon, action) in [
+        ("skip-forward", Audio::Next),
+        (turn, Audio::Turn),
+        ("skip-back", Audio::Previous),
+    ] {
+        left -= gap + button;
+        paint.pill((left, place.y), icon_only(icon), Action::Audio(action));
+    }
+    let icon = paint.px(ICON);
+    let around = Rect::new(place.x, place.y, icon, button);
+    paint.icon("headphones", icon, BLACK, around);
+    let start = place.x + icon + paint.px(24);
+    let line = paint.look(Size::Caption, BLACK).line;
+    let title = Rect::new(start, place.y + paint.px(2), left - gap - start, line);
+    let book = &listening.book;
+    paint.line(&book.title, Size::Caption, BLACK, title, Align::Left);
+    let under = Rect::new(start, title.bottom(), title.width, line);
+    let told = trouble(listening.told().state, words).map(str::to_owned);
+    let told = told.unwrap_or_else(|| chapter(book, listening.chapter(), words));
+    paint.line(&told, Size::Caption, FADED, under, Align::Left);
+    let whole = Rect::new(place.x, place.y, title.right() - place.x, button);
+    paint.answer(whole, Action::Audio(Audio::Open));
+}
+
+/// Where the listener is in the chapter, or the volume when it is open.
+pub fn place_or_volume(
+    paint: &mut Painter<'_, Action>,
+    now: &Now,
+    listening: &Listening,
+    row: Rect,
+    words: &Words,
+) {
+    let volume = now.measure(Gauge::Volume);
+    if let Some(volume) = volume.filter(|_| listening.is_volume_open) {
+        return gauge(paint, volume, (row.x, row.y, row.width), words);
+    }
+    let (heard, length) = listening.heard();
+    let (passed, whole) = (words.clock(heard), words.clock(length));
+    // The bar does not move as the time passes.
+    let width = paint.width(&whole, Size::Caption) + paint.px(4);
+    let place = Rect::new(row.x, row.y, width, row.height);
+    paint.middle_line(&passed, Size::Caption, BLACK, place);
+    let place = Rect::new(row.right() - width, row.y, width, row.height);
+    paint.middle_line(&whole, Size::Caption, FADED, place);
+    let gap = paint.px(28);
+    let (left, right) = (row.x + width + gap, place.x - gap);
+    let share = heard.as_secs_f64() / length.as_secs_f64().max(1.0);
+    let end = left + (f64::from(right - left) * share.min(1.0)).round() as i32;
+    let (thin, thick, mark) = (paint.px(EDGE).max(1), paint.px(9), paint.px(60));
+    let middle = |height| row.y + (row.height - height) / 2;
+    let bar = Rect::new(left, middle(thin), right - left, thin);
+    paint.canvas.fill(bar, BLACK);
+    paint
+        .canvas
+        .fill(Rect::new(left, middle(thick), end - left, thick), BLACK);
+    for at in [left, right - thin] {
+        paint
+            .canvas
+            .fill(Rect::new(at, middle(mark), thin, mark), BLACK);
+    }
+    paint.knob(bar, end, Action::Audio(Audio::Seek));
+}
+
+/// The time, the battery, the radios, the light and what is listened to, at the top of the
+/// screen, over a page or over that of a book. What is at the left of its buttons is the
 /// caller's.
-pub fn controls(paint: &mut Painter<'_, Action>, now: &Now, words: &Words) {
-    // What comes and goes is the last: nothing moves.
-    let gauges = [Gauge::Brightness, Gauge::Warmth, Gauge::Volume];
+pub fn controls(
+    paint: &mut Painter<'_, Action>,
+    now: &Now,
+    listening: Option<&Listening>,
+    words: &Words,
+) {
+    let gauges = [Gauge::Brightness, Gauge::Warmth];
     let gauges = gauges.into_iter().filter_map(|gauge| now.measure(gauge));
     let screen = paint.canvas.bounds();
-    let height = paint.px(LIGHT) + gauges.clone().count() as i32 * paint.px(GAUGE);
+    // What comes and goes is the last: nothing moves.
+    let lights = gauges.clone().count() as i32;
+    let rows = lights + if listening.is_some() { 2 } else { 0 };
+    let height = paint.px(LIGHT) + rows * paint.px(GAUGE);
     sheet(paint, Rect::new(0, 0, screen.width, height));
     line(paint, now, words);
     let network = now.status.network;
@@ -269,13 +368,25 @@ pub fn controls(paint: &mut Painter<'_, Action>, now: &Now, words: &Words) {
         let top = paint.px(LIGHT + at * GAUGE);
         gauge(paint, measure, (side, top, screen.width - 2 * side), words);
     }
+    if let Some(listening) = listening {
+        let top = paint.px(LIGHT + lights * GAUGE);
+        let row = Rect::new(side, top, screen.width - 2 * side, paint.px(BUTTON));
+        listened(paint, (now, words), listening, row);
+        let row = Rect::new(side, top + paint.px(GAUGE), row.width, row.height);
+        place_or_volume(paint, now, listening, row, words);
+    }
 }
 
 /// The controls over a page that is not that of a book.
-pub fn panel(paint: &mut Painter<'_, Action>, now: &Now, words: &Words) {
+pub fn panel(
+    paint: &mut Painter<'_, Action>,
+    now: &Now,
+    listening: Option<&Listening>,
+    words: &Words,
+) {
     // Anywhere else closes it.
     paint.answer(paint.canvas.bounds(), Action::Panel);
-    controls(paint, now, words);
+    controls(paint, now, listening, words);
     if now.status.network.is_on() {
         let (top, height) = (paint.px(BUTTONS), paint.px(BUTTON));
         let width = paint.canvas.bounds().width / 2 - paint.px(SIDE);
@@ -310,7 +421,7 @@ mod tests {
     use crate::words::Language;
 
     /// What answers from the top of the panel with this light to its bottom, once each.
-    fn answers(light: Light, most_light: u8, volume: Option<u8>) -> Vec<Action> {
+    fn answers(light: Light, most_light: u8) -> Vec<Action> {
         let now = Now {
             status: Status {
                 battery: Some(80),
@@ -318,10 +429,7 @@ mod tests {
                 network: Network::Away,
                 network_name: None,
                 wifi: Wifi::default(),
-                bluetooth: Some(Bluetooth {
-                    volume,
-                    ..Bluetooth::default()
-                }),
+                bluetooth: None,
             },
             light,
             most_light,
@@ -333,7 +441,7 @@ mod tests {
         #[expect(clippy::unwrap_used)]
         let mut writer = Writer::new([MANROPE.into()]).unwrap();
         let mut paint = Painter::new((1236, 1648), &mut writer);
-        panel(&mut paint, &now, Language::English.words());
+        panel(&mut paint, &now, None, Language::English.words());
         let (_, places) = paint.finish();
         let down = (0..1648).filter_map(|y| places.at(150, y));
         let mut answers: Vec<_> = down.map(|(_, action)| *action).collect();
@@ -348,13 +456,11 @@ mod tests {
             brightness: Some(50),
             warmth: Some(100),
         };
-        let [brightness, warmth, volume] =
-            [Gauge::Brightness, Gauge::Warmth, Gauge::Volume].map(Action::Less);
-        assert_eq!(answers(light, 100, None), [brightness, warmth]);
-        assert_eq!(answers(light, 100, Some(4)), [brightness, warmth, volume]);
+        let [brightness, warmth] = [Gauge::Brightness, Gauge::Warmth].map(Action::Less);
+        assert_eq!(answers(light, 100), [brightness, warmth]);
         light.warmth = None;
-        assert_eq!(answers(light, 100, None), [brightness]);
+        assert_eq!(answers(light, 100), [brightness]);
         light.brightness = None;
-        assert_eq!(answers(light, 100, Some(4)), [volume]);
+        assert_eq!(answers(light, 100), []);
     }
 }

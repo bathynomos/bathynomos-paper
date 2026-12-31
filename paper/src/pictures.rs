@@ -125,12 +125,7 @@ impl Fit {
             return None;
         }
         let fitted = match self {
-            Self::Within(width, height) => {
-                let [own_width, own_height] = [picture.width, picture.height].map(f64::from);
-                let ratio = (f64::from(width) / own_width).min(f64::from(height) / own_height);
-                let side = |own: f64, most: u32| ((own * ratio).round() as u32).clamp(1, most);
-                picture.resized(side(own_width, width), side(own_height, height))
-            }
+            Self::Within(width, height) => picture.within(width, height),
             Self::Exact(width, height) => picture.resized(width, height),
             Self::Filling(width, height) => picture.filling(width, height),
             Self::Rows { size, .. } => picture.resized(size.0, size.1),

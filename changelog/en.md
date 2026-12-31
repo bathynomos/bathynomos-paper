@@ -1,5 +1,13 @@
 # What is new
 
+## 0.11.0
+
+### Paper
+
+- A new Audio tab plays the audiobooks that you copy to the “audiobooks” folder, with their chapters and a sleep timer.
+- The sound goes on while you read, and its controls are in the menu.
+- What is new in a version is shown in full.
+
 ## 0.10.0
 
 ### Paper

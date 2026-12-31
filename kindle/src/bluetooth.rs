@@ -15,7 +15,6 @@ use tracing::{info, warn};
 
 use crate::chime::Chime;
 use crate::lipc::{self, Property, Watch};
-use crate::listening::Listening;
 use crate::system::is_airplane;
 use bathynomos_paper::device::{Address, Bluetooth, Event, Link, Tell};
 use kinds::Kinds;
@@ -175,8 +174,6 @@ enum Told {
     /// The one that is wanted now.
     Volume,
     PlaySound,
-    /// Starts or ends an hour of sound.
-    Listen(bool),
     /// The events of the service do not come any more.
     Unheard,
     Stop,
@@ -188,7 +185,6 @@ struct Shown {
     bluetooth: Option<Bluetooth>,
     /// The last volume that the reader set, until the service is told.
     volume: Option<u8>,
-    is_listening: bool,
 }
 
 impl Shown {
@@ -197,7 +193,6 @@ impl Shown {
         if let Some(bluetooth) = &mut bluetooth {
             // The reader is ahead of the service.
             bluetooth.volume = bluetooth.volume.map(|it| self.volume.unwrap_or(it));
-            bluetooth.is_listening = self.is_listening;
         }
         let is_new = self.bluetooth != bluetooth;
         self.bluetooth = bluetooth;
@@ -226,22 +221,13 @@ fn follow(orders: &Receiver<Told>, known: &Known, tell: &Tell) {
         Instant::now(),
     );
     let mut chime: Option<Chime> = None;
-    let mut listening: Option<Listening> = None;
     loop {
-        let is_new = {
-            let mut known = lock(known);
-            known.is_listening = listening.is_some();
-            known.learn(worker.shown())
-        };
+        let is_new = lock(known).learn(worker.shown());
         if is_new {
             tell(Event::Status);
         }
         worker.explain();
-        let next = [
-            worker.next(),
-            chime.as_ref().map(Chime::next),
-            listening.as_ref().map(Listening::next),
-        ];
+        let next = [worker.next(), chime.as_ref().map(Chime::next)];
         let told = match next.into_iter().flatten().min() {
             None => orders.recv().map_err(RecvTimeoutError::from),
             Some(next) => orders.recv_timeout(next.saturating_duration_since(Instant::now())),
@@ -263,15 +249,6 @@ fn follow(orders: &Receiver<Told>, known: &Known, tell: &Tell) {
                     worker.fail("no sound");
                 }
             },
-            Ok(Told::Listen(false)) => listening = None,
-            Ok(Told::Listen(true)) if listening.is_some() => {}
-            Ok(Told::Listen(true)) => match Listening::start() {
-                Ok(started) => listening = Some(started),
-                Err(error) => {
-                    warn!(%error, "no sound");
-                    worker.fail("no sound");
-                }
-            },
             Ok(Told::Unheard) => warn!("Bluetooth is not heard any more"),
             Err(RecvTimeoutError::Timeout) => {}
             Ok(Told::Stop) | Err(RecvTimeoutError::Disconnected) => break,
@@ -284,25 +261,6 @@ fn follow(orders: &Receiver<Told>, known: &Known, tell: &Tell) {
                 Err(error) => {
                     warn!(%error, "no sound");
                     worker.fail("no sound");
-                }
-            }
-        }
-        let is_due = |it: &Listening| it.next() <= Instant::now();
-        if listening.as_ref().is_some_and(is_due) && !worker.is_heard() {
-            // A service that did not answer looks as if nothing was connected.
-            worker.look();
-            if !worker.is_heard() {
-                info!("nothing is connected any more");
-                listening = None;
-            }
-        }
-        if let Some(end) = listening.as_mut().and_then(Listening::end) {
-            listening = None;
-            match end {
-                Ok(()) => info!("listening went on to its end"),
-                Err(error) => {
-                    warn!(%error, "listening was cut");
-                    worker.fail("listening was cut");
                 }
             }
         }
@@ -445,11 +403,6 @@ impl Service {
 
     pub fn play_sound(&self) {
         self.tell(Told::PlaySound);
-    }
-
-    pub fn listen(&self, is_on: bool) {
-        self.show(|known| known.is_listening = is_on);
-        self.tell(Told::Listen(is_on));
     }
 }
 

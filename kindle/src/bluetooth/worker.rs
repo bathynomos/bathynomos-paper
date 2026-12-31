@@ -244,13 +244,7 @@ impl<B: Btfd> Worker<B> {
                 Vec::new()
             },
             volume: self.volume.filter(|_| is_on),
-            is_listening: false,
         })
-    }
-
-    /// Whether something that plays sounds is connected.
-    pub fn is_heard(&self) -> bool {
-        self.is_on == Some(true) && self.found.iter().any(|it| it.link == Link::Connected)
     }
 
     /// When something is to be done without an order.
@@ -526,7 +520,7 @@ impl<B: Btfd> Worker<B> {
     }
 
     /// Asks the service what it knows. What it does not answer stays as it was.
-    pub fn look(&mut self) {
+    fn look(&mut self) {
         let Some(is_on) = self.btfd.is_on() else {
             self.mark_links();
             return;
@@ -889,14 +883,14 @@ mod tests {
     #[test]
     fn what_plays_is_heard_until_it_leaves() {
         let mut run = Run::near(&["A"], &["A"], &["A"]);
-        assert!(run.worker.is_heard());
+        assert_eq!(run.links(), [link("A", true, Link::Connected)]);
         run.fake.borrow_mut().is_silent = true;
         run.worker.look();
-        assert!(run.worker.is_heard());
+        assert_eq!(run.links(), [link("A", true, Link::Connected)]);
         run.fake.borrow_mut().is_silent = false;
         run.fake.borrow_mut().lists.connected.clear();
         run.hear("Disconnect_Result", "0 A");
-        assert!(!run.worker.is_heard());
+        assert_eq!(run.links(), [link("A", true, Link::Apart)]);
     }
 
     #[test]

@@ -1,5 +1,5 @@
-//! What the ink keeps while the device sleeps: the cover of the book that is read, or
-//! that was read last.
+//! What the ink keeps while the device sleeps: the cover of what is listened to, or of the
+//! book that is read, or that was read last.
 
 use std::sync::Arc;
 
@@ -21,17 +21,29 @@ const PILL: i32 = 76;
 const FOOT: i32 = 32;
 const ICON: i32 = 40;
 
+/// What goes on while the device seems to sleep.
+pub struct Playing {
+    pub cover: Seen,
+    /// The time at which it stops by itself.
+    pub end: Option<String>,
+}
+
 /// False while the picture is awaited.
 pub fn draw(
     paint: &mut Painter<'_, Action>,
     state: &State,
     pictures: &mut Pictures,
-    last: &Last,
+    (playing, last): (Option<&Playing>, &Last),
     words: &Words,
 ) -> bool {
     let screen = paint.canvas.bounds();
     let mut is_whole = true;
-    if let Some(picture) = last.cover() {
+    let listened = playing.map(|it| &it.cover);
+    if let Some(Seen::There(picture)) = listened {
+        show(paint, screen, picture);
+    } else if let Some(Seen::Awaited) = listened {
+        is_whole = false;
+    } else if let Some(picture) = last.cover() {
         show(paint, screen, picture);
     } else if let Some(book) = book(state) {
         let seen;
@@ -42,16 +54,23 @@ pub fn draw(
     }
     let (side, gap) = (paint.px(28), paint.px(14));
     let icon = paint.px(ICON);
-    let width = 2 * side + icon + gap + paint.width(words.asleep, Size::Caption);
+    let end = playing.and_then(|it| it.end.as_ref());
+    let told = end.map_or_else(|| words.asleep.to_owned(), |end| words.stops_at(end));
+    let width = 2 * side + icon + gap + paint.width(&told, Size::Caption);
     let height = paint.px(PILL);
     let top = screen.height - paint.px(FOOT) - height;
     let pill = Rect::new((screen.width - width) / 2, top, width, height);
     paint.frame(pill, false);
     let place = Rect::new(pill.x + side, top, icon, height);
-    paint.icon("moon", icon, BLACK, place);
+    let name = if playing.is_some() {
+        "headphones"
+    } else {
+        "moon"
+    };
+    paint.icon(name, icon, BLACK, place);
     let left = place.right() + gap;
     let place = Rect::new(left, top, pill.right() - left, height);
-    paint.middle_line(words.asleep, Size::Caption, BLACK, place);
+    paint.middle_line(&told, Size::Caption, BLACK, place);
     is_whole
 }
 

@@ -1,5 +1,6 @@
 //! What a touch does.
 
+use bathynomos_audio_core::timer::Until;
 use bathynomos_reader_core::novel::text::{Setting, Step, Text, Theme, Typeface};
 use bathynomos_reader_core::shelf::Kind;
 
@@ -21,6 +22,7 @@ pub enum Action {
     /// One step more, or one less.
     More(Gauge),
     Less(Gauge),
+    Audio(Audio),
     Wifi,
     /// Turns it on or off, from the controls: a finger that stays asks for [`Action::Known`].
     Radio(Radio),
@@ -120,6 +122,8 @@ pub enum Action {
 pub enum Tab {
     Home,
     Library,
+    /// Where the device plays sounds.
+    Audio,
     Settings,
 }
 
@@ -229,6 +233,28 @@ pub enum Networks {
     Forget,
 }
 
+/// What can be done with what is listened to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Audio {
+    /// Opens the player of this one of the audiobooks, and plays it.
+    Book(usize),
+    /// Opens the player of what is listened to.
+    Open,
+    /// Plays it, or pauses.
+    Turn,
+    Previous,
+    Next,
+    /// Goes in the chapter to where the finger is.
+    Seek,
+    /// Shows the volume in place of the bar of the chapter, or no more.
+    Volume,
+    Chapters,
+    Chapter(usize),
+    /// Asks when the sound is to stop.
+    Timer,
+    Until(Option<Until>),
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Radio {
     Wifi,
@@ -248,8 +274,6 @@ pub enum Devices {
     /// These are for the one that was chosen.
     Connect,
     PlaySound,
-    /// Starts the hour of sound, or ends it.
-    Listen,
     Disconnect,
     Forget,
 }

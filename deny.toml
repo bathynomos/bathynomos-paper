@@ -18,6 +18,7 @@ allow = [
     "CDLA-Permissive-2.0",
     "IJG",
     "ISC",
+    "MPL-2.0",
     "Unicode-3.0",
     "WTFPL",
     "Zlib",

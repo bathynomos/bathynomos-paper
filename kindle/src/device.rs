@@ -20,8 +20,10 @@ use crate::finger;
 use crate::framework;
 use crate::hold::Hold;
 use crate::screen::Screen;
+use crate::sound;
 use crate::system::{self, MOST_LIGHT, System};
 use bathynomos_paper::device::{Address, Device, Light, Refresh, Status, Tell};
+use bathynomos_paper::player::Output;
 
 /// What opens Paper, and the menu that KUAL reads: they follow the version that is fetched.
 const START: &[u8] = include_bytes!("../package/extension/start.sh");
@@ -175,8 +177,8 @@ impl Device for Kindle {
         self.system.bluetooth.play_sound();
     }
 
-    fn listen(&mut self, is_on: bool) {
-        self.system.bluetooth.listen(is_on);
+    fn output(&self) -> Option<Arc<dyn Output>> {
+        Some(Arc::new(sound::System::find()?))
     }
 
     fn set_time(&mut self, time: Timestamp) {

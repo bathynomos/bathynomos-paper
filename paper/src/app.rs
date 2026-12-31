@@ -37,14 +37,16 @@ use jiff::{SignedDuration, Timestamp, Zoned};
 use tracing::{error, warn};
 
 use crate::action::{
-    Action, Ask, Devices, Gauge, Leaf, Networks, Pick, Queued, Radio, Side, Sort, Switch, Tab,
+    Action, Ask, Audio as Listen, Devices, Gauge, Leaf, Networks, Pick, Queued, Radio, Side, Sort,
+    Switch, Tab,
 };
+use crate::audio::{self, Audio};
 use crate::back::{Back, Place};
 use crate::books;
 use crate::choosing::Choosing;
 use crate::clock::{self, Told};
 use crate::device::{Device, Event, Found, Light, Link, Nearby, Network, Refresh};
-use crate::finishing::{Finishing, PUT_OFF};
+use crate::finishing::{Finishing, PUT_OFF, Work};
 use crate::last::{Last, Named};
 use crate::library::Browse;
 use crate::options::Chosen;
@@ -53,6 +55,7 @@ use crate::paint::{DRAWN_FOR, Painter, share_at, share_of};
 use crate::pictures::{Came, Pictures};
 use crate::screen::cable::{self, Cable};
 use crate::screen::resume::{self, Drawn};
+use crate::screen::sleep::Playing;
 use crate::screen::{self, LIBRARY, List, Queue, Scene, Strip, keyboard, sleep};
 use crate::status::{self, Now};
 use crate::tailscale::{self, Need, Stage, Tailscale};
@@ -120,6 +123,8 @@ pub enum Happening {
     Time(Option<Told>),
     News(News),
     Came(Came),
+    /// Something is known of what can be listened to, or has changed in what is played.
+    Audio,
     /// What is awaited to go through Tailscale.
     Tailscale(Stage),
     /// How far a newer version is.
@@ -152,6 +157,8 @@ enum Listed {
     Contents,
     Servers,
     Leaf(Leaf),
+    Audiobooks,
+    Chapters,
     Other,
 }
 
@@ -258,6 +265,13 @@ pub struct Opened {
     tailscale: Option<Arc<Tailscale>>,
     are_all_servers: bool,
     updates: Option<Updates>,
+    kept: PathBuf,
+}
+
+/// Where the reader puts what they read, and what they listen to.
+pub struct Directories {
+    pub books: Vec<PathBuf>,
+    pub audiobooks: PathBuf,
 }
 
 pub struct App<D> {
@@ -281,6 +295,7 @@ pub struct App<D> {
     pictures: Pictures,
     last: Last,
     now: Now,
+    audio: Audio,
     lists: Lists,
     strip: Strip,
     browse: Browse,
@@ -386,6 +401,7 @@ pub fn open(
     let last = Last::open(kept.join("last-cover"));
     let back = Back::new(kept.join("back.json"));
     let chosen = chosen(kept)?;
+    let directory = kept.to_owned();
     let kept = Kept::new(kept.to_owned());
     let places = kept
         .places()
@@ -417,17 +433,18 @@ pub fn open(
         tailscale,
         are_all_servers,
         updates: package.map(|package| Updates::new(package, happen.clone())),
+        kept: directory,
     })
 }
 
 impl<D: Device> App<D> {
-    /// Shows the books of these directories, and those of the server. The `words` are
+    /// Shows what is in these directories, and the books of the servers. The `words` are
     /// those of the device.
     pub fn start(
         device: D,
         words: &'static Words,
         opened: Opened,
-        directories: Vec<PathBuf>,
+        directories: Directories,
         happen: &Sender<Happening>,
     ) -> anyhow::Result<Self> {
         let writer = Writer::new([MANROPE.into()]);
@@ -442,11 +459,12 @@ impl<D: Device> App<D> {
             tailscale,
             are_all_servers,
             updates,
+            kept,
         } = opened;
         let news = happen.clone();
         let learn = Arc::new(move |it| news.send(Happening::News(it)).is_ok());
         session.act(State::join_shelves);
-        let gallery = session.start(directories, LIMITS, learn)?;
+        let gallery = session.start(directories.books, LIMITS, learn)?;
         let found = happen.clone();
         books::read_inside(drives, move || {
             let news = News::Drives { is_plugged: true };
@@ -465,9 +483,17 @@ impl<D: Device> App<D> {
         });
         session.zone = clock::zone(chosen.options.zone.as_deref());
         let words = chosen.options.words(words);
+        let audio = Audio::open(
+            directories.audiobooks,
+            &kept,
+            files::covers(kept.join("covers-of-audiobooks")).map(|it| it.of("device")),
+            device.output(),
+            happen,
+        )?;
         let mut app = Self {
             now: Now::of(&device),
             words,
+            audio,
             writer,
             library,
             session,
@@ -539,7 +565,9 @@ impl<D: Device> App<D> {
     /// Until the reader leaves, or the system wants the screen back. What is shown last
     /// stays until the device is let go of.
     pub fn run(mut self, happenings: &Receiver<Happening>) -> io::Result<(End, D)> {
-        let ended = self.go_on(happenings).and_then(|()| match self.end {
+        let ended = self.go_on(happenings);
+        self.audio.keep_place();
+        let ended = ended.and_then(|()| match self.end {
             End::Wanted => {
                 self.keep_where();
                 self.show_cable()
@@ -552,11 +580,13 @@ impl<D: Device> App<D> {
             device,
             session,
             tailscale,
+            audio,
             end,
             ..
         } = self;
         // The servers are told where the reader is before it ends.
         drop(session);
+        audio.end();
         if let Some(tailscale) = tailscale {
             tailscale.follow(Need::Over);
         }
@@ -592,7 +622,8 @@ impl<D: Device> App<D> {
         let now = Instant::now();
         if self.rest == Rest::Lent {
             let next = self.finishing.next();
-            let next = next.map_or(self.minute, |next| next.min(self.minute));
+            let next = [next, self.audio.next(false), Some(self.minute)];
+            let next = next.into_iter().flatten().min().unwrap_or(now);
             return next.saturating_duration_since(now);
         }
         let patience = self.awaited.filter(|_| !self.is_told_to_wait);
@@ -616,6 +647,7 @@ impl<D: Device> App<D> {
             self.bedtime(),
             self.next_try(),
             self.finishing.next(),
+            self.audio.next(self.tells_what_is_heard()),
         ];
         let next = next.into_iter().flatten().min().unwrap_or(now);
         next.saturating_duration_since(now)
@@ -677,11 +709,12 @@ impl<D: Device> App<D> {
                 self.rest = if is_lent { Rest::Lent } else { Rest::Shown };
                 self.session.set_down();
                 (self.held, self.now.is_open) = (None, false);
+                (self.audio.is_timer_open, self.is_lost) = (false, true);
                 self.leave_question();
                 if self.has_controls() {
                     self.change(|state| state.with_pages(|pages| pages.toggle_controls()));
                 }
-                (self.is_lost, self.awaited, self.is_told_to_wait) = (true, None, false);
+                (self.awaited, self.is_told_to_wait) = (None, false);
                 self.draw_in(Duration::ZERO);
             }
             Happening::Device(Event::Stopping) => self.finishing.end_soon(Instant::now()),
@@ -699,6 +732,7 @@ impl<D: Device> App<D> {
             }
             Happening::Device(Event::Emptied) if self.rest != Rest::Lent => {
                 (self.rest, self.is_lost) = (Rest::Empty, true);
+                self.pause();
                 self.session.set_down();
                 (self.held, self.now.is_open) = (None, false);
                 self.leave_question();
@@ -727,6 +761,10 @@ impl<D: Device> App<D> {
                     }
                     self.draw_in(Duration::ZERO);
                 }
+            }
+            Happening::Audio => {
+                self.audio.look();
+                self.draw_in(GATHER_NEWS);
             }
             Happening::Came(came) => {
                 if self.pictures.take(came) {
@@ -817,6 +855,12 @@ impl<D: Device> App<D> {
 
     /// The list that is open.
     fn listed(&self) -> Listed {
+        match self.audio.over {
+            Some(audio::Over::Player) => return Listed::Other,
+            Some(audio::Over::Chapters) => return Listed::Chapters,
+            None if self.audio.is_open => return Listed::Audiobooks,
+            None => {}
+        }
         if self.choosing.is_some() {
             return Listed::Picking;
         }
@@ -976,20 +1020,28 @@ impl<D: Device> App<D> {
             self.held = Some(Held::Answered);
             self.answer(action);
         }
+        let is_told = self.tells_what_is_heard();
+        if self.audio.next(is_told).is_some_and(|next| now >= next) {
+            self.audio.keep_time(now);
+            if is_told {
+                self.draw_in(Duration::ZERO);
+            }
+        }
         if self.finishing.is_due(now) {
             let under_way = self.library.underway();
             let is_copying = under_way.is_some_and(|it| matches!(it.progress, Going::Copying(_)));
-            let bluetooth = self.now.status.bluetooth.as_ref();
-            let is_listening = bluetooth.is_some_and(|it| it.is_listening);
+            let is_listening = self.audio.is_playing();
+            let work = if is_listening {
+                Some(Work::Listening)
+            } else {
+                is_copying.then_some(Work::Copying)
+            };
             let (battery, is_charging) = (self.now.status.battery, self.now.status.is_charging);
-            if self
-                .finishing
-                .goes_on(now, is_copying || is_listening, battery, is_charging)
-            {
+            if self.finishing.goes_on(now, work, battery, is_charging) {
                 self.device.put_off_stop(PUT_OFF);
             } else if is_listening {
                 // It would only go on once the device wakes.
-                self.device.listen(false);
+                self.pause();
             }
         }
         if self.next_try().is_some_and(|again| now >= again) {
@@ -1117,8 +1169,11 @@ impl<D: Device> App<D> {
 
     fn look_at_status(&mut self) {
         let network = self.now.status.network;
+        let bluetooth = self.now.status.bluetooth.as_ref();
+        let was_connected = bluetooth.is_some_and(|it| it.connected().is_some());
         let seen = mem::take(&mut self.now.status.wifi.found);
         self.now.status = self.device.status();
+        self.follow_sound(was_connected);
         if self.rest == Rest::Empty && self.now.status.is_charging {
             self.leave_empty();
         }
@@ -1199,7 +1254,9 @@ impl<D: Device> App<D> {
             let is_series = self.session.state.page() == Page::Series;
             self.held = action.and_then(|(place, action)| match action {
                 Action::Keyboard => Some(Held::Keyboard),
-                Action::Gauge(_) | Action::Seek => Some(Held::Slider(place, *action)),
+                Action::Gauge(_) | Action::Seek | Action::Audio(Listen::Seek) => {
+                    Some(Held::Slider(place, *action))
+                }
                 Action::Choose(1, book) if is_series => {
                     let due = at + HOLD;
                     Some(Held::Long(Action::Options(*book), due))
@@ -1399,10 +1456,6 @@ impl<D: Device> App<D> {
             (Devices::Connect, Some(nearby)) => self.device.connect(&nearby.address),
             (Devices::Disconnect, Some(nearby)) => self.device.disconnect(&nearby.address),
             (Devices::Forget, Some(nearby)) => self.device.forget_nearby(&nearby.address),
-            (Devices::Listen, Some(nearby)) => {
-                self.device.listen(!bluetooth.is_listening);
-                self.nearby = Some(nearby);
-            }
             (Devices::PlaySound, Some(nearby)) => {
                 self.device.play_sound();
                 // The reader may want to hear it again.
@@ -1429,7 +1482,13 @@ impl<D: Device> App<D> {
             }
             _ if has_left => {
                 let share = share_at(place, self.device.size().0.into(), touch.x);
-                self.act(|state| seek(state, share));
+                if action != Action::Audio(Listen::Seek) {
+                    return self.act(|state| seek(state, share));
+                }
+                if let Some(listening) = &mut self.audio.listening {
+                    listening.go_in_chapter(share);
+                }
+                self.draw_in(Duration::ZERO);
             }
             _ => {}
         }
@@ -1489,6 +1548,7 @@ impl<D: Device> App<D> {
         let is_over = self.now.is_open || self.has_card() || self.resume.is_some();
         let is_asked = self.asked.is_some() || self.typing.is_some() || self.radio.is_some();
         let is_asked = is_asked || self.network.is_some() || self.nearby.is_some();
+        let is_asked = is_asked || self.audio.is_timer_open;
         is_over || is_asked || state.dialog().is_some() || self.is_entering()
     }
 
@@ -1496,6 +1556,7 @@ impl<D: Device> App<D> {
     /// something else.
     fn asks_zone(&self) -> bool {
         let is_page = !matches!(self.session.state.page(), Page::Reading | Page::Asking);
+        let is_page = is_page && !self.audio.is_seen();
         self.is_zone_due && is_page && !self.is_at_leaf() && !self.is_busy()
     }
 
@@ -1613,6 +1674,9 @@ impl<D: Device> App<D> {
     /// Whether the controls of a book are over its page.
     fn has_controls(&self) -> bool {
         let state = &self.session.state;
+        if self.audio.is_seen() {
+            return false;
+        }
         match (state.novel(), state.reading()) {
             (Some(novel), _) => matches!(novel.over(), Some(Over::Controls(_))),
             (_, Some(reading)) => reading.control().is_some(),
@@ -1623,6 +1687,7 @@ impl<D: Device> App<D> {
     /// Whatever the reader was at is closed first: these are under no page.
     fn go_to(&mut self, tab: Tab) {
         self.now.is_open = false;
+        self.audio.close();
         self.change(State::dismiss);
         while self.session.state.above() > 0 {
             if self.session.state.page() == Page::Asking {
@@ -1637,7 +1702,7 @@ impl<D: Device> App<D> {
         (self.network, self.nearby) = (None, None);
         self.leave_question();
         let top = match tab {
-            Tab::Home => Top::Home,
+            Tab::Home | Tab::Audio => Top::Home,
             Tab::Library => LIBRARY,
             Tab::Settings => Top::Settings,
         };
@@ -1646,6 +1711,7 @@ impl<D: Device> App<D> {
                 state.choose_top(top);
             }
         });
+        self.audio.is_open = tab == Tab::Audio;
         // A page that was open already goes back to its start.
         let listed = self.listed();
         *self.lists.open(listed) = List::default();
@@ -1713,7 +1779,8 @@ impl<D: Device> App<D> {
     /// Whether the reader looks at how far the newer version is.
     fn is_at_update(&self) -> bool {
         let is_page = self.leaf == Some(Leaf::Update) && self.is_at_leaf();
-        is_page && self.rest == Rest::Awake && !self.is_busy()
+        let is_seen = is_page && !self.audio.is_seen();
+        is_seen && self.rest == Rest::Awake && !self.is_busy()
     }
 
     fn go_through_list(&mut self, forward: bool) {
@@ -1730,7 +1797,7 @@ impl<D: Device> App<D> {
             (_, Some(reading)) => reading.control().is_none() && !reading.has_ended(),
             _ => false,
         };
-        is_page && !self.is_covered()
+        is_page && !self.audio.is_seen() && !self.is_covered()
     }
 
     /// Goes to what this side of the page stands for.
@@ -1818,6 +1885,7 @@ impl<D: Device> App<D> {
     /// What the reader was asked is not to be done, nor what they wanted with it.
     fn leave_question(&mut self) {
         (self.asked, self.errand, self.radio) = (None, None, None);
+        self.audio.is_awaited = false;
         self.has_chosen_offline = false;
         if self.session.state.is_book_held() {
             self.change(State::choose_back);
@@ -1855,7 +1923,12 @@ impl<D: Device> App<D> {
 
     fn obey(&mut self, action: Action) {
         match action {
-            Action::Nothing | Action::Keyboard | Action::Gauge(_) | Action::Seek => {}
+            Action::Nothing
+            | Action::Keyboard
+            | Action::Gauge(_)
+            | Action::Seek
+            | Action::Audio(Listen::Seek) => {}
+            Action::Audio(action) => self.listen(action),
             Action::Page => self.show_page(),
             // The cover is awaited, and the page answers already.
             Action::Aside(_) | Action::Controls if self.resume.is_some() => self.show_page(),
@@ -1926,6 +1999,10 @@ impl<D: Device> App<D> {
             Action::Letter(letter) => {
                 self.letter = Some(letter);
                 self.browse(|_| {});
+            }
+            Action::Back if self.audio.is_seen() => {
+                self.audio.go_back();
+                self.draw_in(Duration::ZERO);
             }
             Action::Back if self.choosing.is_some() => {
                 self.choosing = None;
@@ -2042,6 +2119,10 @@ impl<D: Device> App<D> {
                 (self.network, self.nearby) = (None, None);
                 self.draw_in(Duration::ZERO);
             }
+            Action::Dismiss if self.audio.is_timer_open => {
+                self.audio.is_timer_open = false;
+                self.draw_in(Duration::ZERO);
+            }
             Action::Dismiss if self.queue.card.is_some() => {
                 self.queue.card = None;
                 self.draw_in(Duration::ZERO);
@@ -2068,6 +2149,95 @@ impl<D: Device> App<D> {
             Action::CancelTyping => self.type_in(Input::Cancel),
             Action::ListNext => self.go_through_list(true),
             Action::ListPrevious => self.go_through_list(false),
+        }
+    }
+
+    fn listen(&mut self, action: Listen) {
+        match action {
+            Listen::Book(at) => {
+                self.audio.choose(at);
+                self.play();
+            }
+            Listen::Open => {
+                self.now.is_open = false;
+                if self.has_controls() {
+                    self.change(|state| state.with_pages(|pages| pages.toggle_controls()));
+                }
+                self.audio.over = Some(audio::Over::Player);
+            }
+            Listen::Turn if self.audio.is_playing() => self.pause(),
+            Listen::Turn => self.play(),
+            Listen::Chapters => self.audio.over = Some(audio::Over::Chapters),
+            Listen::Timer => self.audio.is_timer_open = true,
+            Listen::Previous
+            | Listen::Next
+            | Listen::Seek
+            | Listen::Volume
+            | Listen::Chapter(_)
+            | Listen::Until(_) => {
+                let Some(listening) = &mut self.audio.listening else {
+                    return;
+                };
+                match action {
+                    Listen::Previous => listening.go_to_previous(),
+                    Listen::Next => listening.go_to_next(),
+                    Listen::Volume => listening.is_volume_open = !listening.is_volume_open,
+                    Listen::Chapter(at) => {
+                        listening.go_to_chapter(at);
+                        self.audio.over = Some(audio::Over::Player);
+                    }
+                    Listen::Until(until) => {
+                        listening.stop_at(until);
+                        self.audio.is_timer_open = false;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        self.audio.look();
+        self.draw_in(Duration::ZERO);
+    }
+
+    /// Plays what is listened to, once something is there to hear it with: the reader is
+    /// shown what can be connected.
+    fn play(&mut self) {
+        let bluetooth = self.now.status.bluetooth.as_ref();
+        if bluetooth.is_some_and(|it| it.connected().is_some()) {
+            if let Some(listening) = &self.audio.listening {
+                listening.play();
+            }
+        } else {
+            self.obey(Action::Known(Radio::Bluetooth));
+            self.audio.is_awaited = true;
+        }
+    }
+
+    fn pause(&mut self) {
+        if let Some(listening) = &mut self.audio.listening {
+            listening.pause();
+        }
+        self.audio.keep_place();
+    }
+
+    /// Whether the time of what is listened to is on the screen, and passes.
+    fn tells_what_is_heard(&self) -> bool {
+        let is_shown =
+            self.now.is_open || self.has_controls() || self.audio.over == Some(audio::Over::Player);
+        let is_awake = self.rest == Rest::Awake;
+        is_awake && is_shown && self.audio.is_playing()
+    }
+
+    /// What is played stops with what it is heard with, and starts with it when it was
+    /// awaited.
+    fn follow_sound(&mut self, was_connected: bool) {
+        let bluetooth = self.now.status.bluetooth.as_ref();
+        let is_connected = bluetooth.is_some_and(|it| it.connected().is_some());
+        if was_connected && !is_connected && self.audio.is_playing() {
+            self.pause();
+        }
+        if is_connected && mem::take(&mut self.audio.is_awaited) {
+            self.radio = None;
+            self.play();
         }
     }
 
@@ -2169,6 +2339,7 @@ impl<D: Device> App<D> {
             browse: &self.browse,
             queue: &mut self.queue,
             left,
+            audio: &self.audio,
             choosing: self.choosing.as_ref(),
             options: &self.chosen.options,
             time: &self.time,
@@ -2201,6 +2372,7 @@ impl<D: Device> App<D> {
             }
         }
         self.pictures.tidy();
+        self.audio.tidy();
         if is_whole {
             (self.awaited, self.is_told_to_wait) = (None, false);
         } else {
@@ -2297,6 +2469,13 @@ impl<D: Device> App<D> {
 
     /// The last page stays until the picture is there, or is awaited for too long.
     fn draw_asleep(&mut self) -> io::Result<()> {
+        // The picture tells when the timer ends.
+        self.audio.keep_time(Instant::now());
+        let listening = self.audio.listening.as_ref();
+        let playing = listening.filter(|it| it.is_playing()).map(|it| Playing {
+            cover: self.audio.cover(&it.book, self.device.size().0.into()),
+            end: Audio::end_of_timer(it, self.time.time_zone()),
+        });
         let mut paint = Painter::new(self.device.size(), &mut self.writer);
         let state = &self.session.state;
         // Those of the page are kept, to show it at once when the device wakes.
@@ -2304,7 +2483,7 @@ impl<D: Device> App<D> {
             &mut paint,
             state,
             &mut self.pictures,
-            &self.last,
+            (playing.as_ref(), &self.last),
             self.words,
         );
         if !is_whole && !self.is_told_to_wait {
