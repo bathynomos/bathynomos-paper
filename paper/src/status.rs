@@ -10,7 +10,7 @@ use crate::action::{Action, Audio, Gauge, Radio, Tab};
 use crate::audio::Listening;
 use crate::device::{Bluetooth, Device, Joining, Light, Link, Network, Status};
 use crate::paint::{BETWEEN, BUTTON, EDGE, FADED, Painter, Pill, SIDE, Size, icon_only};
-use crate::screen::{chapter, sheet, trouble};
+use crate::screen::{chapter, sheet, source, trouble};
 use crate::words::Words;
 
 /// What is under this is not the line at the top any more.
@@ -274,11 +274,10 @@ fn listened(
     let start = place.x + icon + paint.px(24);
     let line = paint.look(Size::Caption, BLACK).line;
     let title = Rect::new(start, place.y + paint.px(2), left - gap - start, line);
-    let book = &listening.book;
-    paint.line(&book.title, Size::Caption, BLACK, title, Align::Left);
+    paint.line(&source(listening), Size::Caption, BLACK, title, Align::Left);
     let under = Rect::new(start, title.bottom(), title.width, line);
     let told = trouble(listening.told().state, words).map(str::to_owned);
-    let told = told.unwrap_or_else(|| chapter(book, listening.chapter(), words));
+    let told = told.unwrap_or_else(|| chapter(&listening.book, listening.chapter(), words));
     paint.line(&told, Size::Caption, FADED, under, Align::Left);
     let whole = Rect::new(place.x, place.y, title.right() - place.x, button);
     paint.answer(whole, Action::Audio(Audio::Open));

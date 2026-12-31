@@ -1,16 +1,17 @@
-//! The audiobook that is listened to: where the listener is in it, and when it stops by
-//! itself.
+//! What is listened to, an audiobook or songs: where the listener is in it, and when it
+//! stops by itself.
 
 use std::io;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
-use bathynomos_audio_core::book::{Chapter, Place};
+use bathynomos_audio_core::book::{Book, Chapter, Place};
 use bathynomos_audio_core::timer::{Heard, Step, Timer, Until};
+use bathynomos_sound::Source;
 use jiff::Timestamp;
 
-use super::Audiobook;
+use super::{Kind, Record};
 use crate::app::Happening;
 use crate::player::{Output, Player, State, Told};
 
@@ -18,8 +19,14 @@ use crate::player::{Output, Player, State, Told};
 /// again from further.
 const START: Duration = Duration::from_secs(5);
 
+/// A file of a record.
+pub type Song = (Arc<Record>, usize);
+
 pub struct Listening {
-    pub book: Arc<Audiobook>,
+    /// What is played, one after the other. Not empty.
+    queue: Vec<Song>,
+    /// The chapters of the audiobook, or the songs.
+    pub book: Book,
     player: Player,
     timer: Option<Timer>,
     /// The volume is in the place of the bar of the chapter.
@@ -27,25 +34,49 @@ pub struct Listening {
 }
 
 impl Listening {
-    /// Ready to go on from where the listener was, if they have been in it.
+    /// Ready to play them from this place of this one.
     pub fn new(
-        book: Arc<Audiobook>,
-        place: Option<&Place>,
+        queue: Vec<Song>,
+        start: (usize, Duration),
         output: Arc<dyn Output>,
         happen: Sender<Happening>,
     ) -> io::Result<Self> {
-        let start = place.map_or((0, Duration::ZERO), |place| book.book.resume(place));
+        if queue.is_empty() {
+            return Err(io::ErrorKind::NotFound.into());
+        }
         let tell = Box::new(move || {
             // The application may have ended.
             happen.send(Happening::Audio).ok();
         });
-        let player = Player::new(book.files.clone(), start, output, tell)?;
+        let files = queue.iter();
+        let files = files.map(|(it, at)| Arc::new(it.files[*at].clone()) as Arc<dyn Source>);
+        let book = queue.iter().map(|(it, at)| it.book.files()[*at].clone());
+        let book = Book::new(book.collect());
+        let player = Player::new(files.collect(), start, output, tell)?;
         Ok(Self {
+            queue,
             book,
             player,
             timer: None,
             is_volume_open: false,
         })
+    }
+
+    /// The record that is heard, and its file.
+    pub fn now(&self) -> &Song {
+        let last = self.queue.len() - 1;
+        &self.queue[self.told().file.min(last)]
+    }
+
+    /// Whether these are what is played, in this order.
+    pub fn is_queue(&self, queue: &[Song]) -> bool {
+        let same = |((a, at), (b, to)): (&Song, &Song)| Arc::ptr_eq(a, b) && at == to;
+        self.queue.len() == queue.len() && self.queue.iter().zip(queue).all(same)
+    }
+
+    pub fn is_of(&self, record: &Record) -> bool {
+        let now = &self.now().0;
+        (now.kind, &now.id) == (record.kind, &record.id)
     }
 
     /// Waits for the device to be silent.
@@ -75,11 +106,11 @@ impl Listening {
     /// The place of the chapter that is heard, among those of the book.
     pub fn chapter(&self) -> usize {
         let told = self.told();
-        self.book.book.chapter_at(told.file, told.at).unwrap_or(0)
+        self.book.chapter_at(told.file, told.at).unwrap_or(0)
     }
 
     fn current(&self) -> Option<&Chapter> {
-        self.book.book.chapters().get(self.chapter())
+        self.book.chapters().get(self.chapter())
     }
 
     /// How much of the chapter is heard, and its length.
@@ -93,7 +124,7 @@ impl Listening {
     }
 
     pub fn go_to_chapter(&mut self, chapter: usize) {
-        if let Some(it) = self.book.book.chapters().get(chapter) {
+        if let Some(it) = self.book.chapters().get(chapter) {
             self.go(it.file, it.start);
         }
     }
@@ -169,10 +200,13 @@ impl Listening {
         }
     }
 
-    /// What is kept of where the listener is.
+    /// What is kept of where the listener is, in an audiobook.
     pub fn place(&self) -> Option<Place> {
+        if self.now().0.kind != Kind::Audiobook {
+            return None;
+        }
         let told = self.told();
-        let mut place = self.book.book.place(told.file, told.at, Timestamp::now())?;
+        let mut place = self.book.place(told.file, told.at, Timestamp::now())?;
         place.is_finished |= told.state == State::Over;
         Some(place)
     }
@@ -182,7 +216,7 @@ impl Listening {
 mod tests {
     use std::sync::mpsc;
 
-    use bathynomos_audio_core::book::{Book, File};
+    use bathynomos_audio_core::book::File;
 
     use super::*;
     use crate::player::tests::{Stuck, file};
@@ -197,7 +231,8 @@ mod tests {
             length: Duration::from_secs(100),
             marks: Vec::new(),
         });
-        let book = Audiobook {
+        let book = Record {
+            kind: Kind::Audiobook,
             id: "storm".to_owned(),
             title: "Storm".to_owned(),
             author: String::new(),
@@ -207,7 +242,10 @@ mod tests {
         };
         let (sound, _) = mpsc::sync_channel(0);
         let (happen, _) = mpsc::channel();
-        Listening::new(Arc::new(book), None, Arc::new(Stuck(sound)), happen)
+        let book = Arc::new(book);
+        let queue = (0..3).map(|at| (Arc::clone(&book), at)).collect();
+        let start = (0, Duration::ZERO);
+        Listening::new(queue, start, Arc::new(Stuck(sound)), happen)
     }
 
     #[test]

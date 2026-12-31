@@ -159,8 +159,8 @@ enum Listed {
     Contents,
     Servers,
     Leaf(Leaf),
-    Audiobooks(Browse),
-    Audiobook(String),
+    Records(audio::Kind, Browse),
+    Record(audio::Kind, String),
     Chapters,
     Other,
 }
@@ -272,6 +272,7 @@ pub struct Opened {
 pub struct Directories {
     pub books: Vec<PathBuf>,
     pub audiobooks: PathBuf,
+    pub music: PathBuf,
 }
 
 pub struct App<D> {
@@ -483,10 +484,16 @@ impl<D: Device> App<D> {
         });
         session.zone = clock::zone(chosen.options.zone.as_deref());
         let words = chosen.options.words(words);
+        let place_of = |directory, covers| audio::Place {
+            directory,
+            covers: files::covers(kept.join(covers)).map(|it| it.of("device")),
+        };
         let audio = Audio::open(
-            directories.audiobooks,
+            (
+                place_of(directories.audiobooks, "covers-of-audiobooks"),
+                place_of(directories.music, "covers-of-music"),
+            ),
             &kept,
-            files::covers(kept.join("covers-of-audiobooks")).map(|it| it.of("device")),
             device.output(),
             happen,
         )?;
@@ -866,11 +873,11 @@ impl<D: Device> App<D> {
         match self.audio.over {
             Some(audio::Over::Player) => return Listed::Other,
             Some(audio::Over::Chapters) => return Listed::Chapters,
-            None if let Some((_, book)) = self.audio.page() => {
-                return Listed::Audiobook(book.id.clone());
+            None if let Some((_, record)) = self.audio.page() => {
+                return Listed::Record(record.kind, record.id.clone());
             }
             None if self.audio.is_open => {
-                return Listed::Audiobooks(self.audio.browse.without_card());
+                return Listed::Records(self.audio.kind, self.audio.browse().without_card());
             }
             None => {}
         }
@@ -1570,7 +1577,7 @@ impl<D: Device> App<D> {
     }
 
     fn has_card(&self) -> bool {
-        let cards = [self.browse.card, self.audio.browse.card];
+        let cards = [self.browse.card, self.audio.browse().card];
         cards.iter().any(Option::is_some) || self.queue.card.is_some()
     }
 
@@ -1776,7 +1783,7 @@ impl<D: Device> App<D> {
     /// What the reader chose of the books that are seen.
     const fn browsed(&mut self) -> &mut Browse {
         if self.audio.is_open {
-            &mut self.audio.browse
+            self.audio.browse_mut()
         } else {
             &mut self.browse
         }
@@ -2215,15 +2222,32 @@ impl<D: Device> App<D> {
 
     fn listen(&mut self, action: Listen) {
         match action {
+            Listen::Kind(kind) => self.audio.kind = kind,
             Listen::Page(at) => self.audio.open_page(at),
             Listen::Mark(is_heard) => self.audio.mark(is_heard),
             Listen::From(chapter) => {
-                if let Some((at, _)) = self.audio.page() {
-                    self.listen_to(at, Some(chapter));
+                if let Some((at, record)) = self.audio.page() {
+                    self.follow_page();
+                    let is_there = match record.kind {
+                        audio::Kind::Audiobook => self.audio.choose(at, Some(chapter)),
+                        audio::Kind::Music => self.audio.choose_song(chapter),
+                    };
+                    if is_there {
+                        self.play();
+                    }
                 }
             }
             Listen::Book(at) => {
-                self.listen_to(at, None);
+                self.follow_page();
+                if self.audio.choose(at, None) {
+                    self.play();
+                }
+            }
+            Listen::Shuffle => {
+                self.follow_page();
+                if self.audio.shuffle() {
+                    self.play();
+                }
             }
             Listen::Open => {
                 self.now.is_open = false;
@@ -2265,15 +2289,11 @@ impl<D: Device> App<D> {
         self.draw_in(Duration::ZERO);
     }
 
-    /// Opens the player of an audiobook, where it was left or from this chapter.
-    fn listen_to(&mut self, at: usize, chapter: Option<usize>) {
+    /// The page of a record is to be at what is heard of it when it is seen again.
+    fn follow_page(&mut self) {
         if self.audio.page().is_some() {
-            // Its page is then at the chapter that is heard by the time it is seen again.
             let listed = self.listed();
             *self.lists.open(listed) = List::default();
-        }
-        if self.audio.choose(at, chapter) {
-            self.play();
         }
     }
 
@@ -2402,7 +2422,7 @@ impl<D: Device> App<D> {
         // As it is seen, until it is drawn again.
         self.browse.is_only_here = self.is_only_here();
         let look = self.chosen.options.look;
-        (self.browse.look, self.audio.browse.look) = (look, look);
+        (self.browse.look, self.audio.browse_mut().look) = (look, look);
         let listed = self.listed();
         let (patience, comic_page) = (self.patience(), self.comic_page());
         let is_bare = self.is_bare();
@@ -2555,7 +2575,7 @@ impl<D: Device> App<D> {
         self.audio.keep_time(Instant::now());
         let listening = self.audio.listening.as_ref();
         let playing = listening.filter(|it| it.is_playing()).map(|it| Playing {
-            cover: self.audio.cover(&it.book, self.device.size().0.into()),
+            cover: self.audio.cover(&it.now().0, self.device.size().0.into()),
             end: Audio::end_of_timer(it, self.time.time_zone()),
         });
         let mut paint = Painter::new(self.device.size(), &mut self.writer);

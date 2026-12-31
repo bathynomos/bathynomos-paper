@@ -49,10 +49,9 @@ jobs:
             echo "> [!WARNING]"
             echo "> Before installing it, read [on which devices it was tried](https://github.com/$GITHUB_REPOSITORY#devices)."
           } >> new.md
-          # The versions up to 0.12 only find the next one by the name without its number.
-          versioned=${FILE%.zip}-$version.zip
-          cp "$FILE" "$versioned"
-          cp "$FILE.sig" "$versioned.sig"
+          for file in "$FILE"*; do
+            mv "$file" "${FILE%.zip}-$version.zip${file#"$FILE"}"
+          done
           for language in changelog/*; do
             cp "$language" "changelog-${language#*/}"
           done

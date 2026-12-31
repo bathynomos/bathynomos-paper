@@ -36,7 +36,7 @@ use bathynomos_reader_core::state::{Asking, Dialog, Page, Question, State, Subje
 use jiff::Zoned;
 
 use crate::action::{Action, Ask, Leaf, Radio};
-use crate::audio::{Audio, Listening};
+use crate::audio::Audio;
 use crate::choosing::Choosing;
 use crate::device::{Found, Nearby};
 use crate::library::Browse;
@@ -50,7 +50,7 @@ use crate::typing::Typing;
 use crate::update::Standing;
 use crate::words::Words;
 
-pub use audio::{chapter, trouble};
+pub use audio::{chapter, source, trouble};
 pub use comic::{Strip, can_enlarge, is_enlarged};
 pub use downloads::Queue;
 pub use novel::FRAME;
@@ -263,8 +263,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) -> bool {
         );
     }
     if scene.audio.is_timer_open {
-        let until = scene.audio.listening.as_ref().and_then(Listening::until);
-        audio::timer(paint, scene.words, until);
+        audio::timer(paint, scene.words, scene.audio.listening.as_ref());
     }
     if let Some(radio) = scene.radio {
         radio::draw(paint, scene, radio);

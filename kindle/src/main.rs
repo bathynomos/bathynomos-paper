@@ -151,14 +151,14 @@ mod run {
         Ok(End::Left)
     }
 
-    /// Where the audiobooks go, beside the books. The reader finds it on their computer.
-    fn beside(books: &[PathBuf]) -> PathBuf {
-        let audiobooks = books.first().map(|it| it.with_file_name("audiobooks"));
-        let audiobooks = audiobooks.unwrap_or_default();
-        if let Err(error) = fs::create_dir_all(&audiobooks) {
-            warn!(%error, "there is no directory for the audiobooks");
+    /// Where the sounds go, beside the books. The reader finds it on their computer.
+    fn beside(books: &[PathBuf], name: &str) -> PathBuf {
+        let sounds = books.first().map(|it| it.with_file_name(name));
+        let sounds = sounds.unwrap_or_default();
+        if let Err(error) = fs::create_dir_all(&sounds) {
+            warn!(%error, name, "there is no directory for the sounds");
         }
-        audiobooks
+        sounds
     }
 
     fn read(
@@ -201,7 +201,8 @@ mod run {
             .then(|| drive::watch_cable(move || hear(Event::Computer)))
             .transpose()?;
         let directories = Directories {
-            audiobooks: beside(&cli.directories),
+            audiobooks: beside(&cli.directories, "audiobooks"),
+            music: beside(&cli.directories, "music"),
             books: cli.directories,
         };
         let (end, mut device) = App::start(device, words, opened, directories, &tell)?

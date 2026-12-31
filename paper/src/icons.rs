@@ -17,6 +17,8 @@ const HEADPHONES: &str = include_str!("../assets/phosphor/headphones-bold.svg");
 const LIST_BULLETS: &str = include_str!("../assets/phosphor/list-bullets-bold.svg");
 const MAGNIFYING_GLASS: &str = include_str!("../assets/phosphor/magnifying-glass-bold.svg");
 const MINUS: &str = include_str!("../assets/phosphor/minus-bold.svg");
+const MUSIC_NOTES: &str = include_str!("../assets/phosphor/music-notes-bold.svg");
+const SHUFFLE: &str = include_str!("../assets/phosphor/shuffle-bold.svg");
 const SKIP_BACK: &str = include_str!("../assets/phosphor/skip-back-fill.svg");
 const SKIP_FORWARD: &str = include_str!("../assets/phosphor/skip-forward-fill.svg");
 const SPEAKER: &str = include_str!("../assets/phosphor/speaker-hifi-bold.svg");
@@ -38,6 +40,8 @@ pub fn path(name: &str) -> &'static str {
         "list-bullets" => path_data(LIST_BULLETS),
         "magnifying-glass" => path_data(MAGNIFYING_GLASS),
         "minus" => path_data(MINUS),
+        "music-notes" => path_data(MUSIC_NOTES),
+        "shuffle" => path_data(SHUFFLE),
         "skip-back" => path_data(SKIP_BACK),
         "skip-forward" => path_data(SKIP_FORWARD),
         "speaker-hifi" => path_data(SPEAKER),
@@ -69,7 +73,9 @@ mod tests {
             "gear-six",
             "headphones",
             "magnifying-glass",
+            "music-notes",
             "power",
+            "shuffle",
             "speaker-hifi",
             "speaker-high",
             "thermometer",

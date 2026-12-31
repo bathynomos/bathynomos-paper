@@ -94,7 +94,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, grid: &Grid)
     }
     choices(paint, scene);
     let has_servers = !scene.state.servers().is_empty();
-    ways::draw(paint, scene.browse, has_servers, words);
+    ways::draw(paint, (scene.browse, ways::Of::Library), has_servers, words);
     let shelves = Shelves::of(scene.browse, all);
     if shelves.len() == 0 {
         alone(
@@ -117,7 +117,9 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, grid: &Grid)
     turns(paint, scene, &initials);
     match scene.browse.card {
         Some(Card::Letters) => letters(paint, words, &initials),
-        Some(Card::Shown | Card::Order) => ways::card(paint, scene.browse, words),
+        Some(Card::Shown | Card::Order) => {
+            ways::card(paint, (scene.browse, ways::Of::Library), words)
+        }
         None => {}
     }
 }

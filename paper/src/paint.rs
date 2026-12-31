@@ -308,6 +308,11 @@ impl<'a, A> Painter<'a, A> {
     /// A picture in the middle of this place, or its empty shape until it is there. Tells
     /// where it is.
     pub fn cover(&mut self, place: Rect, seen: &Seen) -> Rect {
+        self.cover_or(place, seen, "book-open")
+    }
+
+    /// The same, with this icon where there is no picture.
+    pub fn cover_or(&mut self, place: Rect, seen: &Seen, icon: &str) -> Rect {
         let (radius, edge) = (self.px(14), self.px(2).max(1));
         if let Seen::There(picture) = seen {
             let (width, height) = (picture.width as i32, picture.height as i32);
@@ -321,7 +326,7 @@ impl<'a, A> Painter<'a, A> {
             self.canvas.framed(place, radius, edge, WHITE);
             if matches!(seen, Seen::Away | Seen::Missing) {
                 let side = self.px(96).min(place.width / 2);
-                self.icon("book-open", side, LINE, place);
+                self.icon(icon, side, LINE, place);
             }
             place
         }

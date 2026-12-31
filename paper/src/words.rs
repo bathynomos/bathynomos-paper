@@ -157,6 +157,13 @@ words! {
     audio: "Audio", "Audio";
     audiobooks: "Audiobooks", "Livres audio";
     listen: "Listen", "Écouter";
+    music: "Music", "Musique";
+    shuffle: "Shuffle", "Au hasard";
+    by_artist: "Artist", "Artiste";
+    songs_heard: "Songs", "Morceaux";
+    end_of_song: "End of the song", "Fin du morceau";
+    how_to_hear: "Copy your music to the “music” folder.",
+        "Copiez votre musique dans le dossier «\u{a0}music\u{a0}».";
     how_to_listen: "Copy your audiobooks to the “audiobooks” folder.",
         "Copiez vos livres audio dans le dossier «\u{a0}audiobooks\u{a0}».";
     chapters: "Chapters", "Chapitres";
@@ -295,8 +302,8 @@ words! {
     uninstall: "Uninstall", "Désinstaller";
     uninstall_paper: "Uninstall Paper", "Désinstaller Paper";
     uninstall_question: "Uninstall Paper?", "Désinstaller Paper ?";
-    uninstall_detail: "Your books and audiobooks stay on the e-reader. Your settings, your places and the downloads are erased, and it restarts with its original interface.",
-        "Vos livres et vos livres audio restent sur la liseuse. Vos réglages, vos avancements et les téléchargements sont effacés, et elle redémarre sur son interface d’origine.";
+    uninstall_detail: "Your books, audiobooks and music stay on the e-reader. Your settings, your places and the downloads are erased, and it restarts with its original interface.",
+        "Vos livres, vos livres audio et votre musique restent sur la liseuse. Vos réglages, vos avancements et les téléchargements sont effacés, et elle redémarre sur son interface d’origine.";
     removing: "Uninstalling…", "Désinstallation…";
     turn_off: "Power off", "Éteindre";
     turn_off_question: "Power off the e-reader?", "Éteindre la liseuse\u{a0}?";
@@ -672,6 +679,15 @@ impl Words {
             format!("{hours}:{minutes:02}:{seconds:02}")
         } else {
             format!("{minutes}:{seconds:02}")
+        }
+    }
+
+    pub fn songs(&self, count: usize) -> String {
+        match (self.language, count) {
+            (Language::English, 1) => "1 song".to_owned(),
+            (Language::English, _) => format!("{count} songs"),
+            (Language::French, 0 | 1) => format!("{count} morceau"),
+            (Language::French, _) => format!("{count} morceaux"),
         }
     }
 

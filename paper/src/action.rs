@@ -2,8 +2,9 @@
 
 use bathynomos_audio_core::timer::Until;
 use bathynomos_reader_core::novel::text::{Setting, Step, Text, Theme, Typeface};
-use bathynomos_reader_core::shelf::Kind;
+use bathynomos_reader_core::shelf;
 
+use crate::audio::Kind;
 use crate::choosing::Several;
 use crate::clock::Part;
 use crate::device::Refusal;
@@ -41,7 +42,7 @@ pub enum Action {
     Top(usize),
     Tab(Tab),
     /// Shows the books of this kind only, or all of them.
-    Kind(Option<Kind>),
+    Kind(Option<shelf::Kind>),
     Shown(Shown),
     Order(Order),
     Look(Look),
@@ -247,12 +248,16 @@ pub enum Networks {
 /// What can be done with what is listened to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Audio {
-    /// Opens the page of this one of the audiobooks.
+    /// Shows the records of this kind.
+    Kind(Kind),
+    /// Opens the page of this one of those that are seen.
     Page(usize),
-    /// Opens its player, and plays it.
+    /// Opens the player of this one of the audiobooks, and plays it.
     Book(usize),
-    /// The same for the one whose page is open, from this chapter.
+    /// The same for the record whose page is open, from this chapter or this song.
     From(usize),
+    /// Plays the songs of the album whose page is open, or all of them, in any order.
+    Shuffle,
     /// Marks it as listened to, or not.
     Mark(bool),
     /// Opens the player of what is listened to.

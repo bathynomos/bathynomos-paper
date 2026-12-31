@@ -238,7 +238,7 @@ fn heard_last(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, it: &Started) 
     let side = paint.px(LAST.0);
     let place = Rect::new(paint.px(SIDE), paint.px(PARTS[0]), side, side);
     let seen = scene.audio.cover(&it.book, side as u32);
-    let chapter = super::audio::chapter(&it.book, it.chapter, words);
+    let chapter = super::audio::chapter(&it.book.book, it.chapter, words);
     let left = words.time_left(it.left.as_secs().div_ceil(60));
     let last = Last {
         title: &it.book.title,

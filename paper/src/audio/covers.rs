@@ -13,7 +13,7 @@ use bathynomos_reader_core::picture::{Coded, Tones, fit};
 use bathynomos_sound::Decoder;
 use tracing::warn;
 
-use super::Audiobook;
+use super::Record;
 use crate::app::Happening;
 use crate::picture::Grey;
 use crate::pictures::Seen;
@@ -33,7 +33,7 @@ type Held = HashMap<Wanted, (Seen, bool)>;
 /// Those that were asked for, at their sizes on the screen.
 pub struct Covers {
     held: Arc<Mutex<Held>>,
-    ask: Sender<(Arc<Audiobook>, u32)>,
+    ask: Sender<(Arc<Record>, u32)>,
 }
 
 impl Covers {
@@ -47,7 +47,7 @@ impl Covers {
         Ok(Self { held, ask })
     }
 
-    pub fn get(&self, book: &Arc<Audiobook>, side: u32) -> Seen {
+    pub fn get(&self, book: &Arc<Record>, side: u32) -> Seen {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         let (seen, is_used) = held.entry((book.id.clone(), side)).or_insert_with(|| {
             // The thread only ends after this.
@@ -66,7 +66,7 @@ impl Covers {
 }
 
 fn find_all(
-    asked: &Receiver<(Arc<Audiobook>, u32)>,
+    asked: &Receiver<(Arc<Record>, u32)>,
     kept: Option<&Arc<AccountCovers>>,
     held: &Mutex<Held>,
     happen: &Sender<Happening>,

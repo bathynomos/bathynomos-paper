@@ -64,24 +64,24 @@ struct Screen {
     /// How many times the device was told to go on.
     put_off: Arc<AtomicU8>,
     opens_at_start: Arc<AtomicBool>,
-    is_heard: Arc<AtomicBool>,
+    heard: Arc<AtomicU8>,
 }
 
-/// Tells whether something is heard.
-struct Ear(Arc<AtomicBool>);
+/// Counts what is heard: a sound may end after the next one starts.
+struct Ear(Arc<AtomicU8>);
 
 /// Takes a sound at its own pace.
 struct Sound {
-    is_heard: Arc<AtomicBool>,
+    heard: Arc<AtomicU8>,
     rate: u32,
 }
 
 impl Output for Ear {
     fn open(&self, rate: u32) -> io::Result<(Box<dyn Write + Send>, Stop)> {
-        self.0.store(true, Ordering::Relaxed);
-        let is_heard = Arc::clone(&self.0);
+        self.0.fetch_add(1, Ordering::Relaxed);
+        let heard = Arc::clone(&self.0);
         // It is never stuck.
-        Ok((Box::new(Sound { is_heard, rate }), Box::new(|| {})))
+        Ok((Box::new(Sound { heard, rate }), Box::new(|| {})))
     }
 }
 
@@ -99,7 +99,7 @@ impl Write for Sound {
 
 impl Drop for Sound {
     fn drop(&mut self) {
-        self.is_heard.store(false, Ordering::Relaxed);
+        self.heard.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
@@ -221,7 +221,7 @@ impl Device for Screen {
     }
 
     fn output(&self) -> Option<Arc<dyn Output>> {
-        Some(Arc::new(Ear(Arc::clone(&self.is_heard))))
+        Some(Arc::new(Ear(Arc::clone(&self.heard))))
     }
 
     fn set_time(&mut self, _: Timestamp) {}
@@ -252,7 +252,7 @@ struct Run {
     battery: Arc<AtomicU8>,
     put_off: Arc<AtomicU8>,
     opens_at_start: Arc<AtomicBool>,
-    is_heard: Arc<AtomicBool>,
+    heard: Arc<AtomicU8>,
 }
 
 impl Run {
@@ -267,6 +267,7 @@ impl Run {
         let kept = kept.to_owned();
         let directories = Directories {
             audiobooks: books.with_file_name("audiobooks"),
+            music: books.with_file_name("music"),
             books: vec![books.to_owned()],
         };
         let tell = happen.clone();
@@ -275,7 +276,7 @@ impl Run {
         let bluetooth = Arc::<Mutex<Bluetooth>>::default();
         let battery = Arc::new(AtomicU8::new(80));
         let put_off = Arc::<AtomicU8>::default();
-        let is_heard = Arc::<AtomicBool>::default();
+        let heard = Arc::<AtomicU8>::default();
         let opens_at_start = Arc::<AtomicBool>::default();
         let screen = Screen {
             show,
@@ -285,7 +286,7 @@ impl Run {
             has_answered: Arc::clone(&has_answered),
             battery: Arc::clone(&battery),
             put_off: Arc::clone(&put_off),
-            is_heard: Arc::clone(&is_heard),
+            heard: Arc::clone(&heard),
             opens_at_start: Arc::clone(&opens_at_start),
         };
         let app = thread::spawn(move || {
@@ -303,7 +304,7 @@ impl Run {
             has_answered,
             battery,
             put_off,
-            is_heard,
+            heard,
             opens_at_start,
             app,
         }
@@ -1047,7 +1048,7 @@ fn an_audiobook_goes_on_until_its_headphones_leave() -> anyhow::Result<()> {
         run.happen.send(Happening::Device(Event::Status))?;
         Ok(())
     };
-    let is_heard = || run.is_heard.load(Ordering::Relaxed);
+    let is_heard = || run.heard.load(Ordering::Relaxed) > 0;
     let (audio, on_audio) = ((766, 1540), (711, 1518));
     let (book, edge) = ((180, 460), (618, 501));
     // The black of what has it heard, on its page.
@@ -1111,6 +1112,62 @@ fn an_audiobook_goes_on_until_its_headphones_leave() -> anyhow::Result<()> {
     run.tap(resume)?;
     // It asks for something to be heard with.
     run.wait_for(edge, 0)?;
+    run.quit()
+}
+
+#[test]
+fn the_songs_of_an_album_are_played_in_order_or_not() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    let album = place.path().join("music").join("Ada Morel").join("Harbour");
+    fs::create_dir_all(&books)?;
+    fs::create_dir_all(&album)?;
+    for song in ["1 Storm.wav", "2 Quay.wav", "3 Gulls.wav"] {
+        sound(&album.join(song), 60)?;
+    }
+    let run = Run::start(&kept, &books);
+    let is_heard = || run.heard.load(Ordering::Relaxed) > 0;
+    {
+        let bluetooth = run.bluetooth.lock();
+        let mut bluetooth = bluetooth.unwrap_or_else(PoisonError::into_inner);
+        bluetooth.is_on = true;
+        bluetooth.found = vec![Nearby {
+            address: Address("known".to_owned()),
+            name: "Headphones".to_owned(),
+            kind: device::Kind::Headphones,
+            is_known: true,
+            link: Link::Connected,
+        }];
+    }
+    run.happen.send(Happening::Device(Event::Status))?;
+    let (audio, music) = ((766, 1540), (480, 170));
+    let (cover, listen) = ((57, 460), (376, 578));
+    // The black of the button that plays, and what leads back from the player.
+    let (play, back) = ((560, 1234), (130, 170));
+    run.wait_for((117, 1518), 0)?;
+    run.tap(audio)?;
+    run.wait_for((711, 1518), 0)?;
+    run.tap(music)?;
+    run.wait_for(cover, 0)?;
+    run.tap((180, 460))?;
+    run.wait_for(listen, 0)?;
+    run.tap(listen)?;
+    run.wait_for(play, 0)?;
+    run.wait_until("it is heard", is_heard);
+    // Each song has its line, in black while it is heard.
+    let second = (40, 798);
+    run.tap((400, 1210))?;
+    run.tap((828, 1234))?;
+    run.tap(back)?;
+    run.wait_for(second, 0)?;
+    run.tap((800, 580))?;
+    run.wait_for(play, 0)?;
+    run.wait_until("it is heard still", is_heard);
+    run.quit()?;
+    // Home does not go on with it as with a book.
+    let run = Run::start(&kept, &books);
+    run.wait_for((117, 1518), 0)?;
+    assert!(!kept.join("listened.json").exists());
     run.quit()
 }
 

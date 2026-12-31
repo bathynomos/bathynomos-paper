@@ -1,12 +1,11 @@
 //! Plays files one after the other, on a thread of its own, whatever is on the screen.
 
 use std::io::{self, Write};
-use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use bathynomos_sound::Decoder;
+use bathynomos_sound::{Decoder, Source};
 use tracing::warn;
 
 /// What the device had taken when it stopped was not all heard.
@@ -103,7 +102,7 @@ impl Drop for Player {
 impl Player {
     /// At this place of this one of the `files`, without a sound until [`Self::play`].
     pub fn new(
-        files: Vec<PathBuf>,
+        files: Vec<Arc<dyn Source>>,
         (file, at): (usize, Duration),
         output: Arc<dyn Output>,
         tell: Tell,
@@ -204,7 +203,7 @@ impl Player {
 }
 
 struct Playing {
-    files: Vec<PathBuf>,
+    files: Vec<Arc<dyn Source>>,
     output: Arc<dyn Output>,
     tell: Tell,
     shared: Arc<Shared>,
@@ -269,7 +268,7 @@ impl Playing {
             return self.stop(State::Over, now);
         };
         if self.decoder.is_none() {
-            let opened = Decoder::open(file).and_then(|mut decoder| {
+            let opened = Decoder::of(Arc::clone(file)).and_then(|mut decoder| {
                 if !now.at.is_zero() {
                     decoder.seek(now.at)?;
                 }
@@ -351,7 +350,7 @@ impl Playing {
 #[cfg(test)]
 pub mod tests {
     use std::fs;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::sync::mpsc::{self, Receiver, SyncSender, sync_channel};
 
     use super::*;
@@ -415,7 +414,10 @@ pub mod tests {
     fn listen(from: (usize, Duration)) -> Result<Listener, Box<dyn std::error::Error>> {
         let directory = tempfile::tempdir()?;
         let files = [(1, 10), (2, 5)].map(|(level, lasts)| file(directory.path(), level, lasts));
-        let files = files.into_iter().collect::<io::Result<_>>()?;
+        let files = files
+            .into_iter()
+            .map(|it| Ok(Arc::new(it?) as Arc<dyn Source>));
+        let files = files.collect::<io::Result<_>>()?;
         let (send, heard) = sync_channel(0);
         let (tell, told) = mpsc::channel();
         let tell = Box::new(move || {
@@ -543,7 +545,7 @@ pub mod tests {
     #[test]
     fn a_device_that_takes_nothing_is_left() -> Result<(), Box<dyn std::error::Error>> {
         let directory = tempfile::tempdir()?;
-        let files = vec![file(directory.path(), 1, 10)?];
+        let files: Vec<Arc<dyn Source>> = vec![Arc::new(file(directory.path(), 1, 10)?)];
         let (send, gives) = sync_channel(0);
         let start = (0, Duration::from_secs(4));
         let player = Player::new(files, start, Arc::new(Stuck(send)), Box::new(|| {}))?;
