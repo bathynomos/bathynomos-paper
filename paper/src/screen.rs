@@ -7,7 +7,7 @@ mod choices;
 mod clock;
 mod comic;
 mod dialog;
-mod downloads;
+pub mod downloads;
 mod home;
 pub mod keyboard;
 mod library;
@@ -36,7 +36,7 @@ use bathynomos_reader_core::state::{Asking, Dialog, Page, Question, State, Subje
 use jiff::Zoned;
 
 use crate::action::{Action, Ask, Leaf, Radio};
-use crate::audio::Audio;
+use crate::audio::{Audio, Coming};
 use crate::choosing::Choosing;
 use crate::device::{Found, Nearby};
 use crate::library::Browse;
@@ -71,12 +71,15 @@ pub struct Scene<'a> {
     pub queue: &'a mut Queue,
     /// How long the downloads still take.
     pub left: Left,
+    pub left_of_audio: Left,
     pub audio: &'a Audio,
     /// The books that the reader picks, over the page of their series.
     pub choosing: Option<&'a Choosing>,
     pub options: &'a Options,
     /// Where the reader is.
     pub time: &'a Zoned,
+    /// The albums that are to be copied, or are, while the downloads are seen.
+    pub albums: &'a [Coming],
     /// The page that is open under the settings.
     pub leaf: Option<Leaf>,
     /// What the reader types for the device.
@@ -104,6 +107,8 @@ pub struct Scene<'a> {
     pub is_zone_asked: bool,
     /// The one that the library is to go to.
     pub letter: &'a mut Option<char>,
+    /// Whether the ways to show the pages of a comic are over them.
+    pub are_displays_open: bool,
     /// The last page that was whole, or its number, without what is over it.
     pub page: &'a mut Canvas,
     /// Whether the reader is told that the next one is awaited.
@@ -113,11 +118,6 @@ pub struct Scene<'a> {
 }
 
 impl Scene<'_> {
-    /// Whether the page is under the library.
-    fn is_from_library(&self) -> bool {
-        *self.state.home.menu.page() == LIBRARY
-    }
-
     /// Whether a server is to answer what the reader typed.
     fn is_waiting(&self) -> bool {
         self.state.asking().is_some_and(Asking::is_waiting)
@@ -200,6 +200,11 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) -> bool {
     let is_whole = match scene.state.page() {
         _ if let Some(typing) = scene.typing => {
             keyboard::draw_for_device(paint, scene, typing);
+            scene.settle(paint, true);
+            true
+        }
+        _ if scene.queue.is_open && scene.audio.over.is_none() => {
+            downloads::draw(paint, scene);
             scene.settle(paint, true);
             true
         }

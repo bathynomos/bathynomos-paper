@@ -1,22 +1,24 @@
-//! The audiobooks and the music of the device, and the player of what is listened to.
+//! The audiobooks and the music of the device and of the servers, and the player of what is listened to.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use bathynomos_audio_core::book::Book;
+use bathynomos_audio_core::downloads::Progress;
 use bathynomos_audio_core::timer::{CHOICES, Until};
 use bathynomos_ink::canvas::{BLACK, Rect, WHITE};
 use bathynomos_ink::text::Align;
 
 use super::Scene;
 use super::parts::{
-    COLUMNS, LINE, alone, back, card_place, done, foot, label, line, pages, progress, tabs,
+    COLUMNS, LINE, alone, back, beside_cloud, card_place, cloud, done, foot, label, line, pages,
+    progress, range, tabs, titled,
 };
 use super::ways::{self, Of};
-use crate::action::{Action, Audio as Asked, Radio};
-use crate::audio::{Audio, Kind, Listening, Over, Record};
-use crate::library::{Look, Shown};
-use crate::paint::{BAR, BETWEEN, BUTTON, FADED, ICON, Painter, Pill, SIDE, Size};
+use crate::action::{Action, Ask, Audio as Asked, Radio};
+use crate::audio::{Audio, Here, Kind, Listening, Over, Record};
+use crate::library::{Look, Order, Shown, initial_of_author, initial_of_title};
+use crate::paint::{BAR, BETWEEN, BUTTON, FADED, ICON, Painter, Pill, SIDE, Size, icon_only};
 use crate::player::State;
 use crate::status;
 use crate::words::Words;
@@ -24,6 +26,9 @@ use crate::words::Words;
 /// From a cover to what is under it, and to the next row.
 const UNDER: i32 = 12;
 const ROW: i32 = 56;
+
+/// The title of an empty page.
+const NOTHING: i32 = 660;
 
 /// The page of a book, and its chapters.
 const PAGE: i32 = 252;
@@ -52,13 +57,16 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
         (Some(Over::Chapters), Some(listening)) => chapters(paint, scene, listening),
         _ => match scene.audio.page() {
             Some((at, record)) => page(paint, scene, at, &record),
-            None => records(paint, scene),
+            None => match scene.audio.searched() {
+                Some(text) => found(paint, scene, text),
+                None => records(paint, scene),
+            },
         },
     }
 }
 
 /// The cover of a record. Tells where it is.
-fn cover_of(
+pub fn cover_of(
     paint: &mut Painter<'_, Action>,
     scene: &Scene<'_>,
     place: Rect,
@@ -90,36 +98,130 @@ fn records(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
         );
         left = pill.right() + paint.px(12);
     }
-    let Some(books) = scene.audio.shown() else {
-        return alone(paint, words.loading);
-    };
-    if books.is_empty() && browse.shown == Shown::All {
-        let how = match kind {
-            Kind::Audiobook => words.how_to_listen,
-            Kind::Music => words.how_to_hear,
-        };
-        return alone(paint, how);
+    let right = paint.canvas.bounds().right() - paint.px(SIDE);
+    for (at, icon, action) in [
+        (1, "download-simple", Action::Downloads),
+        (2, "magnifying-glass", Action::Audio(Asked::Search)),
+    ] {
+        let left = right - at * paint.px(BUTTON + 12) + paint.px(12);
+        let place = (left, paint.px(status::BUTTONS));
+        paint.pill(place, icon_only(icon), action);
     }
-    let of = Of::Audio(kind);
-    ways::draw(paint, (browse, of), false, words);
-    if books.is_empty() {
+    let all = scene.audio.shown();
+    let of = (browse, Of::Audio(kind));
+    ways::draw(paint, of, scene.audio.servers.are_any(), words);
+    if scene.audio.is_looking() {
+        alone(paint, words.loading);
+    } else if scene.audio.is_empty() {
+        nothing(paint, scene);
+    } else if all.is_empty() && browse.shown == Shown::All {
+        alone(paint, words.nothing_on_device);
+    } else if all.is_empty() {
         alone(paint, words.nothing_matches);
     }
-    match browse.look {
-        Look::Covers => covers(paint, scene, &books),
-        Look::List => lines(paint, scene, &books),
-    }
-    pages(paint, foot(paint), *scene.list, words);
-    ways::card(paint, (browse, of), words);
+    let initials: Vec<char> = match browse.order {
+        Order::Authors => {
+            let names = all.iter().map(|(_, it)| &it.author);
+            names.map(|it| initial_of_author(it)).collect()
+        }
+        Order::Titles => {
+            let titles = all.iter().map(|(_, it)| &it.title);
+            titles.map(|it| initial_of_title(it)).collect()
+        }
+        Order::Added | Order::Read => Vec::new(),
+    };
+    let seen = match browse.look {
+        Look::Covers => {
+            let top = paint.px(ways::COVERS);
+            let seen = seen_from(paint, top);
+            ways::go_to_letter(scene, &initials, seen);
+            covers(paint, scene, &all, top);
+            seen
+        }
+        Look::List => {
+            let top = paint.px(ways::LIST);
+            let seen = ((foot(paint) - top) / paint.px(LINE)).max(1) as usize;
+            ways::go_to_letter(scene, &initials, seen);
+            lines(paint, scene, &all, (top, seen));
+            seen
+        }
+    };
+    ways::turns(paint, scene, &initials, seen);
+    ways::card(paint, of, &initials, words);
 }
 
-fn covers(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, books: &[(usize, Arc<Record>)]) {
-    let top = paint.px(ways::COVERS);
+/// There is none of the kind that is seen yet: what there is to do about it.
+fn nothing(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
+    let words = scene.words;
+    let servers = &scene.audio.servers;
+    if servers.are_any() && (servers.is_lacking || scene.audio.is_away) {
+        return alone(paint, words.server_silent);
+    }
+    let is_music = scene.audio.kind == Kind::Music;
+    let link = label(words.link_a_server, true);
+    let (title, lines, button) = match (is_music, servers.are_any()) {
+        (true, false) => (
+            words.no_music,
+            &[words.link_jellyfin, words.or_copy_music][..],
+            Some(link),
+        ),
+        (true, true) => (words.no_music, &[words.how_to_hear][..], None),
+        (false, _) => (words.no_audiobook, &[words.how_to_listen][..], None),
+    };
+    let screen = paint.canvas.bounds();
+    let (heading, body) = (
+        paint.look(Size::Heading, BLACK).line,
+        paint.look(Size::Body, FADED).line,
+    );
+    let row = Rect::new(0, paint.px(NOTHING), screen.width, heading);
+    paint.line(title, Size::Heading, BLACK, row, Align::Middle);
+    let mut row = Rect::new(0, row.bottom() + paint.px(20), screen.width, body);
+    for line in lines {
+        paint.line(line, Size::Body, FADED, row, Align::Middle);
+        row.y += body;
+    }
+    if let Some(button) = button {
+        let left = (screen.width - paint.pill_width(button)) / 2;
+        let place = (left, row.y + paint.px(40));
+        paint.pill(place, button, Action::Audio(Asked::Link));
+    }
+}
+
+/// What was looked for among those of the kind that is seen.
+fn found(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, text: &str) {
+    status::line(paint, scene.now, scene.words);
+    tabs(paint, scene);
+    let top = back(paint, scene.words) + paint.px(36);
+    let top = titled(paint, top, &scene.words.quoted(text));
+    let all = scene.audio.shown();
+    if all.is_empty() {
+        alone(paint, scene.words.nothing_matches);
+    }
+    covers(paint, scene, &all, top);
+    pages(paint, foot(paint), *scene.list, scene.words);
+}
+
+/// From a row of covers to the next one.
+fn step(paint: &mut Painter<'_, Action>) -> i32 {
+    let line = paint.look(Size::Caption, BLACK).line;
+    card_place(paint, 0, 0).width + paint.px(UNDER) + 2 * line + paint.px(ROW)
+}
+
+/// How many covers fit from this height down.
+fn seen_from(paint: &mut Painter<'_, Action>, top: i32) -> usize {
+    let rows = ((foot(paint) - top) / step(paint)).max(1);
+    rows as usize * COLUMNS
+}
+
+fn covers(
+    paint: &mut Painter<'_, Action>,
+    scene: &mut Scene<'_>,
+    books: &[(usize, Arc<Record>)],
+    top: i32,
+) {
     let line = paint.look(Size::Caption, BLACK).line;
     let square = card_place(paint, 0, top).width;
-    let step = square + paint.px(UNDER) + 2 * line + paint.px(ROW);
-    let rows = ((foot(paint) - top) / step).max(1);
-    let seen = rows as usize * COLUMNS;
+    let (step, seen) = (step(paint), seen_from(paint, top));
     scene.list.cut(books.len(), seen);
     let first = scene.list.at * seen;
     for (place, (at, book)) in books.iter().skip(first).take(seen).enumerate() {
@@ -127,9 +229,14 @@ fn covers(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, books: &[(usiz
         let left = card_place(paint, place % COLUMNS, top).x;
         let cover = Rect::new(left, top, square, square);
         let seen = cover_of(paint, scene, cover, book);
+        let is_here = scene.audio.here(book) == Here::Whole;
+        if !is_here {
+            cloud(paint, seen);
+        }
         match scene.audio.heard(book) {
             Some(1.0) => done(paint, seen),
-            Some(share) => progress(paint, seen, share),
+            Some(share) if is_here => progress(paint, seen, share),
+            Some(share) => progress(paint, beside_cloud(paint, seen), share),
             None => {}
         }
         let title = Rect::new(left, cover.bottom() + paint.px(UNDER), square, line);
@@ -141,10 +248,13 @@ fn covers(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, books: &[(usiz
     }
 }
 
-fn lines(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, books: &[(usize, Arc<Record>)]) {
+fn lines(
+    paint: &mut Painter<'_, Action>,
+    scene: &mut Scene<'_>,
+    books: &[(usize, Arc<Record>)],
+    (top, seen): (i32, usize),
+) {
     let words = scene.words;
-    let top = paint.px(ways::LIST);
-    let seen = ((foot(paint) - top) / paint.px(LINE)).max(1) as usize;
     scene.list.cut(books.len(), seen);
     let first = scene.list.at * seen;
     for (place, (at, book)) in books.iter().skip(first).take(seen).enumerate() {
@@ -159,7 +269,8 @@ fn lines(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, books: &[(usize
             .filter(|it| !it.is_empty())
             .collect();
         let top = top + paint.px(LINE * place as i32);
-        let told = (&*book.title, &*told.join(" · "), true);
+        let is_here = scene.audio.here(book) == Here::Whole;
+        let told = (&*book.title, &*told.join(" · "), is_here);
         line(paint, top, told, Action::Audio(Asked::Page(*at)));
     }
 }
@@ -170,15 +281,26 @@ fn page(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, at: usize, book:
     let words = scene.words;
     status::line(paint, scene.now, words);
     tabs(paint, scene);
+    back(paint, words);
     let is_music = book.kind == Kind::Music;
-    back(
-        paint,
-        if is_music {
-            words.music
-        } else {
-            words.audiobooks
-        },
-    );
+    if book.songs().next().is_some() {
+        let copied = scene.audio.copied(book);
+        let (icon, name) = match copied {
+            None => ("download-simple", words.download),
+            Some(Progress::Done) => ("trash", words.remove_download),
+            Some(_) => ("trash", words.cancel_download),
+        };
+        let action = match copied {
+            Some(Progress::Done) => Action::Ask(Ask::Copies),
+            _ => Action::Audio(Asked::Copy),
+        };
+        let pill = Pill {
+            icon: Some(icon),
+            ..label(name, false)
+        };
+        let left = paint.canvas.bounds().right() - paint.px(SIDE) - paint.pill_width(pill);
+        paint.pill((left, paint.px(status::BUTTONS)), pill, action);
+    }
     let (side, top) = (paint.px(SIDE), paint.px(PAGE));
     let square = paint.px(super::parts::COVER.0);
     let cover = Rect::new(side, top, square, square);
@@ -211,7 +333,7 @@ fn page(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, at: usize, book:
         (None, _) => {
             let length = words.duration(minutes(book.book.length()));
             if is_music {
-                format!("{}, {length}", words.songs(book.files.len()))
+                format!("{}, {length}", words.songs(book.sounds.len()))
             } else {
                 length
             }
@@ -231,7 +353,7 @@ fn page(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, at: usize, book:
     };
     let top = paint.px(LIST - 36 - BUTTON);
     let action = if is_music {
-        Asked::From(0)
+        Asked::Album
     } else {
         Asked::Book(at)
     };
@@ -266,7 +388,7 @@ fn page(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, at: usize, book:
     all_chapters(
         paint,
         scene,
-        &book.book,
+        (&book.book, Some(book)),
         (top, foot(paint)),
         here,
         Asked::From,
@@ -293,6 +415,7 @@ pub fn source(listening: &Listening) -> String {
 pub fn trouble(state: State, words: &Words) -> Option<&'static str> {
     match state {
         State::Unreadable => Some(words.unreadable_sound),
+        State::Unanswered => Some(words.server_silent),
         State::Silent => Some(words.no_sound),
         State::Paused | State::Playing | State::Over => None,
     }
@@ -317,14 +440,7 @@ fn player(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, listening: &Li
     let words = scene.words;
     let screen = paint.canvas.bounds();
     status::line(paint, scene.now, words);
-    back(
-        paint,
-        if scene.audio.is_open && scene.audio.page().is_none() {
-            words.audio
-        } else {
-            words.back
-        },
-    );
+    back(paint, words);
     let record = &listening.now().0;
     let cover = Rect::new(
         (screen.width - paint.px(COVER.1)) / 2,
@@ -423,17 +539,19 @@ fn others(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, listening: &Listen
 /// The list of the chapters, at the one that is heard.
 fn chapters(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, listening: &Listening) {
     status::line(paint, scene.now, scene.words);
-    back(paint, scene.words.back);
+    back(paint, scene.words);
     let between = (paint.px(HEAD), super::parts::bottom(paint));
     let here = Some(listening.chapter());
-    all_chapters(paint, scene, &listening.book, between, here, Asked::Chapter);
+    let book = (&listening.book, None);
+    all_chapters(paint, scene, book, between, here, Asked::Chapter);
 }
 
-/// Those of a book between these heights, over the buttons that go through them.
+/// Those of a book between these heights, over the buttons that go through them. How far
+/// their copies are is told for those of a record.
 fn all_chapters(
     paint: &mut Painter<'_, Action>,
     scene: &mut Scene<'_>,
-    book: &Book,
+    (book, record): (&Book, Option<&Record>),
     (mut top, bottom): (i32, i32),
     here: Option<usize>,
     choose: fn(usize) -> Asked,
@@ -456,11 +574,31 @@ fn all_chapters(
             paint.rule(Rect::new(side, row.bottom(), row.width - 2 * side, 0));
             (BLACK, FADED)
         };
-        let length = words.clock(it.length);
-        let width = paint.width(&length, Size::Body);
-        let right = screen.width - side - width;
+        let sound = record.and_then(|record| record.sounds.get(it.file));
+        let copy = sound.map(|it| scene.audio.copy_of(it));
+        let mut right = screen.width - side;
+        if let Some(copy) = copy {
+            let cloud = paint.px(40);
+            if copy != Some(Progress::Done) {
+                let place = Rect::new(right - cloud, top, cloud, height);
+                paint.icon("cloud", cloud, shade, place);
+            }
+            // Under one another, whether the cloud is there or not.
+            right -= cloud + paint.px(24);
+        }
+        let told = match copy.flatten() {
+            Some(Progress::Copying(part)) => words.percent((part * 100.0) as u8),
+            Some(Progress::Waiting | Progress::WaitingForWifi) => words.waiting.to_owned(),
+            Some(Progress::NoRoom) => words.no_room.to_owned(),
+            Some(Progress::Refused | Progress::Gone | Progress::Failed) => {
+                words.copy_failed.to_owned()
+            }
+            Some(Progress::Done) | None => words.clock(it.length),
+        };
+        let width = paint.width(&told, Size::Caption);
+        right -= width;
         let place = Rect::new(right, top, width, height);
-        paint.middle_line(&length, Size::Body, faded, place);
+        paint.middle_line(&told, Size::Caption, faded, place);
         let number = Rect::new(side, top, paint.px(NUMBER), height);
         paint.middle_line(&(at + 1).to_string(), Size::Body, faded, number);
         let left = number.right();
@@ -470,7 +608,7 @@ fn all_chapters(
         paint.answer(row, Action::Audio(choose(at)));
         top = row.bottom();
     }
-    pages(paint, bottom, *scene.list, words);
+    range(paint, scene, (bottom, bottom), all.len(), seen);
 }
 
 /// When the sound is to stop by itself, on a card over the player.

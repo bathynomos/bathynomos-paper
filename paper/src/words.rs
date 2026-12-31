@@ -130,7 +130,6 @@ words! {
     pause: "Pause", "Mettre en pause";
     go_on: "Resume", "Reprendre";
     give_up: "Remove", "Retirer";
-    on_device: "On the device", "Sur l’appareil";
     search: "Search for a series", "Rechercher une série";
     library: "Library", "Bibliothèque";
     recently_added: "Recently added", "Ajoutés récemment";
@@ -166,6 +165,14 @@ words! {
         "Copiez votre musique dans le dossier «\u{a0}music\u{a0}».";
     how_to_listen: "Copy your audiobooks to the “audiobooks” folder.",
         "Copiez vos livres audio dans le dossier «\u{a0}audiobooks\u{a0}».";
+    no_audiobook: "No audiobook", "Aucun livre audio";
+    no_music: "No music", "Aucune musique";
+    link_jellyfin: "Link your Jellyfin server,", "Reliez votre serveur Jellyfin,";
+    or_copy_music: "or copy your music to the “music” folder.",
+        "ou copiez votre musique dans le dossier «\u{a0}music\u{a0}».";
+    server_silent: "The server isn’t answering", "Le serveur ne répond pas";
+    search_audiobooks: "Search the audiobooks", "Rechercher un livre audio";
+    search_music: "Search the music", "Rechercher dans la musique";
     chapters: "Chapters", "Chapitres";
     timer: "Timer", "Minuterie";
     timer_off: "Off", "Désactivée";
@@ -246,6 +253,10 @@ words! {
     strip: "Strip", "Défilement";
     right_to_left: "Right to left", "De droite à gauche";
     left_to_right: "Left to right", "De gauche à droite";
+    view: "View", "Affichage";
+    pages: "Pages", "Pages";
+    direction: "Reading direction", "Sens de lecture";
+    pairs: "Side by side", "Côte à côte";
     shift: "Shift by one page", "Décaler d’une page";
     read_on: "Read on", "Lire la suite";
     close_book: "Close the book", "Fermer le livre";
@@ -265,6 +276,7 @@ words! {
     mark_read: "Mark as read", "Marquer comme lu";
     mark_unread: "Mark as unread", "Marquer comme non lu";
     nothing_matches: "Nothing matches.", "Rien ne correspond.";
+    nothing_on_device: "Nothing on the device.", "Rien sur l’appareil.";
     nothing_here: "There is nothing to read here yet.",
         "Il n’y a encore rien à lire ici.";
     nothing_to_read: "Nothing to read yet", "Rien à lire pour l’instant";
@@ -561,6 +573,20 @@ impl Words {
         }
     }
 
+    /// Which song of an album comes.
+    pub fn song_among(&self, at: usize, songs: usize) -> String {
+        let place = self.place(at, songs);
+        match self.language {
+            Language::English => format!("Song {place}"),
+            Language::French => format!("Morceau {place}"),
+        }
+    }
+
+    /// How many songs of an album there are already.
+    pub fn songs_among(&self, there: usize, songs: usize) -> String {
+        self.among(&self.songs(there), &self.number(songs))
+    }
+
     /// How many pages of a book there are already.
     pub fn pages_among(&self, there: usize, pages: usize) -> String {
         self.among(&self.pages(there), &self.number(pages))
@@ -729,13 +755,6 @@ impl Words {
             _ if first == last => first.to_owned(),
             Language::English => format!("{first} to {last}"),
             Language::French => format!("{first} à {last}"),
-        }
-    }
-
-    pub fn with(&self, people: &str) -> String {
-        match self.language {
-            Language::English => format!("With {people}"),
-            Language::French => format!("Avec {people}"),
         }
     }
 

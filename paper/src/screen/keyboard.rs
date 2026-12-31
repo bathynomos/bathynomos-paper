@@ -8,6 +8,7 @@ use bathynomos_reader_core::state::{Asking, Question, Trouble};
 
 use super::Scene;
 use crate::action::Action;
+use crate::audio;
 use crate::paint::{FADED, Painter, Pill, SIDE, Size};
 use crate::status;
 use crate::tailscale::Stage;
@@ -88,6 +89,10 @@ pub fn draw_for_device(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, typin
     let (title, detail) = match &typing.question {
         typing::Question::Network => (words.ask_network.to_owned(), ""),
         typing::Question::Name(_) => (words.ask_name_on_tailscale.to_owned(), ""),
+        typing::Question::Search(audio::Kind::Audiobook) => {
+            (words.search_audiobooks.to_owned(), "")
+        }
+        typing::Question::Search(audio::Kind::Music) => (words.search_music.to_owned(), ""),
         typing::Question::Password { network, is_hidden } => {
             let detail = if *is_hidden {
                 words.password_or_none

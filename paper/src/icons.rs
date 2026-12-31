@@ -12,10 +12,13 @@ const BOOK_OPEN: &str = include_str!("../assets/phosphor/book-open-bold.svg");
 const CAR: &str = include_str!("../assets/phosphor/car-profile-bold.svg");
 const CARET_UP: &str = include_str!("../assets/phosphor/caret-up-bold.svg");
 const CLOUD: &str = include_str!("../assets/phosphor/cloud-bold.svg");
+const DEVICE: &str = include_str!("../assets/phosphor/device-tablet-bold.svg");
 const FUNNEL: &str = include_str!("../assets/phosphor/funnel-bold.svg");
 const HEADPHONES: &str = include_str!("../assets/phosphor/headphones-bold.svg");
 const LIST_BULLETS: &str = include_str!("../assets/phosphor/list-bullets-bold.svg");
 const MAGNIFYING_GLASS: &str = include_str!("../assets/phosphor/magnifying-glass-bold.svg");
+const MAGNIFYING_GLASS_PLUS: &str =
+    include_str!("../assets/phosphor/magnifying-glass-plus-bold.svg");
 const MINUS: &str = include_str!("../assets/phosphor/minus-bold.svg");
 const MUSIC_NOTES: &str = include_str!("../assets/phosphor/music-notes-bold.svg");
 const SHUFFLE: &str = include_str!("../assets/phosphor/shuffle-bold.svg");
@@ -35,10 +38,12 @@ pub fn path(name: &str) -> &'static str {
         "car-profile" => path_data(CAR),
         "caret-up" => path_data(CARET_UP),
         "cloud" => path_data(CLOUD),
+        "device-tablet" => path_data(DEVICE),
         "funnel" => path_data(FUNNEL),
         "headphones" => path_data(HEADPHONES),
         "list-bullets" => path_data(LIST_BULLETS),
         "magnifying-glass" => path_data(MAGNIFYING_GLASS),
+        "magnifying-glass-plus" => path_data(MAGNIFYING_GLASS_PLUS),
         "minus" => path_data(MINUS),
         "music-notes" => path_data(MUSIC_NOTES),
         "shuffle" => path_data(SHUFFLE),
@@ -73,6 +78,7 @@ mod tests {
             "gear-six",
             "headphones",
             "magnifying-glass",
+            "magnifying-glass-plus",
             "music-notes",
             "power",
             "shuffle",

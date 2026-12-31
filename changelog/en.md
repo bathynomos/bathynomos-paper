@@ -1,6 +1,21 @@
 # What is new
 
+## 0.14.0
+
+31 December 2026
+
+### Paper
+
+- The music of your Jellyfin server is in the Audio tab, with nothing more to link: search it, play it, or download whole albums to listen without Wi-Fi.
+- Music that you copy to the “music” folder is there too. An album plays in order or shuffled.
+- A cloud and a device side by side show which one you see: everything, or only what is on the device.
+- A single Downloads page has the books and the albums.
+- The Update page tells what each version brought, without a network.
+- In a comic, how the pages are shown and the reading direction are under one button, View.
+
 ## 0.13.0
+
+31 December 2026
 
 ### Paper
 
@@ -10,11 +25,15 @@
 
 ## 0.12.1
 
+31 December 2026
+
 ### Paper
 
 - The button that names the e-reader on Tailscale opens its page at once.
 
 ## 0.12.0
+
+31 December 2026
 
 ### Paper
 
@@ -25,6 +44,8 @@
 
 ## 0.11.0
 
+31 December 2026
+
 ### Paper
 
 - A new Audio tab plays the audiobooks that you copy to the “audiobooks” folder, with their chapters and a sleep timer.
@@ -32,6 +53,8 @@
 - What is new in a version is shown in full.
 
 ## 0.10.0
+
+31 December 2026
 
 ### Paper
 
@@ -44,6 +67,8 @@
 
 ## 0.9.0
 
+31 December 2026
+
 ### Paper
 
 - The time you spend reading is kept day by day, on the device only. Settings, Reading turns that off or erases it.
@@ -51,6 +76,8 @@
 - Paper takes one line in KUAL, which holds all its entries.
 
 ## 0.8.0
+
+31 December 2026
 
 ### Paper
 
@@ -61,11 +88,15 @@
 
 ## 0.7.0
 
+30 December 2026
+
 ### Paper
 
 - Bluetooth has its page in the settings: search for headphones or a speaker, connect them, and hear a short sound to check. Audiobooks will come later.
 
 ## 0.6.0
+
+30 December 2026
 
 ### Paper
 
@@ -73,6 +104,8 @@
 - An empty battery is told on the screen before the e-reader turns off.
 
 ## 0.5.0
+
+30 December 2026
 
 ### Paper
 
@@ -87,6 +120,8 @@
 
 ## 0.4.1
 
+30 December 2026
+
 ### Paper
 
 - Home is a single page: the last book you opened, then up to three others you have started. The rest is in the library.
@@ -94,6 +129,8 @@
 - The battery lasts a little longer: Tailscale closes when nothing goes through it, and a network that does not tell the time is asked less and less often.
 
 ## 0.4.0
+
+30 December 2026
 
 ### Paper
 
@@ -104,6 +141,8 @@
 - The texts that only repeated what you see are gone.
 
 ## 0.3.0
+
+30 December 2026
 
 ### Paper
 
@@ -116,11 +155,15 @@
 
 ## 0.2.0
 
+30 December 2026
+
 ### Paper
 
 - Away from home, link a server by its address on Tailscale. The one at home can come later, with the same books.
 
 ## 0.1.0
+
+30 December 2026
 
 ### Paper
 

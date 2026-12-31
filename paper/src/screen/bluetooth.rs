@@ -14,7 +14,7 @@ use crate::words::Words;
 
 pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     let words = scene.words;
-    let mut top = leaf(paint, scene, words.bluetooth, words.settings);
+    let mut top = leaf(paint, scene, words.bluetooth);
     if let Some(bluetooth) = &scene.now.status.bluetooth {
         let told = status::bluetooth(bluetooth, words);
         let turn = Action::Devices(Devices::Turn);

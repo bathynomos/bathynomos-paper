@@ -29,7 +29,7 @@ const BESIDE: i32 = 172;
 
 pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     let (words, options) = (scene.words, scene.options);
-    let top = leaf(paint, scene, words.date_and_time, words.locale);
+    let top = leaf(paint, scene, words.date_and_time);
     let told = (words.network_time, "");
     let switch = Action::Switch(Switch::NetworkTime);
     let answer = (Answer::Switch(options.is_on_network_time), switch);
@@ -118,7 +118,7 @@ fn centred(
 
 pub fn regions(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     let words = scene.words;
-    let top = leaf(paint, scene, words.time_zone, words.locale);
+    let top = leaf(paint, scene, words.time_zone);
     let mut regions = Region::ALL.map(|it| (words.region(it), Action::Leaf(Leaf::Cities(it))));
     regions.sort_by_key(|(name, _)| *name);
     choices(paint, scene, top, &regions, None);
@@ -126,7 +126,7 @@ pub fn regions(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
 
 pub fn cities(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, region: Region) {
     let words = scene.words;
-    let top = leaf(paint, scene, words.region(region), words.time_zone);
+    let top = leaf(paint, scene, words.region(region));
     let zone = scene.time.time_zone().iana_name();
     let cities = zones::cities(region, words.language());
     let current = cities.iter().position(|it| Some(it.zone) == zone);

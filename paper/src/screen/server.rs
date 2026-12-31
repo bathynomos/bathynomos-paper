@@ -21,7 +21,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, server: ShelfId)
         return;
     };
     status::line(paint, scene.now, words);
-    let top = back(paint, words.servers) + paint.px(36);
+    let top = back(paint, words) + paint.px(36);
     let mut top = titled(paint, top, &name) - paint.px(20);
     let line = paint.look(Size::Caption, FADED).line;
     let side = paint.px(SIDE);

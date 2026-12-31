@@ -5,7 +5,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use bathynomos_sound::{Decoder, Source};
+use bathynomos_sound::{Decoder, Error, Source};
 use tracing::warn;
 
 /// What the device had taken when it stopped was not all heard.
@@ -31,6 +31,8 @@ pub enum State {
     Over,
     /// A file cannot be read.
     Unreadable,
+    /// The server that has a file does not give it.
+    Unanswered,
     /// The device plays no sound, or no more.
     Silent,
 }
@@ -202,6 +204,14 @@ impl Player {
     }
 }
 
+/// What keeps a file from being played.
+fn trouble(error: &Error) -> State {
+    match error {
+        Error::Io(error) if error.kind() == io::ErrorKind::NotConnected => State::Unanswered,
+        _ => State::Unreadable,
+    }
+}
+
 struct Playing {
     files: Vec<Arc<dyn Source>>,
     output: Arc<dyn Output>,
@@ -278,7 +288,7 @@ impl Playing {
                 Ok(decoder) => self.decoder = Some(decoder),
                 Err(error) => {
                     warn!(%error, "a file cannot be played");
-                    return self.stop(State::Unreadable, now);
+                    return self.stop(trouble(&error), now);
                 }
             }
         }
@@ -310,7 +320,7 @@ impl Playing {
             }
             Err(error) => {
                 warn!(%error, "a file cannot be played to its end");
-                return self.stop(State::Unreadable, now);
+                return self.stop(trouble(&error), now);
             }
         }
         let at = decoder.at();

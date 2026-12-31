@@ -1,4 +1,4 @@
-//! The covers of the audiobooks, which are in their files or beside them.
+//! The covers of what is listened to, which are in its files, beside them or on a server.
 
 use std::collections::HashMap;
 use std::fs;
@@ -13,7 +13,8 @@ use bathynomos_reader_core::picture::{Coded, Tones, fit};
 use bathynomos_sound::Decoder;
 use tracing::warn;
 
-use super::Record;
+use super::servers::Reach;
+use super::{Record, Sound};
 use crate::app::Happening;
 use crate::picture::Grey;
 use crate::pictures::Seen;
@@ -37,13 +38,17 @@ pub struct Covers {
 }
 
 impl Covers {
-    pub fn new(kept: Option<Arc<AccountCovers>>, happen: Sender<Happening>) -> io::Result<Self> {
+    pub fn new(
+        kept: Option<Arc<AccountCovers>>,
+        reach: Reach,
+        happen: Sender<Happening>,
+    ) -> io::Result<Self> {
         let held = Arc::<Mutex<Held>>::default();
         let (ask, asked) = mpsc::channel();
         let give = Arc::clone(&held);
         thread::Builder::new()
             .name("audiobook covers".to_owned())
-            .spawn(move || find_all(&asked, kept.as_ref(), &give, &happen))?;
+            .spawn(move || find_all(&asked, (kept.as_ref(), &reach), &give, &happen))?;
         Ok(Self { held, ask })
     }
 
@@ -58,6 +63,12 @@ impl Covers {
         seen.clone()
     }
 
+    /// Asks again for those that did not come.
+    pub fn retry(&self) {
+        let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
+        held.retain(|_, (seen, _)| !matches!(seen, Seen::Missing));
+    }
+
     /// Forgets those that were not asked for since the last time.
     pub fn tidy(&self) {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
@@ -67,7 +78,7 @@ impl Covers {
 
 fn find_all(
     asked: &Receiver<(Arc<Record>, u32)>,
-    kept: Option<&Arc<AccountCovers>>,
+    (kept, reach): (Option<&Arc<AccountCovers>>, &Reach),
     held: &Mutex<Held>,
     happen: &Sender<Happening>,
 ) {
@@ -77,10 +88,19 @@ fn find_all(
         if !lock().contains_key(&wanted) {
             continue;
         }
-        let files = book.files.clone();
-        let cover = match kept {
-            Some(kept) => kept.get(&book.id, move || cover_of(&files)),
-            None => cover_of(&files),
+        let cover = match book.sounds.first() {
+            Some(Sound::Here(file)) => {
+                let file = file.clone();
+                match kept {
+                    Some(kept) => kept.get(&book.id, move || cover_of(&file)),
+                    None => cover_of(&file),
+                }
+            }
+            Some(Sound::Far(_)) => {
+                let name = book.songs().find_map(|it| it.cover.as_deref());
+                name.map_or(Ok(None), |name| reach.cover(name))
+            }
+            None => Ok(None),
         };
         let picture = match cover {
             Ok(Some(cover)) => decode(&cover, side),
@@ -99,10 +119,7 @@ fn find_all(
     }
 }
 
-fn cover_of(files: &[PathBuf]) -> io::Result<Option<Vec<u8>>> {
-    let Some(first) = files.first() else {
-        return Ok(None);
-    };
+fn cover_of(first: &Path) -> io::Result<Option<Vec<u8>>> {
     let inside = Decoder::open(first).ok().and_then(|mut it| it.tags().cover);
     match (inside, beside(first)?) {
         (Some(cover), _) => Ok(Some(cover)),

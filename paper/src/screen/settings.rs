@@ -142,7 +142,7 @@ fn category(
 /// Where one is in a book, and what tells it.
 fn reading(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     let (words, options) = (scene.words, scene.options);
-    let mut top = leaf(paint, scene, words.reading, words.settings);
+    let mut top = leaf(paint, scene, words.reading);
     let is_printed = scene.state.preferences().text.is_printed;
     for (title, is_on, switch) in [
         (words.cover_first, options.cover, Switch::Cover),
@@ -177,7 +177,7 @@ fn place_of(setting: Setting, scene: &Scene<'_>) -> Option<usize> {
 
 fn display(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     let (words, options) = (scene.words, scene.options);
-    let mut top = leaf(paint, scene, words.display, words.settings);
+    let mut top = leaf(paint, scene, words.display);
     let side = paint.px(SIDE);
     let width = paint.canvas.bounds().width - 2 * side;
     let line = paint.look(Size::Body, BLACK).line;
@@ -204,7 +204,7 @@ fn display(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
 
 fn locale(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     let words = scene.words;
-    let mut top = leaf(paint, scene, words.locale, words.settings);
+    let mut top = leaf(paint, scene, words.locale);
     let language = words.language();
     let zone = scene.time.time_zone().iana_name();
     let zone = zone.map_or(words.zone_of_device, |it| zones::name(it, language));
@@ -222,7 +222,7 @@ fn locale(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
 
 fn system(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     let words = scene.words;
-    let mut top = leaf(paint, scene, words.system, words.settings);
+    let mut top = leaf(paint, scene, words.system);
     if let Some(standing) = scene.update {
         let told = (words.update, &*update::told(standing, words));
         top = entry(paint, top, told, (Answer::Open, Action::Leaf(Leaf::Update)));
@@ -246,7 +246,7 @@ fn system(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
 
 fn about(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     let words = scene.words;
-    let mut top = leaf(paint, scene, words.about, words.system);
+    let mut top = leaf(paint, scene, words.about);
     for (title, detail) in [
         ("BathynomOS Paper", THIS_VERSION),
         (words.free_space, &words.size_of(scene.state.free_space())),
@@ -259,17 +259,17 @@ fn about(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     tabs(paint, scene);
 }
 
-/// The way back to the page above, and the title of this page of the settings. Tells
+/// The way back, and the title of this page of the settings. Tells
 /// where it ends.
-pub fn leaf(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, title: &str, above: &str) -> i32 {
+pub fn leaf(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, title: &str) -> i32 {
     status::line(paint, scene.now, scene.words);
-    let top = back(paint, above) + paint.px(36);
+    let top = back(paint, scene.words) + paint.px(36);
     titled(paint, top, title)
 }
 
 fn languages(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     let words = scene.words;
-    let top = leaf(paint, scene, words.of_interface, words.locale);
+    let top = leaf(paint, scene, words.of_interface);
     let all = Language::ALL.map(|it| (it.name(), Action::Language(it)));
     let current = Language::ALL.iter().position(|it| *it == words.language());
     choices(paint, scene, top, &all, current);

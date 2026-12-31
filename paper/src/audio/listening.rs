@@ -11,7 +11,8 @@ use bathynomos_audio_core::timer::{Heard, Step, Timer, Until};
 use bathynomos_sound::Source;
 use jiff::Timestamp;
 
-use super::{Kind, Record};
+use super::servers::Reach;
+use super::{Kind, Record, Sound};
 use crate::app::Happening;
 use crate::player::{Output, Player, State, Told};
 
@@ -38,6 +39,7 @@ impl Listening {
     pub fn new(
         queue: Vec<Song>,
         start: (usize, Duration),
+        reach: &Reach,
         output: Arc<dyn Output>,
         happen: Sender<Happening>,
     ) -> io::Result<Self> {
@@ -48,8 +50,10 @@ impl Listening {
             // The application may have ended.
             happen.send(Happening::Audio).ok();
         });
-        let files = queue.iter();
-        let files = files.map(|(it, at)| Arc::new(it.files[*at].clone()) as Arc<dyn Source>);
+        let files = queue.iter().map(|(it, at)| match &it.sounds[*at] {
+            Sound::Here(file) => Arc::new(file.clone()) as Arc<dyn Source>,
+            Sound::Far(song) => reach.source(&song.id),
+        });
         let book = queue.iter().map(|(it, at)| it.book.files()[*at].clone());
         let book = Book::new(book.collect());
         let player = Player::new(files.collect(), start, output, tell)?;
@@ -70,7 +74,8 @@ impl Listening {
 
     /// Whether these are what is played, in this order.
     pub fn is_queue(&self, queue: &[Song]) -> bool {
-        let same = |((a, at), (b, to)): (&Song, &Song)| Arc::ptr_eq(a, b) && at == to;
+        // The same one is read again now and then.
+        let same = |((a, at), (b, to)): (&Song, &Song)| at == to && (Arc::ptr_eq(a, b) || a == b);
         self.queue.len() == queue.len() && self.queue.iter().zip(queue).all(same)
     }
 
@@ -238,14 +243,15 @@ mod tests {
             author: String::new(),
             added: 0,
             book: Book::new(told.collect()),
-            files,
+            sounds: files.into_iter().map(Sound::Here).collect(),
         };
         let (sound, _) = mpsc::sync_channel(0);
         let (happen, _) = mpsc::channel();
         let book = Arc::new(book);
         let queue = (0..3).map(|at| (Arc::clone(&book), at)).collect();
         let start = (0, Duration::ZERO);
-        Listening::new(queue, start, Arc::new(Stuck(sound)), happen)
+        let reach = Reach::nowhere(directory.path());
+        Listening::new(queue, start, &reach, Arc::new(Stuck(sound)), happen)
     }
 
     #[test]

@@ -2,6 +2,7 @@
 
 use bathynomos_audio_core::timer::Until;
 use bathynomos_reader_core::novel::text::{Setting, Step, Text, Theme, Typeface};
+use bathynomos_reader_core::reading::Display;
 use bathynomos_reader_core::shelf;
 
 use crate::audio::Kind;
@@ -46,6 +47,8 @@ pub enum Action {
     Shown(Shown),
     Order(Order),
     Look(Look),
+    /// Shows all that is to be copied, and all that is.
+    Downloads,
     /// Shows only what is on the device, or all there is.
     OnlyHere,
     /// Shows the series of the author at this place.
@@ -111,6 +114,13 @@ pub enum Action {
     Chapter(usize),
     /// Closes the dialog without an answer.
     Dismiss,
+    /// Shows how the pages of a comic can be shown, or no longer does.
+    Displays,
+    Display(Display),
+    /// Reads the pages from the right, or from the left.
+    FromRight(bool),
+    /// Has other pages of a comic side by side.
+    Shift,
     /// Goes back to the last page from the end of the book.
     LastPage,
     /// Goes back to the page that a jump left.
@@ -146,6 +156,8 @@ pub enum Ask {
     NoStart(Refusal),
     /// To remove Paper from the device.
     Removal,
+    /// To take away the copies of what the page tells of.
+    Copies,
     /// The Wi-Fi is off, and what they want needs it.
     Wifi,
     /// They turned it on, and it is on its way.
@@ -256,8 +268,16 @@ pub enum Audio {
     Book(usize),
     /// The same for the record whose page is open, from this chapter or this song.
     From(usize),
+    /// The same for the album whose page is open, from the first song that can be heard.
+    Album,
     /// Plays the songs of the album whose page is open, or all of them, in any order.
     Shuffle,
+    /// Copies what the page tells of, or takes its copies away.
+    Copy,
+    /// Asks what to look for among those of the kind that is seen.
+    Search,
+    /// Goes to where a server is linked.
+    Link,
     /// Marks it as listened to, or not.
     Mark(bool),
     /// Opens the player of what is listened to.

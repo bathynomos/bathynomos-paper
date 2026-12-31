@@ -157,6 +157,31 @@ pub fn pages(paint: &mut Painter<'_, Action>, top: i32, list: List, words: &Word
     paint.line(&text, Size::Caption, FADED, place, Align::Middle);
 }
 
+/// Which part is seen of a list this long, from this height down, between the buttons
+/// that lead to the others, which may be lower.
+pub fn range(
+    paint: &mut Painter<'_, Action>,
+    scene: &Scene<'_>,
+    (top, buttons): (i32, i32),
+    count: usize,
+    seen: usize,
+) {
+    let (words, list) = (scene.words, *scene.list);
+    if list.parts < 2 {
+        return;
+    }
+    let first = list.at * seen;
+    let last = (first + seen).min(count);
+    let range = words.from_to(&words.number(first + 1), &words.number(last));
+    let at = words.place(list.at + 1, list.parts);
+    arrows(paint, buttons, list);
+    let screen = paint.canvas.bounds().width;
+    let line = paint.look(Size::Caption, FADED).line;
+    let place = Rect::new(0, top + (paint.px(BUTTON) - line) / 2, screen, line);
+    let text = format!("{range}  ·  {at}");
+    paint.line(&text, Size::Caption, FADED, place, Align::Middle);
+}
+
 /// The buttons on both sides of what tells where one is in a list.
 pub fn arrows(paint: &mut Painter<'_, Action>, top: i32, list: List) {
     let screen = paint.canvas.bounds();
@@ -383,7 +408,7 @@ pub fn head(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, title: &str) -> 
     status::line(paint, scene.now, scene.words);
     let mut top = paint.px(status::BUTTONS);
     if scene.state.above() > 0 {
-        top = back(paint, scene.words.back) + paint.px(36);
+        top = back(paint, scene.words) + paint.px(36);
     }
     titled(paint, top, title)
 }
@@ -398,10 +423,10 @@ pub fn titled(paint: &mut Painter<'_, Action>, top: i32, title: &str) -> i32 {
 }
 
 /// The button that leads to the page under this one. Tells where it ends.
-pub fn back(paint: &mut Painter<'_, Action>, label: &str) -> i32 {
+pub fn back(paint: &mut Painter<'_, Action>, words: &Words) -> i32 {
     let pill = Pill {
         icon: Some("caret-left"),
-        label: Some(label),
+        label: Some(words.back),
         is_on: false,
         is_off: false,
     };
@@ -552,6 +577,17 @@ pub fn done(paint: &mut Painter<'_, Action>, cover: Rect) {
 pub fn cloud(paint: &mut Painter<'_, Action>, cover: Rect) {
     let from_top = cover.height - paint.px(54 + 12);
     mark(paint, cover, from_top, "cloud");
+}
+
+/// What the cloud leaves of a cover, for what tells how much of it was read.
+pub fn beside_cloud(paint: &Painter<'_, Action>, cover: Rect) -> Rect {
+    let taken = paint.px(12 + 54);
+    Rect::new(
+        cover.x + taken,
+        cover.y,
+        cover.width - taken,
+        cover.height - paint.px(11),
+    )
 }
 
 /// The mark of what is listened to, at the top of a cover.

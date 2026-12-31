@@ -3,17 +3,21 @@
 use bathynomos_ink::canvas::{BLACK, Rect, WHITE};
 use bathynomos_ink::text::Align;
 use bathynomos_reader_core::gallery::Subject;
-use bathynomos_reader_core::reading::{Control, Display, Reading};
+use bathynomos_reader_core::reading::{Display, Reading};
 use bathynomos_reader_core::spread::USUAL;
 
 use super::Scene;
 use super::parts::{end, label, reading_foot, reading_head, title_of, told, turns, way_back};
 use crate::action::{Action, Side};
-use crate::paint::{Painter, Size};
+use crate::paint::{FADED, Painter, Pill, SIDE, Size};
 use crate::pictures::{Fit, Seen, Wanted};
+use crate::words::Words;
 
 /// How much of the screen is new after a leap.
 const LEAP: f64 = 0.86;
+
+/// The height of what can be chosen of one thing, with its title.
+const WAY: i32 = 226;
 
 /// Where the reader is in pages that are one under the other.
 #[derive(Debug, Clone, Default)]
@@ -268,30 +272,21 @@ fn controls(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, reading: &Readin
     // A touch on the page takes away what is over it.
     paint.answer(screen, Action::Controls);
     reading_head(paint, scene);
-    let zoom = can_enlarge(reading).then(|| {
-        let pill = label(words.zoom, is_enlarged(reading));
-        (pill, Action::Zoom)
-    });
-    let others = reading
-        .buttons()
-        .into_iter()
-        .enumerate()
-        .filter_map(|(column, control)| {
-            let text = match control {
-                // The end of a volume leads to the next, and its series to all.
-                Control::Previous | Control::Next => return None,
-                Control::Shift => words.shift,
-                Control::RightToLeft if reading.is_right_to_left() => words.right_to_left,
-                Control::RightToLeft => words.left_to_right,
-                Control::Display | Control::Position => match reading.display() {
-                    Display::One | Display::Across => words.one_page,
-                    Display::Two => words.two_pages,
-                    Display::Strip => words.strip,
-                },
-            };
-            Some((label(text, false), Action::Choose(0, column)))
-        });
-    let buttons: Vec<_> = zoom.into_iter().chain(others).collect();
+    let zoom = Pill {
+        icon: Some("magnifying-glass-plus"),
+        is_off: !can_enlarge(reading),
+        ..label(words.zoom, is_enlarged(reading))
+    };
+    let displays = Pill {
+        icon: Some("book-open"),
+        ..label(words.view, scene.are_displays_open)
+    };
+    let enlarge = if zoom.is_off {
+        Action::Nothing
+    } else {
+        Action::Zoom
+    };
+    let buttons = [(zoom, enlarge), (displays, Action::Displays)];
     let title = title_of(&reading.book, words);
     let place = words.place(reading.page() + 1, reading.page_count());
     let row = reading_foot(paint, (&title, &place), None, &buttons);
@@ -303,6 +298,61 @@ fn controls(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, reading: &Readin
         Side::Left
     };
     paint.slider((row.x, row.y), row.width, (share, from), Action::Seek);
+    if scene.are_displays_open {
+        ways(paint, reading, row.bottom(), words);
+    }
+}
+
+/// How the pages can be shown, on a card that ends here. It grows by its top: what it
+/// always has stays where it is.
+fn ways(paint: &mut Painter<'_, Action>, reading: &Reading, bottom: i32, words: &Words) {
+    let display = reading.display();
+    let is_strip = display == Display::Strip;
+    let from_right = reading.is_right_to_left();
+    let pages = [
+        (words.one_page, Display::One),
+        (words.two_pages, Display::Two),
+        (words.strip, Display::Strip),
+    ]
+    .map(|(name, it)| (label(name, display == it), Action::Display(it)));
+    let directions =
+        [(words.left_to_right, false), (words.right_to_left, true)].map(|(name, it)| {
+            let pill = Pill {
+                is_off: is_strip,
+                ..label(name, !is_strip && from_right == it)
+            };
+            let action = if is_strip {
+                Action::Nothing
+            } else {
+                Action::FromRight(it)
+            };
+            (pill, action)
+        });
+    let shift = [(label(words.shift, reading.is_shifted()), Action::Shift)];
+    let pairs = (words.pairs, &shift[..]);
+    let pairs = (display == Display::Two).then_some(pairs);
+    let groups = [(words.pages, &pages[..]), (words.direction, &directions)];
+    let groups: Vec<_> = pairs.into_iter().chain(groups).collect();
+
+    paint.answer(paint.canvas.bounds(), Action::Displays);
+    let (side, step) = (paint.px(SIDE), paint.px(WAY));
+    let height = groups.len() as i32 * step + paint.px(48);
+    let width = paint.canvas.bounds().width - 2 * side;
+    let card = Rect::new(side, bottom - height, width, height);
+    paint.card(card);
+    paint.answer(card, Action::Nothing);
+    let mut top = card.y + paint.px(36);
+    let line = paint.look(Size::Caption, FADED).line;
+    for (title, pills) in groups {
+        let row = Rect::new(card.x + paint.px(44), top, width, line);
+        paint.line(title, Size::Caption, FADED, row, Align::Left);
+        let mut left = card.x + paint.px(40);
+        for &(pill, action) in pills {
+            let place = (left, top + paint.px(62));
+            left = paint.pill(place, pill, action).right() + paint.px(12);
+        }
+        top += step;
+    }
 }
 
 #[cfg(test)]

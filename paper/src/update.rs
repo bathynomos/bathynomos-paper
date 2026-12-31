@@ -59,6 +59,43 @@ pub struct Found {
     pub news: Vec<String>,
 }
 
+/// What a version brought, as it is told in it and in those that came after it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Past<'a> {
+    pub version: &'a str,
+    /// When it came out, as it is told to the reader.
+    pub date: &'a str,
+    pub news: Vec<&'a str>,
+}
+
+/// All the versions up to this one, which comes first, in this language.
+pub fn history(language: &str) -> Vec<Past<'static>> {
+    past(match language {
+        "fr" => include_str!("../../changelog/fr.md"),
+        _ => include_str!("../../changelog/en.md"),
+    })
+}
+
+fn past(changelog: &str) -> Vec<Past<'_>> {
+    let mut all = Vec::<Past<'_>>::new();
+    for line in changelog.lines() {
+        if let Some(version) = line.strip_prefix("## ") {
+            all.push(Past {
+                version,
+                date: "",
+                news: Vec::new(),
+            });
+        } else if let Some(last) = all.last_mut() {
+            match line.strip_prefix("- ") {
+                Some(sentence) => last.news.push(sentence),
+                None if line.is_empty() || line.starts_with('#') => {}
+                None => last.date = line,
+            }
+        }
+    }
+    all
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Standing {
     /// Nothing was looked for yet.
@@ -517,11 +554,22 @@ mod tests {
     #[test]
     fn each_language_tells_what_this_version_brings() -> anyhow::Result<()> {
         let this: Version = VERSION.parse()?;
-        let english = include_str!("../../changelog/en.md");
-        let french = include_str!("../../changelog/fr.md");
-        let count = |changelog| news::read(changelog, NAME, |version| version == this).len();
-        assert!(count(english) > 0);
-        assert_eq!(count(english), count(french));
+        let [english, french] = ["en", "fr"].map(history);
+        for all in [&english, &french] {
+            let first = all.first().context("there is no version")?;
+            assert_eq!(first.version.parse::<Version>()?, this);
+            assert!(
+                all.iter()
+                    .all(|it| !it.date.is_empty() && !it.news.is_empty())
+            );
+        }
+        let counts = |all: &[Past<'_>]| {
+            let counts = all.iter().map(|it| (it.version, it.news.len()));
+            counts
+                .map(|(version, count)| (version.to_owned(), count))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(counts(&english), counts(&french));
         Ok(())
     }
 

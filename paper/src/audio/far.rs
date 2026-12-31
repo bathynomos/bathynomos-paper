@@ -9,7 +9,7 @@ use std::thread;
 use std::time::Duration;
 
 use bathynomos_kit::copying::Part;
-use bathynomos_sound::{Source, Stream};
+use bathynomos_sound::Stream;
 use tracing::warn;
 
 /// Half a minute of most music, which the Wi-Fi brings in a second.
@@ -27,36 +27,19 @@ const RESTS: [Duration; 3] = [
 /// still of this version.
 pub type Ask = dyn Fn(u64, u64, Option<&str>) -> io::Result<Part> + Send + Sync;
 
-/// A file of a server.
-pub struct Far {
-    ask: Arc<Ask>,
-    extension: Option<String>,
-}
-
-impl Far {
-    pub fn new(ask: Arc<Ask>, extension: Option<String>) -> Self {
-        Self { ask, extension }
-    }
-}
-
-impl Source for Far {
-    fn open(&self) -> io::Result<Box<dyn Stream>> {
-        let first = fetch(&*self.ask, 0, None)?;
-        Ok(Box::new(Flow {
-            ask: Arc::clone(&self.ask),
-            size: first.size,
-            version: first.version,
-            at: 0,
-            pieces: VecDeque::from([Piece {
-                start: 0,
-                bytes: Bytes::There(first.bytes),
-            }]),
-        }))
-    }
-
-    fn extension(&self) -> Option<&str> {
-        self.extension.as_deref()
-    }
+/// A file of a server, from its start.
+pub fn open(ask: Arc<Ask>) -> io::Result<Box<dyn Stream>> {
+    let first = fetch(&*ask, 0, None)?;
+    Ok(Box::new(Flow {
+        ask,
+        size: first.size,
+        version: first.version,
+        at: 0,
+        pieces: VecDeque::from([Piece {
+            start: 0,
+            bytes: Bytes::There(first.bytes),
+        }]),
+    }))
 }
 
 struct Fetched {
@@ -65,7 +48,8 @@ struct Fetched {
     bytes: Vec<u8>,
 }
 
-/// The piece that starts there.
+/// The piece that starts there. What tells of the network tells that nothing is
+/// connected.
 fn fetch(ask: &Ask, start: u64, version: Option<&str>) -> io::Result<Fetched> {
     let once = || {
         let part = ask(start, PIECE, version)?;
@@ -93,7 +77,11 @@ fn fetch(ask: &Ask, start: u64, version: Option<&str>) -> io::Result<Fetched> {
         }
         thread::sleep(rest);
     }
-    once()
+    once().map_err(|error| match error.kind() {
+        // It would fail again.
+        io::ErrorKind::Other => error,
+        _ => io::Error::new(io::ErrorKind::NotConnected, error),
+    })
 }
 
 enum Bytes {
@@ -212,7 +200,7 @@ mod tests {
     fn file(
         asked: &Arc<AtomicUsize>,
         fails: impl Fn(usize) -> bool + Send + Sync + 'static,
-    ) -> Far {
+    ) -> io::Result<Box<dyn Stream>> {
         let (asked, whole) = (Arc::clone(asked), whole());
         let ask = move |start: u64, length: u64, _: Option<&str>| {
             if fails(asked.fetch_add(1, Ordering::Relaxed)) {
@@ -227,14 +215,14 @@ mod tests {
                 content: Box::new(Cursor::new(whole[from..to].to_vec())),
             })
         };
-        Far::new(Arc::new(ask), Some("mp3".to_owned()))
+        open(Arc::new(ask))
     }
 
     #[test]
     fn it_is_read_from_one_end_to_the_other_with_each_piece_asked_once() -> io::Result<()> {
         let asked = Arc::default();
         let mut bytes = Vec::new();
-        file(&asked, |_| false).open()?.read_to_end(&mut bytes)?;
+        file(&asked, |_| false)?.read_to_end(&mut bytes)?;
         assert!(bytes == whole());
         assert_eq!(asked.load(Ordering::Relaxed), 6);
         Ok(())
@@ -242,7 +230,7 @@ mod tests {
 
     #[test]
     fn any_place_of_it_can_be_gone_to() -> io::Result<()> {
-        let mut flow = file(&Arc::default(), |_| false).open()?;
+        let mut flow = file(&Arc::default(), |_| false)?;
         let whole = whole();
         assert_eq!(flow.seek(SeekFrom::End(0))?, SIZE as u64);
         assert_eq!(flow.read(&mut [0; 4])?, 0);
@@ -259,9 +247,7 @@ mod tests {
     fn a_piece_that_does_not_come_is_asked_again() -> io::Result<()> {
         let asked = Arc::default();
         let mut bytes = Vec::new();
-        file(&asked, |time| time == 2)
-            .open()?
-            .read_to_end(&mut bytes)?;
+        file(&asked, |time| time == 2)?.read_to_end(&mut bytes)?;
         assert!(bytes == whole());
         assert_eq!(asked.load(Ordering::Relaxed), 7);
         Ok(())

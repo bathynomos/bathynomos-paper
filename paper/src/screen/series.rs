@@ -7,8 +7,8 @@ use bathynomos_reader_core::state::{Copies, SeriesPage};
 
 use super::Scene;
 use super::parts::{
-    COVER, LINE, alone, arrows, back, cloud, coming, cover_of, done, foot, is_here, label, line,
-    place_in, progress, read, tabs, trouble,
+    COVER, LINE, alone, back, cloud, coming, cover_of, done, foot, is_here, label, line, place_in,
+    progress, range, read, tabs, trouble,
 };
 use crate::action::{Action, Pick};
 use crate::library::Look;
@@ -34,9 +34,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     };
     status::line(paint, scene.now, words);
     tabs(paint, scene);
-    let author = scene.browse.author.as_deref();
-    let author = author.filter(|it| !it.is_empty() && scene.is_from_library());
-    back(paint, author.unwrap_or(words.back));
+    back(paint, words);
     let Some(details) = &page.details else {
         let server = scene.state.server_among(page.series.key.shelf);
         let text = page.trouble.map_or(words.loading.to_owned(), |it| {
@@ -44,7 +42,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
         });
         return alone(paint, &text);
     };
-    about(paint, scene, page, details, author);
+    about(paint, scene, page, details);
     if let [_] = &details.books[..] {
         let side = paint.px(SIDE);
         let top = paint.px(BOOKS);
@@ -73,31 +71,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
         }
     }
     let foot = foot(paint);
-    range(paint, scene, foot, details.books.len(), seen);
-}
-
-/// Which books are seen, between the buttons that lead to the others.
-pub fn range(
-    paint: &mut Painter<'_, Action>,
-    scene: &Scene<'_>,
-    top: i32,
-    count: usize,
-    seen: usize,
-) {
-    let (words, list) = (scene.words, *scene.list);
-    if list.parts < 2 {
-        return;
-    }
-    let first = list.at * seen;
-    let last = (first + seen).min(count);
-    let range = words.from_to(&words.number(first + 1), &words.number(last));
-    let at = words.place(list.at + 1, list.parts);
-    arrows(paint, foot(paint), list);
-    let screen = paint.canvas.bounds().width;
-    let line = paint.look(Size::Caption, FADED).line;
-    let place = Rect::new(0, top + (paint.px(BUTTON) - line) / 2, screen, line);
-    let text = format!("{range}  ·  {at}");
-    paint.line(&text, Size::Caption, FADED, place, Align::Middle);
+    range(paint, scene, (foot, foot), details.books.len(), seen);
 }
 
 /// The one that is seen, who made it and how much of it is read, with what goes on
@@ -107,7 +81,6 @@ fn about(
     scene: &mut Scene<'_>,
     page: &SeriesPage,
     details: &Details,
-    author: Option<&str>,
 ) {
     let (state, words) = (scene.state, scene.words);
     let (side, top) = (paint.px(SIDE), paint.px(SERIES));
@@ -178,17 +151,11 @@ fn about(
     let lines = ((bottom - top - under) / title).clamp(1, 2);
     let row = Rect::new(left, top - paint.px(6), width, lines * title);
     let mut top = row.y + paint.text(&page.series.title, Size::Title, BLACK, row);
-    let others = details.authors.iter().map(String::as_str);
-    let others: Vec<&str> = others.filter(|it| Some(*it) != author).collect();
-    let mut told = Vec::new();
-    if !others.is_empty() {
-        let others = others.join(", ");
-        told.push(if author.is_some() {
-            words.with(&others)
-        } else {
-            others
-        });
-    }
+    let authors = details.authors.join(", ");
+    let mut told: Vec<String> = Some(authors)
+        .filter(|it| !it.is_empty())
+        .into_iter()
+        .collect();
     told.extend(page.series.year.map(|year| year.to_string()));
     told.extend(page.series.edition.clone());
     let row = Rect::new(left, top + paint.px(4), width, body);

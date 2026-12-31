@@ -14,7 +14,7 @@ use bathynomos_sound::{Decoder, EXTENSIONS, Error};
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
-use super::{Kind, Record};
+use super::{Kind, Record, Sound};
 
 /// Deeper than any collection is sorted.
 const DEEPEST: usize = 8;
@@ -229,13 +229,15 @@ fn record(
                 .collect(),
         }
     });
+    let book = Book::new(parts.collect());
+    let sounds = files.iter().map(|(at, _)| Sound::Here(directory.join(at)));
     Record {
         kind,
         id,
         author: author.unwrap_or_default(),
         added: added.unwrap_or_default(),
-        book: Book::new(parts.collect()),
-        files: files.iter().map(|(at, _)| directory.join(at)).collect(),
+        book,
+        sounds: sounds.collect(),
         title,
     }
 }
@@ -293,7 +295,16 @@ mod tests {
     /// The titles, the authors and the files.
     fn sorted(files: &[(&str, Told)]) -> Vec<(String, String, Vec<PathBuf>)> {
         let books = sort(Kind::Audiobook, Path::new(""), sounds(files)).into_iter();
-        books.map(|it| (it.title, it.author, it.files)).collect()
+        let place = |sound| match sound {
+            Sound::Here(file) => file,
+            Sound::Far(song) => song.id.into(),
+        };
+        books
+            .map(|it| {
+                let files = it.sounds.into_iter().map(place).collect();
+                (it.title, it.author, files)
+            })
+            .collect()
     }
 
     fn expected(books: &[(&str, &str, &[&str])]) -> Vec<(String, String, Vec<PathBuf>)> {

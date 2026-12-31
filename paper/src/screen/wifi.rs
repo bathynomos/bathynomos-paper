@@ -16,7 +16,7 @@ const ICON: i32 = 48;
 
 pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     let words = scene.words;
-    let top = leaf(paint, scene, words.wifi, words.settings);
+    let top = leaf(paint, scene, words.wifi);
     let is_on = scene.now.status.network.is_on();
     let mut top = entry(
         paint,
