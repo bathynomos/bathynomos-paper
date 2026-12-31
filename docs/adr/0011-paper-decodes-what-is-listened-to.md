@@ -19,6 +19,7 @@ The player of a Kindle opens the audiobooks of its maker's shop, and others as t
 
 ## Consequences
 - No HE-AAC nor Opus, which Symphonia does not decode. Such a file is said to be unreadable, or is not listed.
+- An MP3 made by joining others end to end may tell the length of the first alone, and Symphonia then ends there.
 - Nothing plays faster yet: it takes a stretching of time.
 
 ## What was tried

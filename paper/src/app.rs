@@ -583,9 +583,9 @@ impl<D: Device> App<D> {
             end,
             ..
         } = self;
-        audio.end();
         // The servers are told where the reader is before it ends.
         drop(session);
+        audio.end();
         if let Some(tailscale) = tailscale {
             tailscale.follow(Need::Over);
         }
@@ -2468,6 +2468,8 @@ impl<D: Device> App<D> {
 
     /// The last page stays until the picture is there, or is awaited for too long.
     fn draw_asleep(&mut self) -> io::Result<()> {
+        // The picture tells when the timer ends.
+        self.audio.keep_time(Instant::now(), false);
         let listening = self.audio.listening.as_ref();
         let playing = listening.filter(|it| it.is_playing()).map(|it| Playing {
             cover: self.audio.cover(&it.book, self.device.size().0.into()),

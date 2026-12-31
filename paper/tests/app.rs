@@ -1045,6 +1045,10 @@ fn an_audiobook_goes_on_until_its_headphones_leave() -> anyhow::Result<()> {
     run.tap((400, 730))?;
     run.wait_until("it is heard", is_heard);
     run.wait_for(play, 0)?;
+    // Its time passes on the screen.
+    for _ in 0..3 {
+        run.screens.recv_timeout(PATIENCE)?;
+    }
 
     // It goes on while the device sleeps, until the battery is nearly empty.
     let stop = |battery| -> anyhow::Result<()> {

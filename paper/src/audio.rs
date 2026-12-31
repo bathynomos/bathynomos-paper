@@ -242,10 +242,12 @@ impl Audio {
 
     /// Follows what is played now, sooner than it was to.
     pub fn look(&mut self) {
-        self.next = Instant::now();
+        let now = Instant::now();
         if !self.is_playing() {
-            self.keep_time(self.next, false);
+            self.keep_time(now, false);
         }
+        // It may be played without another word.
+        self.next = now;
     }
 
     /// Keeps where the listener is, and waits for the device to be silent.

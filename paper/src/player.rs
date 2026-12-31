@@ -328,6 +328,10 @@ impl Playing {
     fn give(&mut self, rate: u32, now: Told) -> io::Result<()> {
         if self.sound.as_ref().is_none_or(|(its, _)| *its != rate) {
             self.sound = None;
+            // A long search may have come before.
+            if self.shared.look().turn != self.turn {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
             let (sound, stop) = self.output.open(rate)?;
             let mut wanted = self.shared.look();
             if wanted.turn != self.turn {
