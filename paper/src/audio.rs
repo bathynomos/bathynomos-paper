@@ -262,9 +262,7 @@ impl Audio {
         let Some((_, book)) = self.page() else {
             return;
         };
-        if let Some(listening) = self.listening.take_if(|it| it.book.id == book.id) {
-            listening.end();
-        }
+        self.listening.take_if(|it| it.book.id == book.id);
         let last = book.book.files().iter().enumerate().next_back();
         let end = last.and_then(|(at, it)| book.book.place(at, it.length, Timestamp::now()));
         match end.filter(|_| is_heard) {
@@ -352,11 +350,12 @@ impl Audio {
         (self.page, self.browse.card) = (None, None);
     }
 
-    /// Opens the player of this book, and has it go on from where it was left.
-    pub fn choose(&mut self, at: usize) {
+    /// Opens the player of this book, where it was left or at this chapter. Tells
+    /// whether it is there.
+    pub fn choose(&mut self, at: usize, chapter: Option<usize>) -> bool {
         let book = self.books().and_then(|it| it.get(at).cloned());
         let Some((book, output)) = book.zip(self.output.clone()) else {
-            return;
+            return false;
         };
         let listened = self.listening.as_ref().map(|it| &it.book.id);
         if listened != Some(&book.id) {
@@ -364,10 +363,17 @@ impl Audio {
             let place = self.bookmarks.of(&book);
             match Listening::new(book, place, output, self.happen.clone()) {
                 Ok(listening) => self.listening = Some(listening),
-                Err(error) => return warn!(%error, "an audiobook is not played"),
+                Err(error) => {
+                    warn!(%error, "an audiobook is not played");
+                    return false;
+                }
             }
         }
+        if let Some((listening, chapter)) = self.listening.as_mut().zip(chapter) {
+            listening.go_to_chapter(chapter);
+        }
         self.over = Some(Over::Player);
+        true
     }
 
     /// Follows what is played now, sooner than it was to.

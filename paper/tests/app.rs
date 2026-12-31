@@ -1142,6 +1142,8 @@ fn an_audiobook_is_marked_and_filtered() -> anyhow::Result<()> {
     let (all, finished) = ((160, 474), (790, 474));
     run.tap((150, 278))?;
     run.wait_for(card, 0)?;
+    // Nothing opens under it.
+    run.swipe((70, 40), 700)?;
     run.tap(finished)?;
     // Black on its button for as long as it leaves some out.
     run.wait_for(filter, 0)?;

@@ -1570,7 +1570,8 @@ impl<D: Device> App<D> {
     }
 
     fn has_card(&self) -> bool {
-        self.browse.card.is_some() || self.queue.card.is_some()
+        let cards = [self.browse.card, self.audio.browse.card];
+        cards.iter().any(Option::is_some) || self.queue.card.is_some()
     }
 
     fn is_covered(&self) -> bool {
@@ -2218,16 +2219,11 @@ impl<D: Device> App<D> {
             Listen::Mark(is_heard) => self.audio.mark(is_heard),
             Listen::From(chapter) => {
                 if let Some((at, _)) = self.audio.page() {
-                    self.audio.choose(at);
+                    self.listen_to(at, Some(chapter));
                 }
-                if let Some(listening) = &mut self.audio.listening {
-                    listening.go_to_chapter(chapter);
-                }
-                self.play();
             }
             Listen::Book(at) => {
-                self.audio.choose(at);
-                self.play();
+                self.listen_to(at, None);
             }
             Listen::Open => {
                 self.now.is_open = false;
@@ -2267,6 +2263,18 @@ impl<D: Device> App<D> {
         }
         self.audio.look();
         self.draw_in(Duration::ZERO);
+    }
+
+    /// Opens the player of an audiobook, where it was left or from this chapter.
+    fn listen_to(&mut self, at: usize, chapter: Option<usize>) {
+        if self.audio.page().is_some() {
+            // Its page is then at the chapter that is heard by the time it is seen again.
+            let listed = self.listed();
+            *self.lists.open(listed) = List::default();
+        }
+        if self.audio.choose(at, chapter) {
+            self.play();
+        }
     }
 
     /// Plays what is listened to, once something is there to hear it with: the reader is

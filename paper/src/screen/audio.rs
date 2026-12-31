@@ -255,7 +255,7 @@ fn player(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, listening: &Li
     status::line(paint, scene.now, words);
     back(
         paint,
-        if scene.audio.is_open {
+        if scene.audio.is_open && scene.audio.page().is_none() {
             words.audio
         } else {
             words.back
