@@ -1,5 +1,11 @@
 # Nouveautés
 
+## 0.13.0
+
+### Paper
+
+- La question posée avant d’ouvrir Paper au démarrage de la liseuse dit le risque.
+
 ## 0.12.1
 
 ### Paper

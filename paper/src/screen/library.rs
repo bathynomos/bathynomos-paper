@@ -13,7 +13,7 @@ use super::parts::{
 use super::{List, Scene};
 use crate::action::Action;
 use crate::library::{self, Author, Browse, Card, Held, Look, Order, Shown};
-use crate::paint::{BUTTON, FADED, Painter, Pill, SIDE, SWITCH, Size, icon_only};
+use crate::paint::{BUTTON, FADED, Painter, Pill, SIDE, Size, icon_only};
 use crate::status;
 use crate::words::Words;
 
@@ -102,6 +102,8 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, grid: &Grid)
             paint,
             if grid.waiting {
                 words.loading
+            } else if scene.browse.shown != Shown::All {
+                words.nothing_matches
             } else {
                 words.nothing_here
             },
@@ -114,9 +116,17 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, grid: &Grid)
     }
     show(paint, scene, all, &shelves);
     turns(paint, scene, &initials);
-    match scene.browse.card {
+    let browse = scene.browse;
+    match browse.card {
         Some(Card::Letters) => letters(paint, words, &initials),
-        Some(Card::Order) => order(paint, scene),
+        Some(Card::Shown) => {
+            let name = |it| (shown_name(it, words), browse.shown == it, Action::Shown(it));
+            choose(paint, (Card::Shown, words.show), SHOWN.map(name));
+        }
+        Some(Card::Order) => {
+            let name = |it| (order_name(it, words), browse.order == it, Action::Order(it));
+            choose(paint, (Card::Order, words.sort_by), ORDERS.map(name));
+        }
         None => {}
     }
 }
@@ -158,43 +168,50 @@ const fn order_name(order: Order, words: &Words) -> &'static str {
     }
 }
 
-/// What the library has, and how it is shown.
-fn ways(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
-    let (words, browse) = (scene.words, scene.browse);
-    let (side, top, button) = (paint.px(SIDE), paint.px(WAYS), paint.px(BUTTON));
-    if !scene.state.servers().is_empty() {
-        let width = paint.width(words.on_device, Size::Body);
-        let row = Rect::new(side, top, width, button);
-        paint.middle_line(words.on_device, Size::Body, BLACK, row);
-        let place = (
-            row.right() + paint.px(28),
-            top + (button - paint.px(SWITCH.1)) / 2,
-        );
-        let switch = paint.toggle(place, browse.is_only_here);
-        let whole = Rect::new(side, top, switch.right() - side, button);
-        paint.answer(whole, Action::OnlyHere);
-    }
-    let sort = |order| Pill {
-        icon: Some("arrows-down-up"),
-        label: Some(order_name(order, words)),
-        ..Pill::default()
-    };
-    // The buttons stay where they are, whatever this one says.
-    let widths = ORDERS.map(|order| paint.pill_width(sort(order)));
-    let widest = widths.into_iter().max().unwrap_or_default();
-    let left = paint.canvas.bounds().right() - side - widest;
-    paint.pill((left, top), sort(browse.order), Action::Card(Card::Order));
-    let looks = [("squares-four", Look::Covers), ("list-bullets", Look::List)];
-    let mut left = left - paint.px(24) - 2 * button - paint.px(12);
-    for (icon, look) in looks {
-        let pill = Pill {
-            is_on: browse.look == look,
-            ..icon_only(icon)
-        };
-        left = paint.pill((left, top), pill, Action::Look(look)).right() + paint.px(12);
+const fn shown_name(shown: Shown, words: &Words) -> &'static str {
+    match shown {
+        Shown::All => words.everything,
+        Shown::Started => words.under_way,
+        Shown::Unread => words.those_unread,
+        Shown::Finished => words.those_finished,
     }
 }
 
+/// What is shown of the library, each in black while it leaves something out, then how.
+fn ways(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
+    let (words, browse) = (scene.words, scene.browse);
+    let (side, top, gap) = (paint.px(SIDE), paint.px(WAYS), paint.px(12));
+    let mut left = side;
+    if !scene.state.servers().is_empty() {
+        let pill = label(words.on_device, browse.is_only_here);
+        left = paint.pill((left, top), pill, Action::OnlyHere).right() + gap;
+    }
+    let is_filtered = browse.shown != Shown::All;
+    let name = if is_filtered {
+        shown_name(browse.shown, words)
+    } else {
+        words.filter
+    };
+    let filter = Pill {
+        icon: Some("funnel"),
+        ..label(name, is_filtered)
+    };
+    paint.pill((left, top), filter, Action::Card(Card::Shown));
+    let (icon, other) = match browse.look {
+        Look::Covers => ("list-bullets", Look::List),
+        Look::List => ("squares-four", Look::Covers),
+    };
+    let right = paint.canvas.bounds().right() - side - paint.px(BUTTON);
+    paint.pill((right, top), icon_only(icon), Action::Look(other));
+    let sort = Pill {
+        icon: Some("arrows-down-up"),
+        ..label(order_name(browse.order, words), false)
+    };
+    let left = right - gap - paint.pill_width(sort);
+    paint.pill((left, top), sort, Action::Card(Card::Order));
+}
+
+const SHOWN: [Shown; 4] = [Shown::All, Shown::Started, Shown::Unread, Shown::Finished];
 const ORDERS: [Order; 4] = [Order::Authors, Order::Titles, Order::Added, Order::Read];
 
 /// How much there is of some series: those of several books, then all the books, as far
@@ -497,32 +514,24 @@ fn letters(paint: &mut Painter<'_, Action>, words: &Words, initials: &[char]) {
 /// A letter that nothing starts with.
 const NOT_THERE: u8 = 170;
 
-/// Which series are shown, and in which order.
-fn order(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
-    let (words, browse) = (scene.words, scene.browse);
-    let shown = [
-        (words.everything, Shown::All),
-        (words.under_way, Shown::Started),
-        (words.unread, Shown::Unread),
-        (words.finished, Shown::Finished),
-    ]
-    .map(|(name, it)| (name, browse.shown == it, Action::Shown(it)));
-    let orders = ORDERS.map(|it| {
-        let name = order_name(it, words);
-        (name, browse.order == it, Action::Order(it))
-    });
-    let place = (paint.px(WAYS + BUTTON + 12), paint.px(480));
-    let card = sheet(paint, Card::Order, place);
-    let mut top = card.y + paint.px(40);
-    for (title, choices) in [(words.show, shown), (words.sort_by, orders)] {
-        let line = paint.look(Size::Caption, FADED).line;
-        let row = Rect::new(card.x + paint.px(44), top, card.width, line);
-        paint.line(title, Size::Caption, FADED, row, Align::Left);
-        let mut left = card.x + paint.px(40);
-        for (name, is_on, action) in choices {
-            let pill = label(name, is_on);
-            left = paint.pill((left, top + paint.px(60)), pill, action).right() + paint.px(12);
-        }
-        top += paint.px(210);
+/// What can be chosen, on a card under the buttons.
+fn choose(
+    paint: &mut Painter<'_, Action>,
+    (card, title): (Card, &str),
+    choices: impl IntoIterator<Item = (&'static str, bool, Action)>,
+) {
+    let place = (paint.px(WAYS + BUTTON + 12), paint.px(252));
+    let card = sheet(paint, card, place);
+    let line = paint.look(Size::Caption, FADED).line;
+    let row = Rect::new(
+        card.x + paint.px(44),
+        card.y + paint.px(36),
+        card.width,
+        line,
+    );
+    paint.line(title, Size::Caption, FADED, row, Align::Left);
+    let (mut left, top) = (card.x + paint.px(40), card.y + paint.px(100));
+    for (name, is_on, action) in choices {
+        left = paint.pill((left, top), label(name, is_on), action).right() + paint.px(12);
     }
 }

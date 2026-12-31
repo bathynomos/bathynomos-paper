@@ -1,5 +1,11 @@
 # What is new
 
+## 0.13.0
+
+### Paper
+
+- The question asked before Paper opens as the e-reader starts tells the risk.
+
 ## 0.12.1
 
 ### Paper

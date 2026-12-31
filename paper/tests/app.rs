@@ -1382,9 +1382,9 @@ fn the_volumes_of_a_server_are_picked_and_come_on_the_device() -> anyhow::Result
     run.wait_for((117, 1518), 0)?;
     run.tap((469, 1540))?;
     // Without a network, only what is on the device is shown.
-    let (switch, first_card) = ((400, 276), (180, 500));
-    run.wait_for((372, 276), 0)?;
-    run.tap(switch)?;
+    let (here, first_card) = ((80, 276), (180, 500));
+    run.wait_for(here, 0)?;
+    run.tap(here)?;
     run.wait_for(first_card, 51)?;
     run.tap(first_card)?;
     run.wait_for((380, 570), 0)?;
@@ -1598,7 +1598,7 @@ fn the_reader_decides_what_opens_at_start_and_uninstalls() -> anyhow::Result<()>
     let books = place.path().join("books");
     fs::create_dir_all(&books)?;
     let package = Package {
-        file: "",
+        file: |_| String::new(),
         key: &[],
         root: "",
         parts: &[],
@@ -1610,7 +1610,7 @@ fn the_reader_decides_what_opens_at_start_and_uninstalls() -> anyhow::Result<()>
     let system = (1134, 1138);
     // Black on the switch only when it is on.
     let switch = (1122, 578);
-    let (turn_on, uninstall) = ((392, 932), (1060, 810));
+    let (turn_on, uninstall) = ((392, 984), (1060, 810));
 
     run.wait_for((117, 1518), 0)?;
     run.tap(SETTINGS)?;

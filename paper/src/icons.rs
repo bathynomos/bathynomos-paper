@@ -12,6 +12,7 @@ const BOOK_OPEN: &str = include_str!("../assets/phosphor/book-open-bold.svg");
 const CAR: &str = include_str!("../assets/phosphor/car-profile-bold.svg");
 const CARET_UP: &str = include_str!("../assets/phosphor/caret-up-bold.svg");
 const CLOUD: &str = include_str!("../assets/phosphor/cloud-bold.svg");
+const FUNNEL: &str = include_str!("../assets/phosphor/funnel-bold.svg");
 const HEADPHONES: &str = include_str!("../assets/phosphor/headphones-bold.svg");
 const LIST_BULLETS: &str = include_str!("../assets/phosphor/list-bullets-bold.svg");
 const MAGNIFYING_GLASS: &str = include_str!("../assets/phosphor/magnifying-glass-bold.svg");
@@ -32,6 +33,7 @@ pub fn path(name: &str) -> &'static str {
         "car-profile" => path_data(CAR),
         "caret-up" => path_data(CARET_UP),
         "cloud" => path_data(CLOUD),
+        "funnel" => path_data(FUNNEL),
         "headphones" => path_data(HEADPHONES),
         "list-bullets" => path_data(LIST_BULLETS),
         "magnifying-glass" => path_data(MAGNIFYING_GLASS),
@@ -63,6 +65,7 @@ mod tests {
             "book-open",
             "car-profile",
             "download-simple",
+            "funnel",
             "gear-six",
             "headphones",
             "magnifying-glass",

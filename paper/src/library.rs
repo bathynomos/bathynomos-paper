@@ -50,6 +50,8 @@ pub struct Held<'a> {
 pub enum Card {
     /// Goes to a letter.
     Letters,
+    /// Which series are shown.
+    Shown,
     /// How the library is sorted.
     Order,
 }
