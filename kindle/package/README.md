@@ -1,7 +1,7 @@
 # Package for a Kindle
 
 > [!WARNING]
-> Only for a jailbroken **Kindle Paperwhite 5 (11th generation, 2021)**, the one model Paper was tried on. The [table of devices](../../README.md#devices) tells with which firmware, and will hold the next ones.
+> Paper works on a jailbroken **Kindle Paperwhite 5 (11th generation, 2021)**, the one model it was tried on for real. The [tables of devices](../../README.md#devices) tell with which firmware, and which others were only tried in an emulator, where nothing proves that Paper works on the real one. If your model is not listed, do not install Paper.
 
 One archive, `bathynomos-paper-kindle.zip`, holds static programs, so that the libraries of the firmware do not matter.
 
@@ -13,12 +13,12 @@ To install it, extract the archive at the root of the Kindle's drive. "BathynomO
 
 ## Copy books with a cable
 
-A computer sees the Kindle as a drive, also while Paper is open. Copy the books to `books`, then eject the drive: Paper comes back where it was. A Kindle with a code, or that computers do not see as a drive, only shows its books once Paper is left. [ADR 0008](../../docs/adr/0008-the-drive-goes-to-the-computer.md) tells how.
+This was only tried on a Paperwhite 5. A computer sees the Kindle as a drive, also while Paper is open. Copy the books to `books`, then eject the drive: Paper comes back where it was. A Kindle with a code, that computers do not see as a drive, or whose system has too little room for a copy of Paper (Paperwhite 2 and 3, Voyage, Oasis, Kindles of 2014, 2016 and 2019), only shows its books once Paper is left. [ADR 0008](../../docs/adr/0008-the-drive-goes-to-the-computer.md) tells how.
 
 ## Open it as the Kindle starts
 
 > [!WARNING]
-> Little tried yet. This adds a file to its system, and a Kindle that does not start may be impossible to repair.
+> Little tried yet, and only on a Paperwhite 5. This adds a file to its system, and a Kindle that does not start may be impossible to repair.
 
 "Open Paper as the Kindle starts", in KUAL, installs it, and "Stop opening Paper as the Kindle starts" takes everything back. After a new package, choose the first one again. The usual interface of the Kindle then waits for the end of Paper, whether it is left or fails. It starts alone after two starts where Paper never answered, on a Kindle with a code, and for as long as the drive has a file named `paper-off`. [ADR 0009](../../docs/adr/0009-started-in-place-of-the-interface-of-the-maker.md) tells how.
 
