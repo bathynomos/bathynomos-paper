@@ -1143,7 +1143,8 @@ fn an_audiobook_goes_on_until_its_headphones_leave() -> anyhow::Result<()> {
     stop(5)?;
     run.wait_until("the sound ends", || !is_heard());
     assert_eq!(run.put_off.load(Ordering::Relaxed), 1);
-    assert!(kept.join("listened.json").exists());
+    // It is kept just after the sound ended.
+    run.wait_until("its place is kept", || kept.join("listened.json").exists());
 
     run.happen.send(Happening::Device(Event::Awake))?;
     run.wait_for(play, 0)?;
