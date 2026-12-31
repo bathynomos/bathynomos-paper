@@ -526,7 +526,7 @@ impl<B: Btfd> Worker<B> {
     }
 
     /// Asks the service what it knows. What it does not answer stays as it was.
-    fn look(&mut self) {
+    pub fn look(&mut self) {
         let Some(is_on) = self.btfd.is_on() else {
             self.mark_links();
             return;
@@ -884,6 +884,19 @@ mod tests {
         run.obey(Order::Awake);
         run.wait(5);
         assert_eq!(run.asked(), ["turn true true"]);
+    }
+
+    #[test]
+    fn what_plays_is_heard_until_it_leaves() {
+        let mut run = Run::near(&["A"], &["A"], &["A"]);
+        assert!(run.worker.is_heard());
+        run.fake.borrow_mut().is_silent = true;
+        run.worker.look();
+        assert!(run.worker.is_heard());
+        run.fake.borrow_mut().is_silent = false;
+        run.fake.borrow_mut().lists.connected.clear();
+        run.hear("Disconnect_Result", "0 A");
+        assert!(!run.worker.is_heard());
     }
 
     #[test]
