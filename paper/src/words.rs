@@ -115,6 +115,7 @@ macro_rules! words {
 words! {
     home: "Home", "Accueil";
     resume: "Continue reading", "Reprendre";
+    resume_listening: "Continue listening", "Reprendre";
     downloads: "Downloads", "Téléchargements";
     to_download: "To download", "À télécharger";
     whole_downloads: "Downloaded", "Téléchargés";

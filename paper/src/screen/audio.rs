@@ -70,10 +70,10 @@ fn books(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
         let top = top + (place / COLUMNS) as i32 * step;
         let left = card_place(paint, place % COLUMNS, top).x;
         let cover = Rect::new(left, top, square, square);
-        paint.cover(cover, &scene.audio.cover(book, square as u32));
+        let seen = paint.cover(cover, &scene.audio.cover(book, square as u32));
         match scene.audio.heard(book) {
-            Some(1.0) => done(paint, cover),
-            Some(share) => progress(paint, cover, share),
+            Some(1.0) => done(paint, seen),
+            Some(share) => progress(paint, seen, share),
             None => {}
         }
         let title = Rect::new(left, cover.bottom() + paint.px(UNDER), square, LINES * line);

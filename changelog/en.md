@@ -1,5 +1,11 @@
 # What is new
 
+## 0.12.0
+
+### Paper
+
+- The audiobooks that you have started are on the home screen, beside your books.
+
 ## 0.11.0
 
 ### Paper

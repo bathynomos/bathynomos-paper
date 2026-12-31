@@ -1078,6 +1078,15 @@ fn an_audiobook_goes_on_until_its_headphones_leave() -> anyhow::Result<()> {
     run.wait_until("it is heard again", is_heard);
     link(Link::Apart)?;
     run.wait_until("it stops with its headphones", || !is_heard());
+    run.quit()?;
+
+    // Home then has it first, and goes on with it.
+    let run = Run::start(&kept, &books);
+    let resume = (620, 452);
+    run.wait_for(resume, 0)?;
+    run.tap(resume)?;
+    // It asks for something to be heard with.
+    run.wait_for(edge, 0)?;
     run.quit()
 }
 

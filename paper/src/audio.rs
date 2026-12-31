@@ -5,6 +5,7 @@ mod covers;
 mod files;
 mod listening;
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -113,6 +114,19 @@ impl Shelf {
     }
 }
 
+/// An audiobook that is under way.
+pub struct Started {
+    /// Its place among those of the device.
+    pub at: usize,
+    pub book: Arc<Audiobook>,
+    pub chapter: usize,
+    /// When it was last listened to.
+    pub heard: Timestamp,
+    /// How much of it was, from 0 to 1.
+    pub share: f64,
+    pub left: Duration,
+}
+
 /// What is over the pages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Over {
@@ -200,6 +214,31 @@ impl Audio {
         // Only one that was finished is whole.
         let share = heard.as_secs_f64() / length.as_secs_f64().max(1.0);
         (!heard.is_zero()).then_some(share.min(0.99))
+    }
+
+    /// The books that were started and not finished, the last one heard first, each with
+    /// its place among all of them.
+    pub fn under_way(&self) -> Vec<Started> {
+        if !self.is_there() {
+            return Vec::new();
+        }
+        let books = self.books().unwrap_or_default().into_iter().enumerate();
+        let started = books.filter_map(|(at, book)| {
+            let place = self.bookmarks.of(&book).filter(|it| !it.is_finished)?;
+            let share = self.heard(&book)?;
+            let left = book.book.length().saturating_sub(book.book.heard(place)?);
+            Some(Started {
+                at,
+                chapter: book.book.chapter_of(place).unwrap_or(0),
+                heard: place.heard,
+                share,
+                left,
+                book,
+            })
+        });
+        let mut started: Vec<_> = started.collect();
+        started.sort_by_key(|it| Reverse(it.heard));
+        started
     }
 
     /// Whether a page of what is listened to is seen, whatever is under it.

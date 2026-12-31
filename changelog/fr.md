@@ -1,5 +1,11 @@
 # Nouveautés
 
+## 0.12.0
+
+### Paper
+
+- Les livres audio que vous avez commencés sont dans l’accueil, à côté de vos livres.
+
 ## 0.11.0
 
 ### Paper

@@ -1,5 +1,6 @@
 //! The home screen, a single page: the book that was read last, then those that are under
-//! way, or what came last on the device when there is no other.
+//! way, or what came last on the device when there is no other. What is listened to is
+//! among them.
 
 use bathynomos_ink::canvas::{BLACK, Rect};
 use bathynomos_ink::text::Align;
@@ -9,24 +10,39 @@ use bathynomos_reader_core::state::{Notice, Row};
 
 use super::Scene;
 use super::parts::{
-    COLUMNS, Card, Trouble, card, card_place, cover_of, label, place_in, read, tabs, trouble,
+    COLUMNS, Card, Trouble, card, card_place, cover_of, label, listened, place_in, progress, read,
+    tabs, trouble,
 };
-use crate::action::{Action, Tab};
+use crate::action::{Action, Audio as Listen, Tab};
+use crate::audio::Started;
 use crate::paint::{BUTTON, FADED, Painter, Pill, SIDE, Size};
+use crate::pictures::Seen;
 use crate::status;
 
 /// The top of what the page has: two parts, the last book or a row in each.
 const PARTS: [i32; 2] = [142, 752];
+/// The top of the second one, under an audiobook, whose cover is lower.
+const UNDER_AUDIOBOOK: i32 = 572;
 /// The cover of the last book.
 const LAST: (i32, i32) = (396, 576);
 /// From the title of a row to its covers.
 const HEADING: i32 = 82;
+/// From the bar of the last book to its button.
+const BAR: i32 = 112;
+
+/// Something of the page that opens.
+#[derive(Clone, Copy)]
+enum One {
+    /// The place of a row, and the one in it.
+    Row(usize, usize),
+    /// The place of an audiobook among those that are under way.
+    Audiobook(usize),
+}
 
 /// Some cards of a row, that fit side by side.
 struct Part {
     title: &'static str,
-    row: usize,
-    columns: Vec<usize>,
+    ones: Vec<One>,
 }
 
 pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
@@ -34,12 +50,14 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     tabs(paint, scene);
     let state = scene.state;
     let rows = state.home.rows.all();
+    let audiobooks = scene.audio.under_way();
     if let [row] = rows
+        && audiobooks.is_empty()
         && let Some(trouble) = told(scene, row)
     {
         return tell(paint, paint.px(480), &trouble, Action::Choose(0, 0));
     }
-    if rows.is_empty() && !scene.state.servers().is_empty() {
+    if rows.is_empty() && audiobooks.is_empty() && !scene.state.servers().is_empty() {
         let nothing = Trouble {
             title: scene.words.nothing_started.to_owned(),
             detail: "",
@@ -47,52 +65,84 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
         };
         return tell(paint, paint.px(480), &nothing, Action::Tab(Tab::Library));
     }
-    let last = match rows.first() {
-        Some(Row::Started(books)) => books.first(),
-        _ => None,
-    };
-    let before = usize::from(last.is_some());
-    if let Some(book) = last {
-        read_last(paint, scene, book, paint.px(PARTS[0]));
+    let mut ones = under_way(rows, &audiobooks).into_iter();
+    let (mut before, mut second) = (0, PARTS[1]);
+    match ones.next() {
+        Some(One::Row(row, column)) => {
+            if let Some(Row::Started(books)) = rows.get(row)
+                && let Some(book) = books.get(column)
+            {
+                read_last(paint, scene, book, Action::Choose(row, column));
+                before = 1;
+            }
+        }
+        Some(One::Audiobook(at)) => {
+            heard_last(paint, scene, &audiobooks[at]);
+            (before, second) = (1, UNDER_AUDIOBOOK);
+        }
+        None => {}
     }
-    let mut above = None;
-    for (top, strip) in PARTS.into_iter().skip(before).zip(strips(scene)) {
+    let mut above = "";
+    let tops = [PARTS[0], second].into_iter().skip(before);
+    for (top, strip) in tops.zip(strips(scene, ones.collect())) {
         // A row that goes on is told once.
-        let title = (above != Some(strip.row)).then_some(strip.title);
-        draw_strip(
-            paint,
-            scene,
-            &strip,
-            title.unwrap_or_default(),
-            paint.px(top),
-        );
-        above = Some(strip.row);
+        let title = if above == strip.title {
+            ""
+        } else {
+            strip.title
+        };
+        let top = paint.px(top);
+        draw_strip(paint, scene, &strip, title, &audiobooks, top);
+        above = strip.title;
     }
 }
 
-/// The rows, cut to the width of the screen. The page has the first ones, and the library
-/// has the others.
-fn strips(scene: &Scene<'_>) -> Vec<Part> {
-    let words = scene.words;
-    let mut strips = Vec::new();
-    let mut rows: Vec<_> = scene.state.home.rows.all().iter().enumerate().collect();
-    // Nothing else on the page tells that a server waits for the reader.
-    rows.sort_by_key(|(_, row)| !matches!(row, Row::Notice(_, Notice::SignInAgain)));
-    for (at, row) in rows {
-        // The first book is over the rows.
-        let (title, first) = match row {
-            Row::Started(_) => (words.under_way, 1),
-            Row::Latest(..) | Row::Copies(_) => (words.recently_added, 0),
-            Row::Link | Row::Notice(..) => ("", 0),
+/// The books and the audiobooks that are started, the last one first.
+fn under_way(rows: &[Row], audiobooks: &[Started]) -> Vec<One> {
+    let mut audiobooks = audiobooks.iter().enumerate().peekable();
+    let mut ones = Vec::new();
+    for (at, row) in rows.iter().enumerate() {
+        let Row::Started(books) = row else {
+            continue;
         };
-        let columns: Vec<usize> = (first..row.count()).collect();
-        strips.extend(columns.chunks(COLUMNS).map(|columns| Part {
-            title,
-            row: at,
-            columns: columns.to_vec(),
-        }));
+        for (column, book) in books.iter().enumerate() {
+            let is_later = |it: &(usize, &Started)| book.progress.at < Some(it.1.heard);
+            while let Some((place, _)) = audiobooks.next_if(is_later) {
+                ones.push(One::Audiobook(place));
+            }
+            ones.push(One::Row(at, column));
+        }
     }
-    strips
+    ones.extend(audiobooks.map(|(place, _)| One::Audiobook(place)));
+    ones
+}
+
+/// The rows, cut to the width of the screen, after what is `under_way`. The page has the
+/// first ones, and the library has the others.
+fn strips(scene: &Scene<'_>, under_way: Vec<One>) -> Vec<Part> {
+    let words = scene.words;
+    let (mut urgent, mut others) = (Vec::new(), Vec::new());
+    for (at, row) in scene.state.home.rows.all().iter().enumerate() {
+        let ones = (0..row.count()).map(|column| One::Row(at, column));
+        match row {
+            Row::Started(_) => {}
+            // Nothing else on the page tells that a server waits for the reader.
+            Row::Notice(_, Notice::SignInAgain) => urgent.push(("", ones.collect())),
+            Row::Latest(..) | Row::Copies(_) => {
+                others.push((words.recently_added, ones.collect()));
+            }
+            Row::Link | Row::Notice(..) => others.push(("", ones.collect())),
+        }
+    }
+    let rows = urgent.into_iter().chain([(words.under_way, under_way)]);
+    let cut = |(title, ones): (_, Vec<One>)| {
+        let parts = ones.chunks(COLUMNS).map(|ones| Part {
+            title,
+            ones: ones.to_vec(),
+        });
+        parts.collect::<Vec<_>>()
+    };
+    rows.chain(others).flat_map(cut).collect()
 }
 
 fn series_at(series: &[Series], column: usize) -> Option<Card<'_>> {
@@ -105,52 +155,65 @@ fn draw_strip(
     scene: &mut Scene<'_>,
     strip: &Part,
     title: &str,
+    audiobooks: &[Started],
     top: i32,
 ) {
-    let state = scene.state;
-    let Some(row) = state.home.rows.all().get(strip.row) else {
-        return;
-    };
-    if let Some(trouble) = told(scene, row) {
-        return tell(paint, top, &trouble, Action::Choose(strip.row, 0));
+    let rows = scene.state.home.rows.all();
+    if let Some(&One::Row(at, _)) = strip.ones.first()
+        && let Some(trouble) = rows.get(at).and_then(|row| told(scene, row))
+    {
+        return tell(paint, top, &trouble, Action::Choose(at, 0));
     }
     let side = paint.px(SIDE);
     let width = paint.canvas.bounds().width - 2 * side;
     let line = paint.look(Size::Heading, BLACK).line;
     let place = Rect::new(side, top, width, line);
     paint.line(title, Size::Heading, BLACK, place, Align::Left);
-    for (at, &column) in strip.columns.iter().enumerate() {
-        let one = match row {
-            Row::Copies(series) => series_at(series, column),
-            Row::Latest(.., part) => series_at(&part.series, column),
-            Row::Started(books) => books.get(column).map(Card::Book),
-            Row::Link | Row::Notice(..) => None,
-        };
-        let Some(one) = one else {
-            continue;
-        };
+    for (at, &one) in strip.ones.iter().enumerate() {
         let place = card_place(paint, at, top + paint.px(HEADING));
-        let action = Action::Choose(strip.row, column);
-        card(paint, scene, place, &one, 3, action);
+        let (row, column) = match one {
+            One::Audiobook(at) => {
+                audiobook(paint, scene, &audiobooks[at], place);
+                continue;
+            }
+            One::Row(row, column) => (row, column),
+        };
+        let one = match rows.get(row) {
+            Some(Row::Copies(series)) => series_at(series, column),
+            Some(Row::Latest(.., part)) => series_at(&part.series, column),
+            Some(Row::Started(books)) => books.get(column).map(Card::Book),
+            Some(Row::Link | Row::Notice(..)) | None => None,
+        };
+        if let Some(one) = one {
+            card(paint, scene, place, &one, 3, Action::Choose(row, column));
+        }
     }
 }
 
-/// The book that was read last, in large.
-fn read_last(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, book: &Book, top: i32) {
-    let words = scene.words;
-    let side = paint.px(SIDE);
-    let action = Action::Choose(0, 0);
-    let place = Rect::new(side, top, paint.px(LAST.0), paint.px(LAST.1));
-    let seen = cover_of(scene, &book.key, Cover::Book(book.key.id.clone()), place);
-    paint.cover(place, &seen);
-    paint.answer(place, action);
-    let left = place.right() + paint.px(52);
-    let width = paint.canvas.bounds().width - side - left;
+/// The card of an audiobook, whose cover ends where those of the books do.
+fn audiobook(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, it: &Started, place: Rect) {
+    let side = place.width;
+    let cover = Rect::new(place.x, place.bottom() - side, side, side);
+    let seen = paint.cover(cover, &scene.audio.cover(&it.book, side as u32));
+    listened(paint, seen);
+    progress(paint, seen, it.share);
+    let line = paint.look(Size::Caption, BLACK).line;
+    let title = Rect::new(place.x, cover.bottom() + paint.px(12), side, 3 * line);
+    paint.text(&it.book.title, Size::Caption, BLACK, title);
+    let whole = Rect::new(place.x, cover.y, side, title.bottom() - cover.y);
+    paint.answer(whole, Action::Audio(Listen::Book(it.at)));
+}
 
-    let title = paint.look(Size::Title, BLACK).line;
-    let line = paint.look(Size::Body, BLACK).line;
-    let row = Rect::new(left, top, width, 3 * title);
-    let used = paint.text(&book.series_title, Size::Title, BLACK, row);
+/// The book that was read last, in large.
+fn read_last(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, book: &Book, action: Action) {
+    let words = scene.words;
+    let place = Rect::new(
+        paint.px(SIDE),
+        paint.px(PARTS[0]),
+        paint.px(LAST.0),
+        paint.px(LAST.1),
+    );
+    let seen = cover_of(scene, &book.key, Cover::Book(book.key.id.clone()), place);
     let volume = words.volume(&book.name);
     let under = if volume == book.series_title {
         let about = scene.state.home.about(&book.series);
@@ -158,25 +221,79 @@ fn read_last(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, book: &Book
     } else {
         volume
     };
-    let row = Rect::new(left, top + used + paint.px(16), width, line);
-    paint.line(&under, Size::Body, FADED, row, Align::Left);
-    if let Some((share, at)) = read(book).zip(place_in(book, words)) {
-        paint.bar((left, top + paint.px(372)), width, share);
+    let is_started = book.progress.is_started();
+    let last = Last {
+        title: &book.series_title,
+        under: &under,
+        progress: read(book).zip(place_in(book, words)),
+        icon: "book-open",
+        label: if is_started { words.resume } else { words.read },
+    };
+    large(paint, (place, &seen), &last, action);
+}
+
+/// The same, when it was listened to.
+fn heard_last(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, it: &Started) {
+    let words = scene.words;
+    let side = paint.px(LAST.0);
+    let place = Rect::new(paint.px(SIDE), paint.px(PARTS[0]), side, side);
+    let seen = scene.audio.cover(&it.book, side as u32);
+    let chapter = super::audio::chapter(&it.book, it.chapter, words);
+    let left = words.time_left(it.left.as_secs().div_ceil(60));
+    let last = Last {
+        title: &it.book.title,
+        under: &it.book.author,
+        progress: Some((it.share, format!("{chapter} · {left}"))),
+        icon: "play",
+        label: words.resume_listening,
+    };
+    let action = Action::Audio(Listen::Book(it.at));
+    large(paint, (place, &seen), &last, action);
+}
+
+/// What is told of the last book.
+struct Last<'a> {
+    title: &'a str,
+    under: &'a str,
+    /// How much of it, and where that is.
+    progress: Option<(f64, String)>,
+    icon: &'a str,
+    label: &'a str,
+}
+
+fn large(
+    paint: &mut Painter<'_, Action>,
+    (place, seen): (Rect, &Seen),
+    last: &Last<'_>,
+    action: Action,
+) {
+    paint.cover(place, seen);
+    paint.answer(place, action);
+    let left = place.right() + paint.px(52);
+    let width = paint.canvas.bounds().width - paint.px(SIDE) - left;
+    let title = paint.look(Size::Title, BLACK).line;
+    let line = paint.look(Size::Body, BLACK).line;
+    let button = place.bottom() - paint.px(BUTTON);
+    let bar = button - paint.px(BAR);
+    let under = place.y + paint.px(16);
+    let lines = ((bar - under - line) / title).clamp(1, 3);
+    let row = Rect::new(left, place.y, width, lines * title);
+    let used = paint.text(last.title, Size::Title, BLACK, row);
+    let row = Rect::new(left, under + used, width, line);
+    paint.line(last.under, Size::Body, FADED, row, Align::Left);
+    if let Some((share, at)) = &last.progress {
+        paint.bar((left, bar), width, *share);
         let line = paint.look(Size::Caption, FADED).line;
-        let row = Rect::new(left, top + paint.px(402), width, line);
-        paint.line(&at, Size::Caption, FADED, row, Align::Left);
+        let row = Rect::new(left, bar + paint.px(30), width, line);
+        paint.line(at, Size::Caption, FADED, row, Align::Left);
     }
     let pill = Pill {
-        icon: Some("book-open"),
-        label: Some(if book.progress.is_started() {
-            words.resume
-        } else {
-            words.read
-        }),
+        icon: Some(last.icon),
+        label: Some(last.label),
         is_on: true,
         is_off: false,
     };
-    paint.pill((left, place.bottom() - paint.px(BUTTON)), pill, action);
+    paint.pill((left, button), pill, action);
 }
 
 /// What a row asks the reader to do, if it has no cards.
