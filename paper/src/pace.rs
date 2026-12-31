@@ -10,7 +10,7 @@ use bathynomos_reader_core::state::State;
 /// What is looked at: a server is faster, then slower.
 const LATELY: Duration = Duration::from_secs(120);
 /// Nothing is told before this long, and so many pages.
-const ENOUGH: (Duration, usize) = (Duration::from_secs(20), 10);
+const ENOUGH: (Duration, usize) = (Duration::from_secs(6), 6);
 /// Nor once no page came for as long.
 const STALE: Duration = Duration::from_secs(30);
 
@@ -136,13 +136,27 @@ mod tests {
         };
         // Forty of them were there before.
         assert_eq!(learn(&[("a", 40)], 0), None);
-        assert_eq!(learn(&[("a", 49)], 18), None);
         assert_eq!(learn(&[("a", 50)], 20), Some(Duration::from_secs(120)));
         // The next book goes on with the same pace, even if it has not started yet.
         assert_eq!(learn(&[], 21), Some(Duration::from_secs(120)));
         assert_eq!(learn(&[("b", 0)], 22), Some(Duration::from_secs(120)));
         assert!(learn(&[("b", 5)], 30).is_some());
         assert_eq!(pace.time_for(60, at(61)), None);
+    }
+
+    #[test]
+    fn neither_many_pages_at_once_nor_a_few_slow_ones_tell_the_time() {
+        let start = Instant::now();
+        let told = |pages: usize, seconds| {
+            let at = start + Duration::from_secs(seconds);
+            let mut pace = Pace::default();
+            pace.learn([(book("a"), 0)].into(), start);
+            pace.learn([(book("a"), pages)].into(), at);
+            pace.time_for(60, at)
+        };
+        assert_eq!(told(60, 5), None);
+        assert_eq!(told(5, 20), None);
+        assert_eq!(told(6, 6), Some(Duration::from_secs(60)));
     }
 
     #[test]

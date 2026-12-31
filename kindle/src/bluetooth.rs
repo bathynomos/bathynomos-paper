@@ -1,7 +1,7 @@
 //! The Bluetooth of the Kindle, through the service of its system that plays sounds on
 //! headphones. It may take long to answer, or never do: it has a thread of its own.
-//! Unverified: all that needs a radio, which the emulator has not.
 
+mod kinds;
 mod told;
 mod worker;
 
@@ -17,6 +17,7 @@ use crate::chime::Chime;
 use crate::lipc::{self, Property, Watch};
 use crate::system::is_airplane;
 use bathynomos_paper::device::{Address, Bluetooth, Event, Link, Tell};
+use kinds::Kinds;
 use worker::{Ask, Btfd, Listed, Lists, Order, Worker};
 
 const SERVICE: &str = "com.lab126.btfd";
@@ -40,6 +41,10 @@ const CONNECT: Property = Property::new(SERVICE, "Connect");
 const DISCONNECT: Property = Property::new(SERVICE, "Disconnect");
 /// What some ask before they are paired.
 const CONFIRM: Property = Property::new(SERVICE, "PairUserConfirmation");
+/// Set by its step, and told in tens: 10 for the first. The system keeps it. Unverified:
+/// that headphones follow it.
+const VOLUME: Property = Property::new("com.lab126.audiomgrd", "speakerVolume");
+pub const MOST_VOLUME: u8 = 8;
 /// What the log tells of a failure.
 const EXPLAINED: [&str; 4] = [
     "currentBTOperatingMode",
@@ -59,11 +64,13 @@ struct Lipc {
     marked: u64,
 }
 
-fn listed(list: Property) -> Vec<Listed> {
+fn listed(list: Property, kinds: &Kinds) -> Vec<Listed> {
     let tables = list.tables();
     let listed = tables.iter().filter_map(|it| {
+        let address = Address(it.text("bd_address")?.to_owned());
         Some(Listed {
-            address: Address(it.text("bd_address")?.to_owned()),
+            kind: kinds.of(&address),
+            address,
             name: it.text("bd_name").map(str::to_owned),
         })
     });
@@ -116,11 +123,22 @@ impl Btfd for Lipc {
     }
 
     fn lists(&self) -> Lists {
+        let kinds = Kinds::read();
         Lists {
-            heard: listed(HEARD),
-            paired: listed(PAIRED),
-            connected: listed(CONNECTED),
+            heard: listed(HEARD, &kinds),
+            paired: listed(PAIRED, &kinds),
+            connected: listed(CONNECTED, &kinds),
         }
+    }
+
+    fn volume(&self) -> Option<u8> {
+        let told = VOLUME.number()?;
+        let step = u8::try_from(told / 10).ok()?;
+        Some(step.clamp(1, MOST_VOLUME))
+    }
+
+    fn set_volume(&mut self, step: u8) {
+        VOLUME.set(step.into());
     }
 
     fn mark(&mut self) {
@@ -151,15 +169,45 @@ impl Btfd for Lipc {
 
 enum Told {
     Order(Order),
+    /// The one that is wanted now.
+    Volume,
     PlaySound,
     /// The events of the service do not come any more.
     Unheard,
     Stop,
 }
 
-type Known = Arc<Mutex<Option<Bluetooth>>>;
+/// What the reader sees of it.
+#[derive(Default)]
+struct Shown {
+    bluetooth: Option<Bluetooth>,
+    /// The last volume that the reader set, until the service is told.
+    volume: Option<u8>,
+}
 
-fn lock(known: &Known) -> MutexGuard<'_, Option<Bluetooth>> {
+impl Shown {
+    /// Tells whether this is something new.
+    fn learn(&mut self, mut bluetooth: Option<Bluetooth>) -> bool {
+        if let Some(bluetooth) = &mut bluetooth {
+            // The reader is ahead of the service.
+            bluetooth.volume = bluetooth.volume.map(|it| self.volume.unwrap_or(it));
+        }
+        let is_new = self.bluetooth != bluetooth;
+        self.bluetooth = bluetooth;
+        is_new
+    }
+
+    fn want(&mut self, volume: u8) {
+        self.volume = Some(volume);
+        if let Some(bluetooth) = &mut self.bluetooth {
+            bluetooth.volume = bluetooth.volume.map(|_| volume);
+        }
+    }
+}
+
+type Known = Arc<Mutex<Shown>>;
+
+fn lock(known: &Known) -> MutexGuard<'_, Shown> {
     known.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -172,14 +220,8 @@ fn follow(orders: &Receiver<Told>, known: &Known, tell: &Tell) {
     );
     let mut chime: Option<Chime> = None;
     loop {
-        let shown = worker.shown();
-        let has_changed = {
-            let mut known = lock(known);
-            let has_changed = *known != shown;
-            *known = shown;
-            has_changed
-        };
-        if has_changed {
+        let is_new = lock(known).learn(worker.shown());
+        if is_new {
             tell(Event::Status);
         }
         worker.explain();
@@ -190,6 +232,13 @@ fn follow(orders: &Receiver<Told>, known: &Known, tell: &Tell) {
         };
         match told {
             Ok(Told::Order(order)) => worker.obey(order, Instant::now()),
+            Ok(Told::Volume) => {
+                // None is left where a later one was told already.
+                let volume = lock(known).volume.take();
+                if let Some(volume) = volume {
+                    worker.obey(Order::Volume(volume), Instant::now());
+                }
+            }
             Ok(Told::PlaySound) if chime.is_some() => {}
             Ok(Told::PlaySound) => match Chime::play() {
                 Ok(played) => chime = Some(played),
@@ -296,13 +345,13 @@ impl Service {
 
     /// Shows what the reader asks for until it is there.
     fn show(&self, change: impl FnOnce(&mut Bluetooth)) {
-        if let Some(known) = lock(&self.known).as_mut() {
+        if let Some(known) = lock(&self.known).bluetooth.as_mut() {
             change(known);
         }
     }
 
     pub fn known(&self) -> Option<Bluetooth> {
-        lock(&self.known).clone()
+        lock(&self.known).bluetooth.clone()
     }
 
     pub fn switch(&self, is_on: bool) {
@@ -339,7 +388,42 @@ impl Service {
         self.tell(Told::Order(Order::Forget(address.clone())));
     }
 
+    pub fn set_volume(&self, step: u8) {
+        lock(&self.known).want(step);
+        self.tell(Told::Volume);
+    }
+
     pub fn play_sound(&self) {
         self.tell(Told::PlaySound);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_volume_that_is_set_is_not_taken_back_by_an_earlier_one() {
+        let heard = |volume| {
+            Some(Bluetooth {
+                is_on: true,
+                volume,
+                ..Bluetooth::default()
+            })
+        };
+        let mut shown = Shown::default();
+        assert!(shown.learn(heard(Some(4))));
+        shown.want(5);
+        // The service is told of the first while the reader goes on.
+        assert_eq!(shown.volume.take(), Some(5));
+        shown.want(6);
+        assert!(!shown.learn(heard(Some(5))));
+        assert_eq!(shown.bluetooth, heard(Some(6)));
+        assert_eq!(shown.volume.take(), Some(6));
+        assert!(!shown.learn(heard(Some(6))));
+        // Nothing is connected any more.
+        shown.want(7);
+        assert!(shown.learn(heard(None)));
+        assert_eq!(shown.bluetooth, heard(None));
     }
 }

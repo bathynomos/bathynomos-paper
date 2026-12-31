@@ -5,7 +5,7 @@ use bathynomos_ink::canvas::{BLACK, Rect};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, Zoned};
 
-use crate::action::{Action, Gauge, Tab};
+use crate::action::{Action, Devices, Gauge, Tab};
 use crate::device::{Bluetooth, Device, Joining, Light, Link, Network, Status};
 use crate::paint::{BETWEEN, BUTTON, FADED, Painter, Pill, SIDE, Size, icon_only};
 use crate::screen::sheet;
@@ -18,11 +18,19 @@ pub const BUTTONS: i32 = 124;
 
 const ICON: i32 = 48;
 
-/// The controls: the top of the first light, and from one to the next.
+/// The controls: the top of the first gauge, and from one to the next.
 const LIGHT: i32 = BUTTONS + BUTTON + 28;
 const GAUGE: i32 = BUTTON + 24;
 /// As many as the steps of a light have, on most e-readers.
 const BLOCKS: i32 = 24;
+
+/// How far something is that the reader changes by steps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Measure {
+    pub gauge: Gauge,
+    pub step: u8,
+    pub most: u8,
+}
 
 /// What the line and the panel show.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +38,7 @@ pub struct Now {
     pub status: Status,
     pub light: Light,
     pub most_light: u8,
+    pub most_volume: u8,
     /// As the reader reads them.
     pub time: String,
     pub date: String,
@@ -44,10 +53,22 @@ impl Now {
             status: device.status(),
             light: device.light(),
             most_light: device.most_light(),
+            most_volume: device.most_volume(),
             time: String::new(),
             date: String::new(),
             is_open: false,
         }
+    }
+
+    /// `None` for what the device cannot change now.
+    pub fn measure(&self, gauge: Gauge) -> Option<Measure> {
+        let volume = self.status.bluetooth.as_ref().and_then(|it| it.volume);
+        let (step, most) = match gauge {
+            Gauge::Brightness => (Some(self.light.brightness), self.most_light),
+            Gauge::Warmth => (self.light.warmth, self.most_light),
+            Gauge::Volume => (volume, self.most_volume),
+        };
+        step.map(|step| Measure { gauge, step, most })
     }
 
     pub fn tell_time(&mut self, words: &Words, zone: &TimeZone) -> Zoned {
@@ -166,72 +187,77 @@ pub fn line(paint: &mut Painter<'_, Action>, now: &Now, words: &Words) {
     paint.answer(Rect::new(0, 0, width, paint.px(UNDER)), Action::Panel);
 }
 
-/// A light, how far it goes, and what changes it.
-pub fn light(
+/// What is changed by steps, how far it goes, and what changes it, along a line from this
+/// place.
+pub fn gauge(
     paint: &mut Painter<'_, Action>,
-    (icon, gauge): (&str, Gauge),
-    (step, most): (u8, u8),
-    top: i32,
+    measure: Measure,
+    (left, top, width): (i32, i32, i32),
     words: &Words,
 ) {
-    let (side, button, gap) = (paint.px(SIDE), paint.px(BUTTON), paint.px(24));
-    let width = paint.canvas.bounds().width - 2 * side;
-    let row = Rect::new(side, top, width, button);
+    let Measure { gauge, step, most } = measure;
+    let (button, gap) = (paint.px(BUTTON), paint.px(24));
+    let right = left + width;
     let size = paint.px(ICON);
-    paint.icon(icon, size, BLACK, Rect::new(row.x, top, size, button));
-    // As wide for all steps, so that nothing beside it moves.
-    let number = paint.width(&words.number(most.into()), Size::Body);
-    let place = Rect::new(row.right() - number, top, number, button);
+    let icon = match gauge {
+        Gauge::Brightness => "sun",
+        Gauge::Warmth => "thermometer",
+        Gauge::Volume => "speaker-high",
+    };
+    paint.icon(icon, size, BLACK, Rect::new(left, top, size, button));
+    // As wide for all steps, and at least as for those of most lights: the gauges are
+    // aligned.
+    let widest = words.number(usize::from(most).max(BLOCKS as usize));
+    let number = paint.width(&widest, Size::Body);
     let told = words.number(step.into());
-    let left = row.right() - paint.width(&told, Size::Body);
+    let place = right - paint.width(&told, Size::Body);
     paint.middle_line(
         &told,
         Size::Body,
         BLACK,
-        Rect::new(left, top, number, button),
+        Rect::new(place, top, number, button),
     );
     let less = paint.pill(
-        (row.x + size + gap, top),
+        (left + size + gap, top),
         icon_only("minus"),
-        Action::Dimmer(gauge),
+        Action::Less(gauge),
     );
-    let more = place.x - gap - button;
-    paint.pill((more, top), icon_only("plus"), Action::Lighter(gauge));
+    let more = right - number - gap - button;
+    paint.pill((more, top), icon_only("plus"), Action::More(gauge));
     let left = less.right() + gap;
     let blocks = Rect::new(left, top, more - gap - left, button);
     let share = f64::from(step) / f64::from(most);
-    paint.blocks(blocks, (share, BLOCKS), Action::Light(gauge));
+    let count = BLOCKS.min(most.into());
+    paint.blocks(blocks, (share, count), Action::Gauge(gauge));
 }
 
-/// Those that the device has, with their icons and their steps.
-pub fn gauges(now: &Now) -> impl Iterator<Item = (&'static str, Gauge, u8)> + Clone {
-    let gauges = [("sun", Gauge::Brightness), ("thermometer", Gauge::Warmth)];
-    let light = now.light;
-    let gauges = gauges.map(|(icon, gauge)| light.step(gauge).map(|step| (icon, gauge, step)));
-    gauges.into_iter().flatten()
-}
-
-/// The time, the battery, the network and the light, at the top of the screen, over a
-/// page or over that of a book. What is at the left of its buttons is the caller's.
+/// The time, the battery, the radios, the light and the volume, at the top of the screen,
+/// over a page or over that of a book. What is at the left of its buttons is the
+/// caller's.
 pub fn controls(paint: &mut Painter<'_, Action>, now: &Now, words: &Words) {
-    let gauges = gauges(now);
+    // What comes and goes is the last: nothing moves.
+    let gauges = [Gauge::Brightness, Gauge::Warmth, Gauge::Volume];
+    let gauges = gauges.into_iter().filter_map(|gauge| now.measure(gauge));
     let screen = paint.canvas.bounds();
     let height = paint.px(LIGHT) + gauges.clone().count() as i32 * paint.px(GAUGE);
     sheet(paint, Rect::new(0, 0, screen.width, height));
     line(paint, now, words);
     let network = now.status.network;
+    let has_wifi = matches!(network, Network::Away | Network::Connected);
+    let is_airplane = network == Network::Airplane;
+    let bluetooth = now.status.bluetooth.as_ref();
+    let turn = Action::Devices(Devices::Turn);
     let buttons = [
-        (
-            "wifi-high",
-            matches!(network, Network::Away | Network::Connected),
-            Action::Wifi,
-        ),
-        ("airplane", network == Network::Airplane, Action::Airplane),
-        ("moon", false, Action::Sleep),
-        ("gear-six", false, Action::Tab(Tab::Settings)),
+        Some(("wifi-high", has_wifi, Action::Wifi)),
+        bluetooth.map(|it| ("bluetooth", it.is_on, turn)),
+        Some(("airplane", is_airplane, Action::Airplane)),
+        Some(("moon", false, Action::Sleep)),
+        Some(("gear-six", false, Action::Tab(Tab::Settings))),
     ];
+    let buttons = buttons.into_iter().flatten();
     let step = paint.px(BUTTON + BETWEEN);
-    let mut left = screen.width - paint.px(SIDE - BETWEEN) - buttons.len() as i32 * step;
+    let count = buttons.clone().count() as i32;
+    let mut left = screen.width - paint.px(SIDE - BETWEEN) - count * step;
     for (icon, is_on, action) in buttons {
         let pill = Pill {
             is_on,
@@ -240,9 +266,10 @@ pub fn controls(paint: &mut Painter<'_, Action>, now: &Now, words: &Words) {
         paint.pill((left, paint.px(BUTTONS)), pill, action);
         left += step;
     }
-    for (at, (icon, gauge, step)) in (0..).zip(gauges) {
+    let side = paint.px(SIDE);
+    for (at, measure) in (0..).zip(gauges) {
         let top = paint.px(LIGHT + at * GAUGE);
-        light(paint, (icon, gauge), (step, now.most_light), top, words);
+        gauge(paint, measure, (side, top, screen.width - 2 * side), words);
     }
 }
 
@@ -285,7 +312,7 @@ mod tests {
     use crate::words::Language;
 
     /// What answers from the top of the panel with this light to its bottom, once each.
-    fn answers(light: Light, most_light: u8) -> Vec<Action> {
+    fn answers(light: Light, most_light: u8, volume: Option<u8>) -> Vec<Action> {
         let now = Now {
             status: Status {
                 battery: Some(80),
@@ -293,10 +320,14 @@ mod tests {
                 network: Network::Away,
                 network_name: None,
                 wifi: Wifi::default(),
-                bluetooth: None,
+                bluetooth: Some(Bluetooth {
+                    volume,
+                    ..Bluetooth::default()
+                }),
             },
             light,
             most_light,
+            most_volume: 8,
             time: "12:00".to_owned(),
             date: String::new(),
             is_open: true,
@@ -319,10 +350,11 @@ mod tests {
             brightness: 50,
             warmth: Some(100),
         };
-        let brightness = Action::Dimmer(Gauge::Brightness);
-        let both = [brightness, Action::Dimmer(Gauge::Warmth)];
-        assert_eq!(answers(light, 100), both);
+        let [brightness, warmth, volume] =
+            [Gauge::Brightness, Gauge::Warmth, Gauge::Volume].map(Action::Less);
+        assert_eq!(answers(light, 100, None), [brightness, warmth]);
+        assert_eq!(answers(light, 100, Some(4)), [brightness, warmth, volume]);
         light.warmth = None;
-        assert_eq!(answers(light, 100), [brightness]);
+        assert_eq!(answers(light, 100, None), [brightness]);
     }
 }

@@ -1,6 +1,6 @@
 # 0010: The Bluetooth of the system
 
-Status: accepted (2026-12-30). To be confirmed by real headphones: the emulator has no radio.
+Status: accepted (2026-12-30), and confirmed by real headphones the next day.
 
 ## Context
 Paper is to play audiobooks and podcasts, and later to hear a page turner. A Kindle with Bluetooth has no speaker nor sound card. Its system has jobs of its own for it, which run without the interface of its maker: `btmanagerd` holds the radio, `acsbtfd` pairs and connects, `audiomgrd` mixes the sounds and sends them.
@@ -9,6 +9,8 @@ Paper is to play audiobooks and podcasts, and later to hear a page turner. A Kin
 - **Paper drives `com.lab126.btfd`**, the service of `acsbtfd`, by its properties, and replaces nothing of it. The orders and the events are those of the maker's own page.
 - **It is turned on for a use**, which the service counts: 2 for audiobooks, refused to a Kindle that has none (`isAudibleAvailable`), and 1 for the spoken interface. Paper asks for the first where it can, for the second if that did nothing, and turns both off.
 - **A sound is given to `mplay`**, the player of the system, which gives it to the mixer.
+- **The volume is that of `audiomgrd`** (`speakerVolume`), in its eight steps. The system keeps it, and Paper does not.
+- **What a device is** comes from the class that it tells, which the system keeps in `bt_config.conf`: the service lists only a name and an address.
 - **Bluetooth has a thread of its own**, and each step an end: the service may not answer. The commands of `lipc` give up by themselves, after twenty seconds at most. The light, the Wi-Fi and the pages never wait for it, nor does Paper wait more than two seconds for it to end.
 - **It stays as the reader left it**, off at first, and comes back with the device after a sleep, even where the service had turned it off for want of a sound. Awake, Paper leaves the service that choice.
 - **What fails is explained in the log**, with the last lines of the system about it. They are those written since the reader asked, without the addresses nor the names of what was seen.
@@ -24,6 +26,8 @@ Paper is to play audiobooks and podcasts, and later to hear a page turner. A Kin
 
 ## What was tried
 The service of the firmware 5.14.2 was read, and its orders played in [eink-emulator](https://github.com/katadelos/eink-emulator) with a stand-in for it: turning on and off, searching, pairing, a refusal, a connection, the sound, a service that never answers, sleep and wake. `kindle/src/bluetooth/worker.rs` has tests of the order of things. The service itself was then turned on there: it starts, and Paper tells that the radio does not follow.
+
+On a real Kindle, headphones were paired and connected, and played the short sound. The volume was then played in the emulator, with the real `audiomgrd` and without anything to hear; that and the classes were not tried on a real Kindle yet.
 
 ## What would change it
 A page turner that the service cannot connect while it plays.

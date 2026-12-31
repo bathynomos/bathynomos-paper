@@ -1,5 +1,14 @@
 # Nouveautés
 
+## 0.8.0
+
+### Paper
+
+- Le Bluetooth s’allume et s’éteint à côté du Wi-Fi, en haut de l’écran.
+- Le volume du casque se règle sous la lumière, ou en touchant le casque dans la page Bluetooth.
+- Les casques, les enceintes et les voitures ont leur icône.
+- Le temps que prendra encore un téléchargement est annoncé plus tôt.
+
 ## 0.7.0
 
 ### Paper

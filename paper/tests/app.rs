@@ -19,7 +19,8 @@ use bathynomos_kit::servers::Account as _;
 use bathynomos_paper::app::{self, App, End, Happening};
 use bathynomos_paper::clock::Told;
 use bathynomos_paper::device::{
-    Address, Bluetooth, Device, Event, Found, Light, Link, Nearby, Network, Refresh, Status, Wifi,
+    self, Address, Bluetooth, Device, Event, Found, Light, Link, Nearby, Network, Refresh, Status,
+    Wifi,
 };
 use bathynomos_paper::words::Language;
 use bathynomos_reader_core::copies::{Copies, Copy, Store};
@@ -71,6 +72,7 @@ impl Screen {
         let mut found = bluetooth.found.iter_mut();
         if let Some(found) = found.find(|it| it.address == *address) {
             (found.is_known, found.link) = (is_known, link);
+            bluetooth.volume = (link == Link::Connected).then_some(4);
         }
     }
 }
@@ -139,6 +141,7 @@ impl Device for Screen {
         self.bluetooth().found.push(Nearby {
             address: Address("A".to_owned()),
             name: "Headphones".to_owned(),
+            kind: device::Kind::Headphones,
             is_known: false,
             link: Link::Apart,
         });
@@ -154,6 +157,14 @@ impl Device for Screen {
 
     fn forget_nearby(&mut self, address: &Address) {
         self.link(address, false, Link::Apart);
+    }
+
+    fn most_volume(&self) -> u8 {
+        8
+    }
+
+    fn set_volume(&mut self, step: u8) {
+        self.bluetooth().volume = Some(step);
     }
 
     fn play_sound(&mut self) {}
@@ -639,7 +650,7 @@ fn a_list_stays_where_it_is_as_the_panel_closes() -> anyhow::Result<()> {
     }
     let run = Run::start(&kept, &books);
     // The cover of the first author of the library, and a button of the panel.
-    let (first, button) = ((180, 500), (775, 170));
+    let (first, button) = ((180, 500), (665, 170));
     // The home screen is there, under its tab.
     run.wait_for((167, 1518), 0)?;
     run.tap((618, 1540))?;
@@ -669,7 +680,7 @@ fn the_panel_opens_over_a_page_and_leads_to_the_settings() -> anyhow::Result<()>
     run.wait_for(MIDDLE, 51)?;
 
     // In the black of the first button.
-    let wifi = (775, 170);
+    let wifi = (665, 170);
     run.swipe((70, 40), 700)?;
     run.wait_for(wifi, 0)?;
     run.swipe((70, 820), 300)?;
@@ -762,11 +773,11 @@ fn headphones_are_found_connected_and_left() -> anyhow::Result<()> {
     let (kept, books) = (place.path().join("kept"), place.path().join("books"));
     fs::create_dir_all(&books)?;
     let run = Run::start(&kept, &books);
-    let link = || {
+    let bluetooth = || {
         let bluetooth = run.bluetooth.lock();
-        let bluetooth = bluetooth.unwrap_or_else(PoisonError::into_inner);
-        bluetooth.found.first().map(|it| it.link)
+        bluetooth.unwrap_or_else(PoisonError::into_inner)
     };
+    let link = || bluetooth().found.first().map(|it| it.link);
     run.wait_for((167, 1518), 0)?;
     run.tap(SETTINGS)?;
     run.wait_for(ON_SETTINGS, 0)?;
@@ -781,24 +792,46 @@ fn headphones_are_found_connected_and_left() -> anyhow::Result<()> {
     assert_eq!(link(), Some(Link::Apart));
     run.tap(found)?;
     // Connected, it has a card: its edge, then its second button.
-    let (edge, disconnect) = ((271, 824), (618, 824));
+    let (edge, louder, disconnect) = ((169, 824), (890, 659), (618, 879));
     run.wait_for((1009, 730), 85)?;
     assert_eq!(link(), Some(Link::Connected));
     run.tap(found)?;
     run.wait_for(edge, 0)?;
+    run.tap(louder)?;
+    // The fifth of its blocks.
+    run.wait_for((640, 659), 0)?;
+    assert_eq!(bluetooth().volume, Some(5));
     run.tap(disconnect)?;
     run.wait_for(edge, 255)?;
     // One that refuses can still be forgotten.
     assert_eq!(link(), Some(Link::Refused));
-    // Its card has a button less.
-    let forget = (618, 872);
+    // Its card has a button less, and no volume.
+    let (edge, forget) = ((271, 824), (618, 872));
     run.tap(found)?;
     run.wait_for(edge, 0)?;
     run.tap(forget)?;
     run.wait_for(edge, 255)?;
     assert_eq!(link(), Some(Link::Apart));
+
+    // Headphones that leave take their card with them.
+    run.tap(found)?;
+    run.wait_for((1009, 730), 85)?;
+    run.tap(found)?;
+    run.wait_for((169, 824), 0)?;
+    if let Some(found) = bluetooth().found.first_mut() {
+        found.link = Link::Apart;
+    }
+    run.happen.send(Happening::Device(Event::Status))?;
+    run.wait_for((169, 824), 255)?;
+
     run.tap(switch)?;
     run.wait_for(switch, 255)?;
+    // The same from the panel, in the black of its button.
+    run.swipe((70, 40), 700)?;
+    run.wait_for((665, 170), 0)?;
+    run.tap((804, 170))?;
+    run.wait_for((772, 170), 0)?;
+    assert!(bluetooth().is_on);
     run.quit()
 }
 
@@ -893,7 +926,7 @@ fn the_time_zone_is_asked_once() -> anyhow::Result<()> {
     let home = (167, 1518);
     run.wait_for(home, 0)?;
     // Not under the panel, but once it is closed.
-    let button = (775, 170);
+    let button = (665, 170);
     run.swipe((70, 40), 700)?;
     run.wait_for(button, 0)?;
     run.happen.send(told())?;

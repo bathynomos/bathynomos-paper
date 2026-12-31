@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use tracing::{info, warn};
 
-use bathynomos_paper::device::{Address, Bluetooth, Link, Nearby};
+use bathynomos_paper::device::{Address, Bluetooth, Kind, Link, Nearby};
 
 /// The service starts with the device, as Paper does.
 const STARTING: Duration = Duration::from_secs(120);
@@ -31,6 +31,7 @@ const SETTLING: Duration = Duration::from_secs(5);
 pub struct Listed {
     pub address: Address,
     pub name: Option<String>,
+    pub kind: Kind,
 }
 
 #[derive(Clone, Default)]
@@ -59,6 +60,9 @@ pub trait Btfd {
     /// Accepts the pairing under way.
     fn confirm(&mut self);
     fn lists(&self) -> Lists;
+    /// Of what is connected, in steps.
+    fn volume(&self) -> Option<u8>;
+    fn set_volume(&mut self, step: u8);
     /// What [`Self::explain`] tells starts from here.
     fn mark(&mut self);
     /// Has the log tell what the service says, without these names.
@@ -72,6 +76,7 @@ pub enum Order {
     Connect(Address),
     Disconnect(Address),
     Forget(Address),
+    Volume(u8),
     Asleep,
     Awake,
     /// What the service tells.
@@ -154,6 +159,7 @@ fn merge(seen: &[Nearby], lists: &Lists) -> Vec<Nearby> {
             found.push(Nearby {
                 address: listed.address.clone(),
                 name: name.clone(),
+                kind: listed.kind,
                 is_known: is_in(&lists.paired, &listed.address),
                 link: if is_in(&lists.connected, &listed.address) {
                     Link::Connected
@@ -187,6 +193,8 @@ pub struct Worker<B> {
     /// Since the reader began to search.
     heard: Vec<Listed>,
     found: Vec<Nearby>,
+    /// While one is connected.
+    volume: Option<u8>,
     /// All those that were seen, for the log to leave them out.
     names: Vec<String>,
     /// When it is asked again, and until when.
@@ -212,6 +220,7 @@ impl<B: Btfd> Worker<B> {
             refused: None,
             heard: Vec::new(),
             found: Vec::new(),
+            volume: None,
             names: Vec::new(),
             starting: Some((now, now + STARTING)),
             settling: None,
@@ -234,6 +243,7 @@ impl<B: Btfd> Worker<B> {
             } else {
                 Vec::new()
             },
+            volume: self.volume.filter(|_| is_on),
         })
     }
 
@@ -289,6 +299,10 @@ impl<B: Btfd> Worker<B> {
                 self.attempt.take_if(|it| it.address == address);
                 self.refused.take_if(|it| *it == address);
                 self.btfd.ask(Ask::Forget, &address);
+            }
+            Order::Volume(step) => {
+                self.btfd.set_volume(step);
+                self.volume = self.volume.map(|_| step);
             }
             Order::Asleep => {
                 self.stop();
@@ -515,6 +529,7 @@ impl<B: Btfd> Worker<B> {
         if !is_on {
             self.heard.clear();
             self.found.clear();
+            self.volume = None;
             return;
         }
         self.has_failed = false;
@@ -531,12 +546,17 @@ impl<B: Btfd> Worker<B> {
             }
         }
         // Each search of the service starts its list again.
-        for listed in lists.heard {
-            if listed.name.is_some() && !is_in(&self.heard, &listed.address) {
-                self.heard.push(listed);
+        for listed in lists.heard.into_iter().filter(|it| it.name.is_some()) {
+            let mut heard = self.heard.iter_mut();
+            // The system may learn what it is after its name.
+            match heard.find(|it| it.address == listed.address) {
+                Some(heard) => *heard = listed,
+                None => self.heard.push(listed),
             }
         }
         lists.heard = self.heard.clone();
+        let is_heard = !lists.connected.is_empty();
+        self.volume = is_heard.then(|| self.btfd.volume()).flatten();
         self.refused.take_if(|it| is_in(&lists.connected, it));
         self.found = merge(&self.found, &lists);
         self.mark_links();
@@ -572,6 +592,7 @@ mod tests {
         is_willing: bool,
         is_airplane: bool,
         lists: Lists,
+        volume: u8,
         asked: Vec<String>,
     }
 
@@ -608,6 +629,14 @@ mod tests {
 
         fn lists(&self) -> Lists {
             self.borrow().lists.clone()
+        }
+
+        fn volume(&self) -> Option<u8> {
+            Some(self.borrow().volume)
+        }
+
+        fn set_volume(&mut self, step: u8) {
+            self.borrow_mut().volume = step;
         }
 
         fn mark(&mut self) {}
@@ -687,6 +716,7 @@ mod tests {
         let listed = addresses.iter().map(|it| Listed {
             address: address(it),
             name: Some(format!("Headphones {it}")),
+            kind: Kind::Headphones,
         });
         listed.collect()
     }
@@ -718,7 +748,12 @@ mod tests {
         run.obey(Order::Switch(true));
         assert_eq!(run.asked(), ["turn true true", "search true"]);
         run.fake.borrow_mut().lists.heard = listed(&["B"]);
+        run.fake.borrow_mut().lists.heard[0].kind = Kind::Other;
         run.hear("Discover_Result", "\"Headphones B\" \"B\"");
+        assert_eq!(run.shown().found[0].kind, Kind::Other);
+        run.fake.borrow_mut().lists.heard = listed(&["B"]);
+        run.hear("Discover_Result", "\"Headphones B\" \"B\"");
+        assert_eq!(run.shown().found[0].kind, Kind::Headphones);
         // The list of the service starts again with each search.
         run.fake.borrow_mut().lists.heard = listed(&["A"]);
         run.hear("Discover_Complete", "");
@@ -885,6 +920,22 @@ mod tests {
     }
 
     #[test]
+    fn the_volume_is_that_of_the_system_while_one_is_connected() {
+        let mut run = Run::near(&[], &["A"], &[]);
+        run.fake.borrow_mut().volume = 3;
+        assert_eq!(run.shown().volume, None);
+        run.fake.borrow_mut().lists.connected = listed(&["A"]);
+        run.hear("Connect_Result", "0 \"\" \"A\"");
+        assert_eq!(run.shown().volume, Some(3));
+        run.obey(Order::Volume(5));
+        assert_eq!(run.shown().volume, Some(5));
+        assert_eq!(run.fake.borrow().volume, 5);
+        run.fake.borrow_mut().lists.connected.clear();
+        run.hear("Disconnect_Result", "0 \"\" \"A\"");
+        assert_eq!(run.shown().volume, None);
+    }
+
+    #[test]
     fn one_that_refuses_is_still_known_and_can_be_forgotten() {
         let mut run = Run::near(&[], &["A"], &[]);
         run.obey(Order::Connect(address("A")));
@@ -918,6 +969,7 @@ mod tests {
         run.fake.borrow_mut().lists.heard.push(Listed {
             address: address("B"),
             name: None,
+            kind: Kind::Other,
         });
         run.hear("Discover_Result", "\"\" \"B\"");
         assert_eq!(run.links(), [link("A", false, Link::Apart)]);
