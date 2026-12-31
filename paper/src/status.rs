@@ -122,8 +122,11 @@ pub fn bluetooth(bluetooth: &Bluetooth, words: &Words) -> String {
         words.is_off.to_owned()
     } else if let Some(wanted) = at(Link::UnderWay) {
         words.connecting_to(&wanted.name)
-    } else if let Some(connected) = at(Link::Connected) {
-        words.connected_to(&connected.name)
+    } else if at(Link::Connected).is_some() {
+        let found = bluetooth.found.iter();
+        let connected = found.filter(|it| it.link == Link::Connected);
+        let names: Vec<_> = connected.map(|it| &*it.name).collect();
+        words.connected_to(&names.join(", "))
     } else if bluetooth.is_searching {
         words.searching.to_owned()
     } else {
@@ -416,8 +419,28 @@ mod tests {
     use bathynomos_reader_core::novel::MANROPE;
 
     use super::*;
-    use crate::device::Wifi;
+    use crate::device::{Address, Kind, Nearby, Wifi};
     use crate::words::Language;
+
+    #[test]
+    fn a_page_turner_is_told_beside_what_has_the_sounds() {
+        let found = [("Remote", Kind::PageTurner), ("Radio", Kind::Speaker)];
+        let found = found.map(|(name, kind)| Nearby {
+            address: Address(name.to_owned()),
+            name: name.to_owned(),
+            kind,
+            is_known: true,
+            link: Link::Connected,
+        });
+        let near = Bluetooth {
+            is_on: true,
+            found: found.into(),
+            ..Bluetooth::default()
+        };
+        let told = bluetooth(&near, Language::English.words());
+        assert_eq!(told, "Connected to Remote, Radio");
+        assert_eq!(near.connected().map(|it| &*it.name), Some("Radio"));
+    }
 
     /// What answers from the top of the panel with this light to its bottom, once each.
     fn answers(light: Light, most_light: u8) -> Vec<Action> {

@@ -11,7 +11,7 @@ use super::Scene;
 use super::bluetooth::kind;
 use super::parts::label;
 use crate::action::{Action, Ask, Devices, Gauge, Networks};
-use crate::device::{Link, Refusal};
+use crate::device::{Kind, Link, Refusal};
 use crate::paint::{BUTTON, FADED, ICON, Painter, Size};
 use crate::status::{self, Measure};
 use crate::words::Words;
@@ -183,12 +183,15 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     } else if let Some(nearby) = scene.nearby {
         let forget = (words.forget, Devices::Forget);
         let is_connected = nearby.link == Link::Connected;
-        let answers = if is_connected {
+        let has_sounds = is_connected && nearby.kind != Kind::PageTurner;
+        let answers = if has_sounds {
             vec![
                 (words.test_sound, Devices::PlaySound),
                 (words.disconnect, Devices::Disconnect),
                 forget,
             ]
+        } else if is_connected {
+            vec![(words.disconnect, Devices::Disconnect), forget]
         } else {
             vec![(words.join, Devices::Connect), forget]
         };
@@ -198,7 +201,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
             answers: answers.iter().map(|(it, _)| (*it).to_owned()).collect(),
             icons: &[],
             icon: Some(kind(nearby.kind)),
-            measure: scene.now.measure(Gauge::Volume).filter(|_| is_connected),
+            measure: scene.now.measure(Gauge::Volume).filter(|_| has_sounds),
         };
         ask(paint, words, &question, true, |at| {
             Action::Devices(answers[at].1)

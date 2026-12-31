@@ -2,10 +2,13 @@
 //! headphones. It may take long to answer, or never do: it has a thread of its own.
 
 mod kinds;
+mod remotes;
 mod told;
+mod turners;
 mod worker;
 
 use std::io;
+use std::path::Path;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -16,8 +19,10 @@ use tracing::{info, warn};
 use crate::chime::Chime;
 use crate::lipc::{self, Property, Watch};
 use crate::system::is_airplane;
-use bathynomos_paper::device::{Address, Bluetooth, Event, Link, Tell};
+use bathynomos_paper::device::{Address, Bluetooth, Event, Kind, Link, Tell};
 use kinds::Kinds;
+use remotes::{Remotes, Said};
+use turners::Turners;
 use worker::{Ask, Btfd, Listed, Lists, Order, Worker};
 
 const SERVICE: &str = "com.lab126.btfd";
@@ -62,6 +67,8 @@ const BUTTONS: &str = "BTavrcpCommand";
 const LEAVING: Duration = Duration::from_secs(2);
 
 struct Lipc {
+    remotes: Remotes,
+    turners: Turners,
     /// How much the log of the system held.
     marked: u64,
 }
@@ -108,9 +115,16 @@ impl Btfd for Lipc {
 
     fn search(&mut self, is_on: bool) {
         SEARCH.set(i32::from(is_on));
+        self.remotes.search(is_on);
     }
 
-    fn ask(&mut self, what: Ask, address: &Address) {
+    fn ask(&mut self, what: Ask, address: &Address, kind: Kind) {
+        // The service pairs and forgets any of them.
+        match (kind, what) {
+            (Kind::PageTurner, Ask::Connect) => return self.remotes.connect(address),
+            (Kind::PageTurner, Ask::Disconnect) => return self.remotes.disconnect(address),
+            _ => {}
+        }
         let property = match what {
             Ask::Pair => PAIR,
             Ask::Forget => FORGET,
@@ -120,16 +134,47 @@ impl Btfd for Lipc {
         property.set_text(&address.0);
     }
 
+    fn known(&self) -> Vec<Kind> {
+        Kinds::read().paired()
+    }
+
+    fn are_remotes_asleep(&self) -> bool {
+        self.remotes.are_asleep()
+    }
+
+    fn wake_remotes(&mut self) {
+        self.remotes.wake();
+    }
+
+    fn give_up_remotes(&mut self) -> bool {
+        let were_awake = self.remotes.are_awake();
+        if were_awake {
+            self.remotes.give_up();
+        }
+        were_awake
+    }
+
     fn confirm(&mut self) {
         CONFIRM.set(1);
     }
 
     fn lists(&self) -> Lists {
         let kinds = Kinds::read();
+        let paired = listed(PAIRED, &kinds);
+        let turners = paired.iter().filter(|it| {
+            let name = it.name.as_deref();
+            name.is_some_and(|name| self.turners.has(name))
+        });
+        let mut connected: Vec<_> = turners.cloned().collect();
+        connected
+            .iter_mut()
+            .for_each(|it| it.kind = Kind::PageTurner);
+        let others = listed(CONNECTED, &kinds).into_iter();
+        connected.extend(others.filter(|it| it.kind != Kind::PageTurner));
         Lists {
             heard: listed(HEARD, &kinds),
-            paired: listed(PAIRED, &kinds),
-            connected: listed(CONNECTED, &kinds),
+            paired,
+            connected,
         }
     }
 
@@ -174,6 +219,8 @@ enum Told {
     /// The one that is wanted now.
     Volume,
     PlaySound,
+    /// The library of the remotes ended, by the number of its link.
+    Lost(u32),
     /// The events of the service do not come any more.
     Unheard,
     Stop,
@@ -213,13 +260,8 @@ fn lock(known: &Known) -> MutexGuard<'_, Shown> {
     known.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn follow(orders: &Receiver<Told>, known: &Known, tell: &Tell) {
-    let mut worker = Worker::new(
-        Lipc {
-            marked: told::length(),
-        },
-        Instant::now(),
-    );
+fn follow(orders: &Receiver<Told>, btfd: Lipc, known: &Known, tell: &Tell) {
+    let mut worker = Worker::new(btfd, Instant::now());
     let mut chime: Option<Chime> = None;
     loop {
         let is_new = lock(known).learn(worker.shown());
@@ -249,6 +291,11 @@ fn follow(orders: &Receiver<Told>, known: &Known, tell: &Tell) {
                     worker.fail("no sound");
                 }
             },
+            Ok(Told::Lost(number)) => {
+                if worker.btfd().remotes.is_current(number) {
+                    worker.obey(Order::Lost, Instant::now());
+                }
+            }
             Ok(Told::Unheard) => warn!("Bluetooth is not heard any more"),
             Err(RecvTimeoutError::Timeout) => {}
             Ok(Told::Stop) | Err(RecvTimeoutError::Disconnected) => break,
@@ -307,9 +354,36 @@ impl Drop for Service {
 }
 
 impl Service {
-    pub fn start(tell: &Tell) -> io::Result<Self> {
+    /// `programs` is where what wakes the remotes can be put: without it, they sleep.
+    pub fn start(tell: &Tell, programs: Option<&Path>) -> io::Result<Self> {
         let known = Known::default();
         let (orders, ordered) = mpsc::channel();
+        let said = orders.clone();
+        let remotes = Remotes::new(
+            programs,
+            Arc::new(move |it| {
+                let told = match it {
+                    Said::Order(order) => Told::Order(order),
+                    Said::Lost(number) => Told::Lost(number),
+                };
+                said.send(told).ok();
+            }),
+        );
+        let turners = Turners::default();
+        if remotes.are_possible() {
+            let changed = orders.clone();
+            let change = move || {
+                changed.send(Told::Order(Order::Buttons)).ok();
+            };
+            if let Err(error) = turners.watch(tell, change) {
+                warn!(%error, "no page turner is heard");
+            }
+        }
+        let btfd = Lipc {
+            remotes,
+            turners,
+            marked: told::length(),
+        };
         let told = orders.clone();
         let watch = lipc::watch(SERVICE, EVENTS, move |event| match event {
             Some((BUTTONS, about)) => {
@@ -332,7 +406,7 @@ impl Service {
         let (shown, tell) = (Arc::clone(&known), Arc::clone(tell));
         let worker = thread::Builder::new()
             .name("bluetooth".to_owned())
-            .spawn(move || follow(&ordered, &shown, &tell))?;
+            .spawn(move || follow(&ordered, btfd, &shown, &tell))?;
         Ok(Self {
             orders,
             worker,

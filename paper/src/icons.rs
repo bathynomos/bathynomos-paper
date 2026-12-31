@@ -7,6 +7,7 @@ use bathynomos_design::icons;
 pub const VIEW: f32 = icons::VIEW_BOX_SIZE as f32;
 
 const ARROW_BACK: &str = include_str!("../assets/phosphor/arrow-counter-clockwise-bold.svg");
+const ARROWS: &str = include_str!("../assets/phosphor/arrows-left-right-bold.svg");
 const BATTERY_EMPTY: &str = include_str!("../assets/phosphor/battery-empty-fill.svg");
 const BATTERY_HIGH: &str = include_str!("../assets/phosphor/battery-high-fill.svg");
 const BATTERY_MEDIUM: &str = include_str!("../assets/phosphor/battery-medium-fill.svg");
@@ -36,6 +37,7 @@ const VOLUME: &str = include_str!("../assets/phosphor/speaker-high-bold.svg");
 pub fn path(name: &str) -> &'static str {
     match name {
         "arrow-counter-clockwise" => path_data(ARROW_BACK),
+        "arrows-left-right" => path_data(ARROWS),
         "battery-empty" => path_data(BATTERY_EMPTY),
         "battery-high" => path_data(BATTERY_HIGH),
         "battery-medium" => path_data(BATTERY_MEDIUM),
@@ -76,6 +78,7 @@ mod tests {
     #[test]
     fn the_icons_of_the_screens_have_a_path() {
         for name in [
+            "arrows-left-right",
             "battery-charging",
             "battery-empty",
             "battery-full",

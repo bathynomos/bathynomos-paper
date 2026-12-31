@@ -52,6 +52,7 @@ pub fn kind(kind: Kind) -> &'static str {
         Kind::Headphones => "headphones",
         Kind::Speaker => "speaker-hifi",
         Kind::Car => "car-profile",
+        Kind::PageTurner => "arrows-left-right",
         Kind::Other => "bluetooth",
     }
 }

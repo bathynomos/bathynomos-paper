@@ -124,6 +124,7 @@ pub enum Kind {
     Headphones,
     Speaker,
     Car,
+    PageTurner,
     /// Or not known.
     Other,
 }
@@ -141,7 +142,9 @@ pub struct Nearby {
 impl Bluetooth {
     /// What has the sounds of the device.
     pub fn connected(&self) -> Option<&Nearby> {
-        self.found.iter().find(|it| it.link == Link::Connected)
+        self.found
+            .iter()
+            .find(|it| it.link == Link::Connected && it.kind != Kind::PageTurner)
     }
 }
 
