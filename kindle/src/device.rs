@@ -70,12 +70,13 @@ pub struct Kindle {
 
 impl Kindle {
     /// Takes the screen and the finger until it ends, and tells what happens.
-    /// Once the reader was answered, empties `starts`, has the `package` open as this version
+    /// `programs` is a directory from which programs can run. Once the reader was answered, empties `starts`, has the `package` open as this version
     /// does, and the `extension` of the drive have its menu and its scripts.
     pub fn open(
         tell: &Tell,
         hold: &Hold,
         starts: Vec<PathBuf>,
+        programs: Option<&Path>,
         package: Option<&Path>,
         extension: Option<&Path>,
     ) -> io::Result<Self> {
@@ -95,7 +96,7 @@ impl Kindle {
         }
         Ok(Self {
             screen,
-            system: System::start(grip, cover, hold.clone(), tell)?,
+            system: System::start(grip, cover, hold.clone(), programs, tell)?,
             has_stayed_awake: None,
             starts,
             renewed: script

@@ -1,5 +1,13 @@
 # What is new
 
+## 0.16.0
+
+31 December 2026
+
+### Paper
+
+- Bluetooth page turners: Settings > Bluetooth finds them beside your headphones, and their buttons turn the pages of books and lists while you listen. Only with the firmware 5.14.2 for now. This was tried in a simulation, and never with a real page turner.
+
 ## 0.15.0
 
 31 December 2026

@@ -646,7 +646,13 @@ impl Worker {
 
 impl System {
     /// Lends it the screen and the finger while it sleeps, for a reader with a code.
-    pub fn start(grip: Grip, cover: Cover, hold: Hold, tell: &Tell) -> io::Result<Self> {
+    pub fn start(
+        grip: Grip,
+        cover: Cover,
+        hold: Hold,
+        programs: Option<&Path>,
+        tell: &Tell,
+    ) -> io::Result<Self> {
         let first = Known {
             status: status(),
             light: light(),
@@ -675,7 +681,7 @@ impl System {
             .spawn(move || worker.follow())?;
         let order = orders.clone();
         let tell_power = Arc::clone(tell);
-        let bluetooth = Service::start(tell)?;
+        let bluetooth = Service::start(tell, programs)?;
         let sleeper = bluetooth.sleeper();
         let power = lipc::watch("com.lab126.powerd", POWER_EVENTS, move |event| {
             let what = match event.map(|(name, _)| name) {

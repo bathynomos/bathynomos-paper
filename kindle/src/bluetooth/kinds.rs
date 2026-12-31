@@ -7,6 +7,10 @@ use bathynomos_paper::device::{Address, Kind};
 
 const FILE: &str = "/var/local/zbluetooth/bt_config.conf";
 
+const LOW_ENERGY: &str = "2";
+/// What only a device that was paired has, by Bluetooth and by Bluetooth Low Energy.
+const KEYS: [&str; 2] = ["LinkKey", "LE_KEY_PENC"];
+
 /// What the system keeps now.
 pub struct Kinds(String);
 
@@ -16,18 +20,51 @@ impl Kinds {
         Self(fs::read_to_string(FILE).unwrap_or_default())
     }
 
-    /// A line has the address of a device, and those under it are about it.
     pub fn of(&self, address: &Address) -> Kind {
-        let start = |line: &str| {
-            let name = line.trim().strip_prefix('[')?.strip_suffix(']')?;
-            Some(name.eq_ignore_ascii_case(&address.0))
-        };
-        let lines = self.0.lines().skip_while(|line| start(line) != Some(true));
-        let lines = lines.skip(1).take_while(|line| start(line).is_none());
-        let mut values = lines.filter_map(|line| line.split_once('='));
-        let class = values.find(|(name, _)| name.trim() == "DevClass");
-        let class = class.and_then(|(_, value)| value.trim().parse().ok());
-        class.map_or(Kind::Other, kind)
+        let about = self.each().find(|it| it.is(address));
+        about.map_or(Kind::Other, |it| it.kind())
+    }
+
+    /// Of those that were paired.
+    pub fn paired(&self) -> Vec<Kind> {
+        let paired = self
+            .each()
+            .filter(|it| KEYS.iter().any(|key| it.value(key).is_some()));
+        paired.map(|it| it.kind()).collect()
+    }
+
+    /// A line has the address of a device, and those under it are about it.
+    fn each(&self) -> impl Iterator<Item = About<'_>> {
+        self.0.split("\n[").map(About)
+    }
+}
+
+struct About<'a>(&'a str);
+
+impl About<'_> {
+    fn is(&self, address: &Address) -> bool {
+        let name = self.0.lines().next().unwrap_or_default().trim();
+        name.trim_matches(['[', ']'])
+            .eq_ignore_ascii_case(&address.0)
+    }
+
+    fn value(&self, name: &str) -> Option<&str> {
+        let mut values = self.0.lines().filter_map(|line| line.split_once('='));
+        let (_, value) = values.find(|(it, _)| it.trim() == name)?;
+        Some(value.trim())
+    }
+
+    /// The service only pairs what plays sounds, never by Bluetooth Low Energy alone: the
+    /// others are the remotes that Paper found. Headphones may be heard that way as well.
+    fn kind(&self) -> Kind {
+        let class = self.value("DevClass").and_then(|it| it.parse().ok());
+        let kind = class.map_or(Kind::Other, kind);
+        let is_remote = self.value("DevType") == Some(LOW_ENERGY) && self.value(KEYS[0]).is_none();
+        if kind == Kind::Other && is_remote {
+            Kind::PageTurner
+        } else {
+            kind
+        }
     }
 }
 
@@ -50,8 +87,9 @@ mod tests {
     fn each_device_has_its_own_kind() {
         let kinds = Kinds(
             "[Adapter]\nName = Kindle\n\n[aa:bb:cc:00:00:01]\nName = One\nDevClass = 2360344\n\n\
-             [aa:bb:cc:00:00:02]\nName = Two\n\n[aa:bb:cc:00:00:03]\nDevClass = 2360340\n\
-             [aa:bb:cc:00:00:04]\nDevClass = 2360352\n[aa:bb:cc:00:00:05]\nDevClass = 5898764\n"
+             [aa:bb:cc:00:00:02]\nName = Two\n\n[aa:bb:cc:00:00:03]\nDevClass = 2360340\nDevType = 2\n\
+             [aa:bb:cc:00:00:04]\nDevClass = 2360352\n[aa:bb:cc:00:00:05]\nDevClass = 5898764\n\
+             LinkKey = 00\n[aa:bb:cc:00:00:06]\nDevClass = 7936\nDevType = 2\nLE_KEY_PENC = 00\n"
                 .to_owned(),
         );
         let of = |last: u8| kinds.of(&Address(format!("AA:BB:CC:00:00:0{last}")));
@@ -61,8 +99,10 @@ mod tests {
             Kind::Speaker,
             Kind::Car,
             Kind::Other,
+            Kind::PageTurner,
             Kind::Other,
         ];
-        assert_eq!([1, 2, 3, 4, 5, 6].map(of), expected);
+        assert_eq!([1, 2, 3, 4, 5, 6, 7].map(of), expected);
+        assert_eq!(kinds.paired(), [Kind::Other, Kind::PageTurner]);
     }
 }

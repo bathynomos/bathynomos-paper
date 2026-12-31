@@ -1,5 +1,13 @@
 # Nouveautés
 
+## 0.16.0
+
+31 décembre 2026
+
+### Paper
+
+- Les tourne-pages Bluetooth : Paramètres > Bluetooth les trouve à côté de votre casque, et leurs boutons tournent les pages des livres et des listes pendant que vous écoutez. Seulement avec le firmware 5.14.2 pour l’instant. Essayé en simulation, jamais avec un vrai tourne-page.
+
 ## 0.15.0
 
 31 décembre 2026
