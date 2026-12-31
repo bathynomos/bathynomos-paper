@@ -42,8 +42,9 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
 
 fn categories(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     let words = scene.words;
-    let settings = scene.state.settings().into_iter();
-    let servers = settings.take_while(|it| *it != Setting::Servers).count();
+    let servers = scene.state.server_names().join(", ");
+    let servers = place_of(Setting::Servers, scene)
+        .map(|at| ("cloud", words.servers, &*servers, Action::Choose(at, 0)));
     let mut top = head(paint, scene, words.settings);
     let bluetooth = scene.now.status.bluetooth.as_ref();
     let bluetooth = bluetooth.map(|it| status::bluetooth(it, words));
@@ -59,12 +60,7 @@ fn categories(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
             Action::Leaf(Leaf::Wifi),
         )),
         bluetooth,
-        Some((
-            "cloud",
-            words.servers,
-            &*scene.state.server_names().join(", "),
-            Action::Choose(servers, 0),
-        )),
+        servers,
         Some(("book-open", words.reading, "", Action::Leaf(Leaf::Reading))),
         Some((
             "device-tablet",
@@ -157,7 +153,26 @@ fn reading(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
         let answer = (Answer::Switch(is_on), Action::Switch(switch));
         top = entry(paint, top, (title, ""), answer);
     }
+    let keeps = scene.state.keeps_history();
+    for (title, answer, setting) in [
+        (words.keep_history, Answer::Switch(keeps), Setting::History),
+        (
+            words.erase_history,
+            Answer::Button(words.erase),
+            Setting::EraseHistory,
+        ),
+    ] {
+        if let Some(at) = place_of(setting, scene) {
+            top = entry(paint, top, (title, ""), (answer, Action::Choose(at, 0)));
+        }
+    }
     tabs(paint, scene);
+}
+
+/// Where a setting is among those that are common to the applications, if this one has it.
+fn place_of(setting: Setting, scene: &Scene<'_>) -> Option<usize> {
+    let mut settings = scene.state.settings().into_iter();
+    settings.position(|it| it == setting)
 }
 
 fn display(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {

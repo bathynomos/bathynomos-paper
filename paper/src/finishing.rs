@@ -1,4 +1,5 @@
-//! What is downloaded goes on while the device seems to sleep, until it is there.
+//! What is downloaded or listened to goes on while the device seems to sleep, until it is
+//! over.
 
 use std::time::{Duration, Instant};
 
@@ -10,7 +11,7 @@ pub const PUT_OFF: Duration = Duration::from_mins(1);
 /// Under this level, in percent, the battery is left to the reader.
 const LEAST_BATTERY: u8 = 30;
 
-/// When to look next at what is copied, once the device is about to stop.
+/// When to look next at what goes on, once the device is about to stop.
 #[derive(Debug, Default)]
 pub struct Finishing(Option<Instant>);
 
@@ -38,12 +39,12 @@ impl Finishing {
     pub fn goes_on(
         &mut self,
         now: Instant,
-        is_copying: bool,
+        is_busy: bool,
         battery: Option<u8>,
         is_charging: bool,
     ) -> bool {
         let has_power = is_charging || battery.is_some_and(|level| level >= LEAST_BATTERY);
-        let goes_on = is_copying && has_power;
+        let goes_on = is_busy && has_power;
         self.0 = goes_on.then(|| now + EVERY);
         goes_on
     }

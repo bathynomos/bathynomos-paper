@@ -5,7 +5,7 @@ use std::io::{self, BufRead as _, BufReader, Cursor, Read as _, Write};
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -58,6 +58,9 @@ struct Screen {
     network: Arc<Mutex<Network>>,
     bluetooth: Arc<Mutex<Bluetooth>>,
     has_answered: Arc<AtomicBool>,
+    battery: Arc<AtomicU8>,
+    /// How many times the device was told to go on.
+    put_off: Arc<AtomicU8>,
 }
 
 impl Screen {
@@ -90,7 +93,7 @@ impl Device for Screen {
 
     fn status(&self) -> Status {
         Status {
-            battery: Some(80),
+            battery: Some(self.battery.load(Ordering::Relaxed)),
             is_charging: false,
             network: *self.network.lock().unwrap_or_else(PoisonError::into_inner),
             network_name: None,
@@ -169,6 +172,10 @@ impl Device for Screen {
 
     fn play_sound(&mut self) {}
 
+    fn listen(&mut self, is_on: bool) {
+        self.bluetooth().is_listening = is_on;
+    }
+
     fn set_time(&mut self, _: Timestamp) {}
 
     fn sleep(&mut self) {}
@@ -181,7 +188,9 @@ impl Device for Screen {
 
     fn stay_awake(&mut self) {}
 
-    fn put_off_stop(&mut self, _: Duration) {}
+    fn put_off_stop(&mut self, _: Duration) {
+        self.put_off.fetch_add(1, Ordering::Relaxed);
+    }
 }
 
 struct Run {
@@ -192,6 +201,8 @@ struct Run {
     bluetooth: Arc<Mutex<Bluetooth>>,
     has_answered: Arc<AtomicBool>,
     app: JoinHandle<anyhow::Result<End>>,
+    battery: Arc<AtomicU8>,
+    put_off: Arc<AtomicU8>,
 }
 
 impl Run {
@@ -204,12 +215,16 @@ impl Run {
         let has_answered = Arc::new(AtomicBool::new(false));
         let network = Arc::new(Mutex::new(Network::Away));
         let bluetooth = Arc::<Mutex<Bluetooth>>::default();
+        let battery = Arc::new(AtomicU8::new(80));
+        let put_off = Arc::<AtomicU8>::default();
         let screen = Screen {
             show,
             joined: join,
             network: Arc::clone(&network),
             bluetooth: Arc::clone(&bluetooth),
             has_answered: Arc::clone(&has_answered),
+            battery: Arc::clone(&battery),
+            put_off: Arc::clone(&put_off),
         };
         let app = thread::spawn(move || {
             let opened = app::open(&kept, None, None, "en", &tell)?;
@@ -224,6 +239,8 @@ impl Run {
             network,
             bluetooth,
             has_answered,
+            battery,
+            put_off,
             app,
         }
     }
@@ -261,6 +278,14 @@ impl Run {
             if screen.pixels()[at].abs_diff(shade) < 4 {
                 return Ok(refresh);
             }
+        }
+    }
+
+    fn wait_until(&self, what: &str, is_so: impl Fn() -> bool) {
+        let start = Instant::now();
+        while !is_so() {
+            assert!(start.elapsed() < PATIENCE, "awaited: {what}");
+            thread::sleep(Duration::from_millis(10));
         }
     }
 
@@ -323,11 +348,16 @@ fn a_comic_is_read_and_opens_again_where_it_was_left() -> anyhow::Result<()> {
     run.tap(left)?;
     run.wait_for(MIDDLE, 102)?;
 
-    // Asleep, it shows the cover of the book, and no finger is for it.
+    // Asleep, it shows the cover of the book, and no finger is for it. Less than a second
+    // of reading is not kept.
+    thread::sleep(Duration::from_secs(1));
     let is_lent = false;
     run.happen
         .send(Happening::Device(Event::Asleep { is_lent }))?;
     assert_eq!(run.wait_for(MIDDLE, 51)?, Refresh::Clean);
+    let activity = kept.join("activity");
+    let month = || fs::read_dir(&activity).ok()?.next()?.ok();
+    run.wait_until("what was read is written down", || month().is_some());
     run.tap(right)?;
     run.happen.send(Happening::Device(Event::Awake))?;
     assert_eq!(run.wait_for(MIDDLE, 102)?, Refresh::Clean);
@@ -342,7 +372,17 @@ fn a_comic_is_read_and_opens_again_where_it_was_left() -> anyhow::Result<()> {
     assert!(shown.is_err());
     run.happen.send(Happening::Device(Event::Awake))?;
     assert_eq!(run.wait_for(MIDDLE, 102)?, Refresh::Clean);
+    // The time counts again once it is awake.
+    thread::sleep(Duration::from_secs(1));
     run.quit()?;
+    let month = fs::read_to_string(month().context("nothing was written down")?.path())?;
+    let (_, seconds) = month.split_once("\"seconds\":").context("no time")?;
+    let seconds: String = seconds
+        .trim()
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    assert!(seconds.parse::<u32>()? >= 2, "{month}");
 
     let run = Run::start(&kept, &books);
     // The cover of the book that was read last, at the top.
@@ -791,21 +831,43 @@ fn headphones_are_found_connected_and_left() -> anyhow::Result<()> {
     run.wait_for(under_found, 187)?;
     assert_eq!(link(), Some(Link::Apart));
     run.tap(found)?;
-    // Connected, it has a card: its edge, then its second button.
-    let (edge, louder, disconnect) = ((169, 824), (890, 659), (618, 879));
+    // Connected, it has a card: its edge, then its second and third buttons.
+    let (edge, louder) = ((169, 824), (890, 604));
+    let (listen, disconnect) = ((618, 824), (618, 934));
     run.wait_for((1009, 730), 85)?;
     assert_eq!(link(), Some(Link::Connected));
     run.tap(found)?;
     run.wait_for(edge, 0)?;
     run.tap(louder)?;
     // The fifth of its blocks.
-    run.wait_for((640, 659), 0)?;
+    run.wait_for((640, 604), 0)?;
     assert_eq!(bluetooth().volume, Some(5));
+
+    // What is listened to goes on while the device sleeps, until the battery is low.
+    run.tap(listen)?;
+    run.wait_until("the sound starts", || bluetooth().is_listening);
+    let is_lent = false;
+    run.happen
+        .send(Happening::Device(Event::Asleep { is_lent }))?;
+    run.wait_for(edge, 255)?;
+    run.happen.send(Happening::Device(Event::Stopping))?;
+    run.wait_until("the device goes on", || {
+        run.put_off.load(Ordering::Relaxed) == 1
+    });
+    run.battery.store(20, Ordering::Relaxed);
+    run.happen.send(Happening::Device(Event::Status))?;
+    run.happen.send(Happening::Device(Event::Stopping))?;
+    run.wait_until("the sound ends", || !bluetooth().is_listening);
+    assert_eq!(run.put_off.load(Ordering::Relaxed), 1);
+    // The card is still there.
+    run.happen.send(Happening::Device(Event::Awake))?;
+    run.wait_for(edge, 0)?;
+
     run.tap(disconnect)?;
     run.wait_for(edge, 255)?;
     // One that refuses can still be forgotten.
     assert_eq!(link(), Some(Link::Refused));
-    // Its card has a button less, and no volume.
+    // Its card has two buttons less, and no volume.
     let (edge, forget) = ((271, 824), (618, 872));
     run.tap(found)?;
     run.wait_for(edge, 0)?;
@@ -832,6 +894,42 @@ fn headphones_are_found_connected_and_left() -> anyhow::Result<()> {
     run.tap((804, 170))?;
     run.wait_for((772, 170), 0)?;
     assert!(bluetooth().is_on);
+    run.quit()
+}
+
+#[test]
+fn the_reader_turns_the_history_off_and_erases_it() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    let activity = kept.join("activity");
+    fs::create_dir_all(&activity)?;
+    fs::create_dir_all(&books)?;
+    let month = activity.join("2026-12.json");
+    fs::write(&month, "{}")?;
+    let run = Run::start(&kept, &books);
+    run.wait_for((167, 1518), 0)?;
+    run.tap(SETTINGS)?;
+    run.wait_for(ON_SETTINGS, 0)?;
+    run.tap((400, 718))?;
+    let (keeps, erase) = ((1124, 878), (1100, 994));
+    run.wait_for(keeps, 0)?;
+    run.tap(keeps)?;
+    run.wait_for(keeps, 255)?;
+    run.tap(erase)?;
+    run.wait_for((101, 824), 0)?;
+    // At the right of the one that changes nothing.
+    run.tap((464, 872))?;
+    run.wait_for((101, 824), 255)?;
+    run.quit()?;
+    assert!(!month.exists());
+
+    // The choice is kept.
+    let run = Run::start(&kept, &books);
+    run.wait_for((167, 1518), 0)?;
+    run.tap(SETTINGS)?;
+    run.wait_for(ON_SETTINGS, 0)?;
+    run.tap((400, 718))?;
+    run.wait_for(keeps, 255)?;
     run.quit()
 }
 

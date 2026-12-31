@@ -21,8 +21,9 @@ use crate::screen::Screen;
 use crate::system::{self, MOST_LIGHT, System};
 use bathynomos_paper::device::{Address, Device, Light, Refresh, Status, Tell};
 
-/// What opens Paper: it follows the version that is fetched.
+/// What opens Paper, and the menu that KUAL reads: they follow the version that is fetched.
 const START: &[u8] = include_bytes!("../package/extension/start.sh");
+const MENU: &[u8] = include_bytes!("../package/extension/menu.json");
 
 /// The system only sleeps after minutes without a finger.
 const STAY_AWAKE_EVERY: Duration = Duration::from_secs(30);
@@ -33,16 +34,22 @@ pub struct Kindle {
     has_stayed_awake: Option<Instant>,
     /// Directories with a file for each start that may have been no good.
     starts: Vec<PathBuf>,
-    /// The package that a computer copied, until what opens Paper there is that of this
-    /// version.
-    package: Option<PathBuf>,
+    /// Files that are to be those of this version, until they are.
+    renewed: Vec<(PathBuf, &'static [u8])>,
 }
 
 impl Kindle {
     /// Takes the screen and the finger until it ends, and tells what happens.
-    /// Once the reader was answered, empties `starts` and has the `package` open as this
-    /// version does.
-    pub fn open(tell: &Tell, starts: Vec<PathBuf>, package: Option<PathBuf>) -> io::Result<Self> {
+    /// Once the reader was answered, empties `starts`, has the `package` open as this version
+    /// does, and the `extension` of KUAL show its menu.
+    pub fn open(
+        tell: &Tell,
+        starts: Vec<PathBuf>,
+        package: Option<&Path>,
+        extension: Option<&Path>,
+    ) -> io::Result<Self> {
+        let script = package.map(|package| (package.join("start.sh"), START));
+        let menu = extension.map(|extension| (extension.join("menu.json"), MENU));
         let screen = Screen::open()?;
         if let Err(error) = framework::stand_in() {
             warn!(%error, "the interface of the maker has no stand-in");
@@ -54,23 +61,23 @@ impl Kindle {
             system: System::start(grip, cover, tell)?,
             has_stayed_awake: None,
             starts,
-            package,
+            renewed: script.into_iter().chain(menu).collect(),
         })
     }
 }
 
-/// Puts this script in the package, if it has another. The one that runs goes on as it was.
-fn renew(package: &Path, script: &[u8]) -> io::Result<()> {
-    let file = package.join("start.sh");
-    if fs::read(&file)? == script {
+/// Has this file hold this, if it does not. A script that runs goes on as it was.
+fn renew(file: &Path, content: &[u8]) -> io::Result<()> {
+    if fs::read(file)? == content {
         return Ok(());
     }
-    let new = package.join("start.sh.new");
-    fs::write(&new, script)?;
+    let new = file.with_added_extension("new");
+    fs::write(&new, content)?;
     fs::set_permissions(&new, Permissions::from_mode(0o755))?;
     File::open(&new)?.sync_all()?;
     fs::rename(new, file)?;
-    File::open(package)?.sync_all()
+    file.parent()
+        .map_or(Ok(()), |directory| File::open(directory)?.sync_all())
 }
 
 /// Removes the files of a directory, for good even if the power goes.
@@ -162,6 +169,10 @@ impl Device for Kindle {
         self.system.bluetooth.play_sound();
     }
 
+    fn listen(&mut self, is_on: bool) {
+        self.system.bluetooth.listen(is_on);
+    }
+
     fn set_time(&mut self, time: Timestamp) {
         system::set_time(time);
     }
@@ -180,10 +191,10 @@ impl Device for Kindle {
                 warn!(%error, "this start counts as a failure");
             }
         }
-        if let Some(package) = self.package.take()
-            && let Err(error) = renew(&package, START)
-        {
-            warn!(%error, "Paper opens as the version of the package does");
+        for (file, content) in self.renewed.drain(..) {
+            if let Err(error) = renew(&file, content) {
+                warn!(%error, file = %file.display(), "this stays as the package has it");
+            }
         }
     }
 
@@ -216,12 +227,12 @@ mod tests {
     }
 
     #[test]
-    fn a_package_opens_as_the_version_that_runs() -> io::Result<()> {
+    fn a_file_follows_the_version_that_runs() -> io::Result<()> {
         let package = tempfile::tempdir()?;
         let file = package.path().join("start.sh");
         fs::write(&file, "of an older version")?;
         for _ in 0..2 {
-            renew(package.path(), b"of this one")?;
+            renew(&file, b"of this one")?;
             assert_eq!(fs::read(&file)?, b"of this one");
         }
         assert_eq!(fs::metadata(&file)?.permissions().mode() & 0o777, 0o755);

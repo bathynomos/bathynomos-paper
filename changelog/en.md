@@ -1,5 +1,13 @@
 # What is new
 
+## 0.9.0
+
+### Paper
+
+- The time you spend reading is kept day by day, on the device only. Settings, Reading turns that off or erases it.
+- A one-hour trial, on the card of the headphones, plays soft notes while the device seems to sleep.
+- Paper takes one line in KUAL, which holds all its entries.
+
 ## 0.8.0
 
 ### Paper

@@ -144,6 +144,8 @@ pub struct Bluetooth {
     pub found: Vec<Nearby>,
     /// From 1 to [`Device::most_volume`], while something is connected.
     pub volume: Option<u8>,
+    /// The hour of sound of [`Device::listen`] is under way.
+    pub is_listening: bool,
 }
 
 /// In the steps of the device, from 0 to [`Device::most_light`].
@@ -215,6 +217,8 @@ pub trait Device {
     fn set_volume(&mut self, step: u8);
     /// Plays a short sound, for the reader to hear where it comes from.
     fn play_sound(&mut self);
+    /// Plays for an hour, or ends that: a trial of how the device bears it.
+    fn listen(&mut self, is_on: bool);
     /// Has the device sleep now, which [`Event::Asleep`] tells.
     fn sleep(&mut self);
     /// Has it be awake, whatever it does.

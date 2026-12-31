@@ -18,6 +18,8 @@ mod framework;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod lipc;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
+mod listening;
+#[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod screen;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod system;
@@ -106,7 +108,8 @@ mod run {
         let hear: Tell = Arc::new(move |event| {
             hear.send(Some(event)).ok();
         });
-        let device = Kindle::open(&hear, Vec::new(), None).context("cannot take the screen")?;
+        let device =
+            Kindle::open(&hear, Vec::new(), None, None).context("cannot take the screen")?;
         let mut waiting = Waiting::start(device, words, &cli.kept)?;
         let _watch = lipc::watch(PORT, "usbUnconfigured", move |event| {
             if event.is_some() {
@@ -156,8 +159,10 @@ mod run {
         let hear: Tell = Arc::new(move |event| {
             events.send(Happening::Device(event)).ok();
         });
-        let device =
-            Kindle::open(&hear, cli.starts, cli.package).context("cannot take the screen")?;
+        // What is kept is in the extension, wherever the package opens from.
+        let extension = cli.package.as_ref().and(cli.kept.parent());
+        let device = Kindle::open(&hear, cli.starts, cli.package.as_deref(), extension)
+            .context("cannot take the screen")?;
         let gives_drive = follows_cable
             && Drive::find()
                 .inspect_err(|error| warn!(%error, "a computer cannot have the drive"))

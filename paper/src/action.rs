@@ -234,6 +234,8 @@ pub enum Devices {
     /// These are for the one that was chosen.
     Connect,
     PlaySound,
+    /// Starts the hour of sound, or ends it.
+    Listen,
     Disconnect,
     Forget,
 }

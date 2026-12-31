@@ -161,6 +161,8 @@ words! {
     bluetooth: "Bluetooth", "Bluetooth";
     not_turned_on: "Could not turn on", "Activation impossible";
     test_sound: "Test the sound", "Tester le son";
+    listen: "One-hour trial", "Essai d’une heure";
+    stop_listening: "End the trial", "Arrêter l’essai";
     disconnect: "Disconnect", "Déconnecter";
     connected: "Connected", "Connecté";
     not_connected: "Not connected", "Pas connecté";
@@ -344,6 +346,10 @@ words! {
     update_failed: "The new version could not be installed. Check the Wi-Fi, then try again.",
         "La nouvelle version n’a pas pu être installée. Vérifiez le Wi-Fi, puis réessayez.";
     printed: "Pages of the printed book", "Pages du livre imprimé";
+    keep_history: "Keep my history", "Garder l’historique";
+    erase_history: "Erase history", "Effacer l’historique";
+    erase_question: "Erase history?", "Effacer l’historique\u{a0}?";
+    erase: "Erase", "Effacer";
     link: "Link", "Relier";
     ask_address: "What is the address of your server?",
         "Quelle est l’adresse de votre serveur\u{a0}?";

@@ -2,23 +2,28 @@
   "items": [
     {
       "name": "BathynomOS Paper",
-      "action": "./start.sh",
-      "exitmenu": true
-    },
-    {
-      "name": "Open Paper as the Kindle starts",
-      "action": "./startup/install.sh",
-      "exitmenu": false
-    },
-    {
-      "name": "No longer open Paper as the Kindle starts",
-      "action": "./startup/remove.sh",
-      "exitmenu": false
-    },
-    {
-      "name": "Go back to the copied version of Paper",
-      "action": "./forget.sh",
-      "exitmenu": false
+      "items": [
+        {
+          "name": "Open Paper",
+          "action": "./start.sh",
+          "exitmenu": true
+        },
+        {
+          "name": "Open Paper as the Kindle starts",
+          "action": "./startup/install.sh",
+          "exitmenu": false
+        },
+        {
+          "name": "Stop opening Paper as the Kindle starts",
+          "action": "./startup/remove.sh",
+          "exitmenu": false
+        },
+        {
+          "name": "Undo the updates of Paper",
+          "action": "./forget.sh",
+          "exitmenu": false
+        }
+      ]
     }
   ]
 }

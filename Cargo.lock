@@ -183,7 +183,7 @@ dependencies = [
 
 [[package]]
 name = "bathynomos-ink"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "bathynomos-reader-core",
  "kurbo",
@@ -193,7 +193,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-kit"
 version = "0.4.5"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=d4d9cae5df976c1b1ff1e90a107c41088cf9e505#d4d9cae5df976c1b1ff1e90a107c41088cf9e505"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=dbb38b00f517789da256d31368bd2e1209165ab1#dbb38b00f517789da256d31368bd2e1209165ab1"
 dependencies = [
  "bathynomos-controller",
  "fs4",
@@ -216,7 +216,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-novel"
 version = "0.4.5"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=d4d9cae5df976c1b1ff1e90a107c41088cf9e505#d4d9cae5df976c1b1ff1e90a107c41088cf9e505"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=dbb38b00f517789da256d31368bd2e1209165ab1#dbb38b00f517789da256d31368bd2e1209165ab1"
 dependencies = [
  "hypher",
  "image",
@@ -230,7 +230,7 @@ dependencies = [
 
 [[package]]
 name = "bathynomos-paper"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "bathynomos-design",
@@ -256,7 +256,7 @@ dependencies = [
 
 [[package]]
 name = "bathynomos-paper-kindle"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "bathynomos-ink",
@@ -276,7 +276,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-reader-core"
 version = "0.4.5"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=d4d9cae5df976c1b1ff1e90a107c41088cf9e505#d4d9cae5df976c1b1ff1e90a107c41088cf9e505"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=dbb38b00f517789da256d31368bd2e1209165ab1#dbb38b00f517789da256d31368bd2e1209165ab1"
 dependencies = [
  "base64 0.22.1",
  "bathynomos-book-files",
@@ -308,7 +308,7 @@ dependencies = [
 [[package]]
 name = "bathynomos-reader-pdf"
 version = "0.4.5"
-source = "git+https://github.com/bathynomos/bathynomos-apps?rev=d4d9cae5df976c1b1ff1e90a107c41088cf9e505#d4d9cae5df976c1b1ff1e90a107c41088cf9e505"
+source = "git+https://github.com/bathynomos/bathynomos-apps?rev=dbb38b00f517789da256d31368bd2e1209165ab1#dbb38b00f517789da256d31368bd2e1209165ab1"
 dependencies = [
  "anyhow",
  "hayro",
@@ -1202,6 +1202,7 @@ dependencies = [
  "jiff-core",
  "jiff-static",
  "jiff-tzdb",
+ "jiff-tzdb-platform",
  "log",
  "portable-atomic",
  "portable-atomic-util",
@@ -1235,6 +1236,15 @@ name = "jiff-tzdb"
 version = "0.1.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0980fca2cc272465bd60e82397607ba9f33add9e48defd77923301bbd03808f2"
+
+[[package]]
+name = "jiff-tzdb-platform"
+version = "0.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "875a5a69ac2bab1a891711cf5eccbec1ce0341ea805560dcd90b7a2e925132e8"
+dependencies = [
+ "jiff-tzdb",
+]
 
 [[package]]
 name = "jni"
@@ -2753,7 +2763,7 @@ checksum = "ea6fc2961e4ef194dcbfe56bb845534d0dc8098940c7e5c012a258bfec6701bd"
 
 [[package]]
 name = "xtask"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
