@@ -5,7 +5,7 @@ use std::collections::{HashMap, VecDeque};
 use std::hash::Hash;
 use std::time::{Duration, Instant};
 
-use bathynomos_audio_core::downloads::Download;
+use bathynomos_audio_core::downloads::{Download, Progress};
 use bathynomos_reader_core::copies::Copy;
 use bathynomos_reader_core::shelf::Key;
 use bathynomos_reader_core::state::State;
@@ -100,7 +100,14 @@ impl Pace<String> {
         }
         // Those that are whole too: a song may come between two looks.
         let songs = albums.iter().flat_map(|it| &it.songs);
-        let known = songs.map(|it| (it.song.id.clone(), seconds(it).0));
+        let known = songs.map(|it| {
+            let there = match it.progress {
+                Progress::Done | Progress::Copying(_) => seconds(it).0,
+                // What it has already is only told once it goes on.
+                _ => self.known.get(&it.song.id).copied().unwrap_or(0),
+            };
+            (it.song.id.clone(), there)
+        });
         self.learn(known.collect(), now);
     }
 

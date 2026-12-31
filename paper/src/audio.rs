@@ -533,7 +533,9 @@ impl Audio {
         servers: impl Iterator<Item = &'a Account> + Clone,
         are_all: bool,
     ) {
-        self.servers.follow(servers, are_all);
+        if !self.servers.follow(servers, are_all) {
+            return;
+        }
         let is_left = |it: &mut Listening| !self.servers.have(it.songs());
         if self.listening.take_if(is_left).is_some() {
             self.over = None;

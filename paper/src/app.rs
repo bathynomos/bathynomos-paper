@@ -1809,14 +1809,15 @@ impl<D: Device> App<D> {
         *self.lists.open(listed) = List::default();
     }
 
-    /// Whether the library only shows what is on the device: what the reader chose, but
-    /// where there is no network to have the others.
+    /// Has the library and what is listened to show what they are to.
     fn tell_what_is_here(&mut self) {
         let is_only_here = self.is_only_here();
         self.browse.is_only_here = is_only_here;
         self.audio.browse_mut().is_only_here = is_only_here && self.audio.servers.are_any();
     }
 
+    /// Whether the library only shows what is on the device: what the reader chose, but
+    /// where there is no network to have the others.
     fn is_only_here(&self) -> bool {
         let is_away = self.now.status.network != Network::Connected;
         let is_chosen = self.chosen.options.is_only_here;

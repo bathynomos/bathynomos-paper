@@ -93,26 +93,25 @@ impl Reach {
         })
     }
 
-    /// Whether the cover that has this name is on the device.
-    pub fn has_cover(&self, name: &str) -> bool {
-        self.copies.cover(name).is_some()
+    /// The cover that has this name, if the device has it.
+    pub fn kept_cover(&self, name: &str) -> Option<Vec<u8>> {
+        if let Some(copy) = self.copies.cover(name) {
+            return fs::read(copy).ok();
+        }
+        // Its name changes with it.
+        self.server_of(name)?.covers?.kept(name)
     }
 
-    /// The cover that has this name; `None` when there is none.
-    pub fn cover(&self, name: &str) -> io::Result<Option<Vec<u8>>> {
-        if let Some(copy) = self.copies.cover(name) {
-            return fs::read(copy).map(Some);
-        }
+    /// The same from its server; `None` when there is none.
+    pub fn fetch_cover(&self, name: &str) -> io::Result<Option<Vec<u8>>> {
         let Some(Linked { server, covers, .. }) = self.server_of(name) else {
             return Ok(None);
         };
-        let asked = name.to_owned();
-        let ask = move || server.cover(&asked, COVER);
-        match covers {
-            Some(covers) => covers.get(name, ask),
-            None => ask(),
+        let cover = server.cover(name, COVER).map_err(io_error)?;
+        if let Some((covers, cover)) = covers.zip(cover.as_ref()) {
+            covers.put(name, cover);
         }
-        .map_err(io_error)
+        Ok(cover)
     }
 }
 
@@ -168,8 +167,9 @@ enum Order {
     /// Asks the servers what they have, for the time that has this number. What they
     /// tell comes by this way.
     Ask(u64, Sender<Order>),
-    /// What the server of this owner has, if it told it.
-    Told(String, Option<Vec<Song>>),
+    /// What the server of this owner has, if it told it, for the time that has this
+    /// number.
+    Told(String, u64, Option<Vec<Song>>),
 }
 
 pub struct Servers {
@@ -268,7 +268,7 @@ impl Servers {
             lists: lists.clone(),
             given: Arc::clone(&given),
             happen: happen.clone(),
-            asking: HashSet::new(),
+            asking: HashMap::new(),
             lacking: HashSet::new(),
         };
         thread::Builder::new()
@@ -311,16 +311,16 @@ impl Servers {
     }
 
     /// The reader has these servers from now on. What was copied of others goes away, if
-    /// these `are_all` those that they linked.
+    /// these `are_all` those that they linked. Tells whether they are others.
     pub fn follow<'a>(
         &mut self,
         servers: impl Iterator<Item = &'a bathynomos_reader_core::server::Account> + Clone,
         are_all: bool,
-    ) {
+    ) -> bool {
         let there = servers.filter_map(|it| Some((it.jellyfin()?, it)));
         let is_same = there.clone().map(|(it, _)| it);
         if !self.is_first && is_same.eq(self.known.iter().map(|it| &it.account)) {
-            return;
+            return false;
         }
         let known = there.map(|(account, of)| Known {
             account: account.clone(),
@@ -355,6 +355,7 @@ impl Servers {
         if is_new {
             self.ask();
         }
+        true
     }
 
     fn forget(&self, owner: &str) {
@@ -438,7 +439,8 @@ impl Servers {
 
     /// Whether all these servers are still linked, by their songs.
     pub fn have<'a>(&self, mut songs: impl Iterator<Item = &'a Song>) -> bool {
-        songs.all(|it| self.reach.server_of(&it.id).is_some())
+        let linked = lock(&self.reach.linked);
+        songs.all(|it| scope_of(&it.id).is_some_and(|its| linked.iter().any(|it| it.owner == its)))
     }
 
     /// Puts this album before the one that comes before it on its server.
@@ -574,8 +576,9 @@ struct Gathering {
     lists: Lists,
     given: Arc<Mutex<Option<Given>>>,
     happen: Sender<Happening>,
-    /// The owners of those that did not answer yet, and of those that failed to.
-    asking: HashSet<String>,
+    /// The owners of those that did not answer yet, with the last time that they were
+    /// asked, and of those that failed to.
+    asking: HashMap<String, u64>,
     lacking: HashSet<String>,
 }
 
@@ -587,12 +590,12 @@ impl Gathering {
                 Order::Gather => {}
                 Order::Ask(number, back) => {
                     round = number;
-                    self.ask(&back);
+                    self.ask(round, &back);
                 }
-                Order::Told(owner, told) => self.learn(owner, told),
+                Order::Told(owner, number, told) => self.learn(owner, number, told),
             }
             let linked: HashSet<_> = self.reach.linked().into_iter().map(|it| it.owner).collect();
-            self.asking.retain(|it| linked.contains(it));
+            self.asking.retain(|it, _| linked.contains(it));
             self.lacking.retain(|it| linked.contains(it));
             *lock(&self.given) = Some(Given {
                 records: self.gather(),
@@ -606,11 +609,9 @@ impl Gathering {
     }
 
     /// Asks each server for its list, all at once: one that says nothing holds no other.
-    fn ask(&mut self, back: &Sender<Order>) {
+    fn ask(&mut self, round: u64, back: &Sender<Order>) {
         for Linked { owner, server, .. } in self.reach.linked() {
-            if !self.asking.insert(owner.clone()) {
-                continue;
-            }
+            self.asking.insert(owner.clone(), round);
             let (asked, back) = (owner.clone(), back.clone());
             let thread = thread::Builder::new()
                 .name("list of a server".to_owned())
@@ -620,16 +621,20 @@ impl Gathering {
                         warn!(%error, "a server does not tell what it has");
                     });
                     // The application may have ended.
-                    back.send(Order::Told(asked, told.ok())).ok();
+                    back.send(Order::Told(asked, round, told.ok())).ok();
                 });
             if let Err(error) = thread {
                 warn!(%error, "a server is not asked what it has");
-                self.learn(owner, None);
+                self.learn(owner, round, None);
             }
         }
     }
 
-    fn learn(&mut self, owner: String, told: Option<Vec<Song>>) {
+    fn learn(&mut self, owner: String, round: u64, told: Option<Vec<Song>>) {
+        // It was asked again since, by another way or with another key.
+        if self.asking.get(&owner) != Some(&round) {
+            return;
+        }
         self.asking.remove(&owner);
         match told {
             Some(songs) => {
