@@ -444,17 +444,21 @@ impl Audio {
             match there {
                 Some(stop) if there_at > here_at => {
                     let listening = self.listening.as_mut().filter(|it| it.is_of(book));
+                    let is_same = |it: &Listening| it.book.is_same(&book.book);
                     let can_follow =
-                        |it: &&mut Listening| it.is_to_follow() && it.book.is_same(&book.book);
-                    if listening.as_ref().is_some_and(|it| !can_follow(it)) {
+                        |it: &Listening| it.is_to_follow() && (is_same(it) || !it.is_playing());
+                    if listening.as_deref().is_some_and(|it| !can_follow(it)) {
                         continue;
                     }
                     // The file where it is may still come.
                     let Some(place) = place_of(book, stop) else {
                         continue;
                     };
-                    if let Some(listening) = listening {
-                        listening.follow(&place);
+                    match listening {
+                        Some(listening) if is_same(listening) => listening.follow(&place),
+                        // Its server has other files since then: it starts again on them.
+                        Some(_) => (self.listening, self.over) = (None, None),
+                        None => {}
                     }
                     self.bookmarks.keep(book, place);
                 }
@@ -895,8 +899,11 @@ impl Audio {
     pub fn play(&mut self) {
         if let Some(listening) = &mut self.listening {
             listening.play();
-            // They may have gone on from another device since.
-            self.servers.ask_places(&listening.now().0);
+            let record = &listening.now().0;
+            if record.kind == Kind::Audiobook {
+                // They may have gone on from another device since.
+                self.servers.ask_places(record);
+            }
         }
     }
 

@@ -74,8 +74,14 @@ impl Listening {
             Sound::Here(file) => Arc::new(file.clone()) as Arc<dyn Source>,
             Sound::Far(song) => reach.source(&song.id),
         });
-        let book = queue.iter().map(|(it, at)| it.book.files()[*at].clone());
-        let book = Book::new(book.collect());
+        let book = match &queue[0].0 {
+            // All of it is played, and it knows what it lacks.
+            record if record.kind == Kind::Audiobook => record.book.clone(),
+            _ => {
+                let songs = queue.iter().map(|(it, at)| it.book.files()[*at].clone());
+                Book::new(songs.collect())
+            }
+        };
         let player = Player::new(files.collect(), start, output, tell)?;
         Ok(Self {
             queue,
@@ -289,7 +295,7 @@ impl Listening {
         }
         let told = self.told();
         let mut place = self.book.place(told.file, told.at, self.date())?;
-        place.is_finished |= told.state == State::Over;
+        place.is_finished |= told.state == State::Over && self.book.ends_here();
         Some(place)
     }
 }
