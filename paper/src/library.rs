@@ -9,6 +9,14 @@ use bathynomos_reader_core::shelf::{Kind, Series};
 use bathynomos_reader_core::state::State;
 use serde::{Deserialize, Serialize};
 
+/// Whether books can come from a server.
+pub fn has_servers(state: &State) -> bool {
+    state
+        .servers()
+        .iter()
+        .any(|(_, server)| server.account.kind.has_books())
+}
+
 /// Which series are shown.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Shown {

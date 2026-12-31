@@ -7,6 +7,9 @@ use bathynomos_design::icons;
 pub const VIEW: f32 = icons::VIEW_BOX_SIZE as f32;
 
 const ARROW_BACK: &str = include_str!("../assets/phosphor/arrow-counter-clockwise-bold.svg");
+const BATTERY_EMPTY: &str = include_str!("../assets/phosphor/battery-empty-fill.svg");
+const BATTERY_HIGH: &str = include_str!("../assets/phosphor/battery-high-fill.svg");
+const BATTERY_MEDIUM: &str = include_str!("../assets/phosphor/battery-medium-fill.svg");
 const BLUETOOTH: &str = include_str!("../assets/phosphor/bluetooth-bold.svg");
 const BOOK_OPEN: &str = include_str!("../assets/phosphor/book-open-bold.svg");
 const CAR: &str = include_str!("../assets/phosphor/car-profile-bold.svg");
@@ -33,6 +36,9 @@ const VOLUME: &str = include_str!("../assets/phosphor/speaker-high-bold.svg");
 pub fn path(name: &str) -> &'static str {
     match name {
         "arrow-counter-clockwise" => path_data(ARROW_BACK),
+        "battery-empty" => path_data(BATTERY_EMPTY),
+        "battery-high" => path_data(BATTERY_HIGH),
+        "battery-medium" => path_data(BATTERY_MEDIUM),
         "bluetooth" => path_data(BLUETOOTH),
         "book-open" => path_data(BOOK_OPEN),
         "car-profile" => path_data(CAR),
@@ -70,6 +76,12 @@ mod tests {
     #[test]
     fn the_icons_of_the_screens_have_a_path() {
         for name in [
+            "battery-charging",
+            "battery-empty",
+            "battery-full",
+            "battery-high",
+            "battery-low",
+            "battery-medium",
             "bluetooth",
             "book-open",
             "car-profile",

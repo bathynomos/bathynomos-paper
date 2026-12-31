@@ -15,6 +15,7 @@ use super::parts::{
 };
 use crate::action::{Action, Audio as Listen, Tab};
 use crate::audio::Started;
+use crate::library;
 use crate::paint::{BUTTON, FADED, Painter, Pill, SIDE, Size};
 use crate::pictures::Seen;
 use crate::status;
@@ -57,7 +58,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     {
         return tell(paint, paint.px(480), &trouble, Action::Choose(0, 0));
     }
-    if rows.is_empty() && audiobooks.is_empty() && !scene.state.servers().is_empty() {
+    if rows.is_empty() && audiobooks.is_empty() && library::has_servers(scene.state) {
         let nothing = Trouble {
             title: scene.words.nothing_started.to_owned(),
             detail: "",

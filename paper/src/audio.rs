@@ -4,6 +4,7 @@
 mod covers;
 mod far;
 mod files;
+pub mod guest;
 mod listening;
 mod servers;
 
@@ -19,6 +20,8 @@ use std::{io, mem};
 use bathynomos_audio_core::book::{self, Book, Bookmark};
 use bathynomos_audio_core::downloads::Progress;
 use bathynomos_audio_core::library as library_of_servers;
+use bathynomos_audio_core::server::Stop;
+use bathynomos_audio_core::server::scoped::scope_of;
 use bathynomos_kit::covers::AccountCovers;
 use bathynomos_kit::files as kept_files;
 use bathynomos_reader_core::server::Account;
@@ -28,6 +31,7 @@ use tracing::warn;
 
 use crate::app::Happening;
 use crate::audio::covers::Covers;
+use crate::audio::listening::now_after;
 pub use crate::audio::listening::{Listening, Song};
 use crate::audio::servers::Reach;
 pub use crate::audio::servers::{Coming, Servers, part};
@@ -126,18 +130,21 @@ impl Bookmarks {
         }
     }
 
-    pub fn keep(&mut self, book: &Record, place: book::Place) {
+    /// Tells whether it is another place than the one that was kept, or a later time.
+    pub fn keep(&mut self, book: &Record, place: book::Place) -> bool {
         // Nothing here plays faster yet.
         let bookmark = Bookmark { place, speed: 1.0 };
         let is_same = |it: &book::Place| {
             let place = &bookmark.place;
-            (&it.file, it.at, it.is_finished) == (&place.file, place.at, place.is_finished)
+            it.heard >= place.heard
+                && (&it.file, it.at, it.is_finished) == (&place.file, place.at, place.is_finished)
         };
         if self.of(book).is_some_and(is_same) {
-            return;
+            return false;
         }
         self.kept.insert(book.id.clone(), bookmark);
         self.write();
+        true
     }
 
     fn write(&self) {
@@ -256,6 +263,31 @@ pub struct Started {
     /// How much of it was, from 0 to 1.
     pub share: f64,
     pub left: Duration,
+}
+
+/// Where a server says that the listener is in a book, if its file is there.
+fn place_of(book: &Record, stop: &Stop) -> Option<book::Place> {
+    let at = if stop.is_finished {
+        book.book.length()
+    } else {
+        stop.at
+    };
+    let place = book.book.place_at(at, stop.heard)?;
+    Some(book::Place {
+        is_finished: stop.is_finished,
+        ..place
+    })
+}
+
+/// Where the listener is in a book, for the server that has it.
+fn stop_of(book: &Record, place: &book::Place) -> Option<Stop> {
+    Some(Stop {
+        shelf: book.songs().next()?.shelf.clone(),
+        at: book.book.heard(place)?,
+        length: book.book.length(),
+        is_finished: place.is_finished,
+        heard: place.heard,
+    })
 }
 
 /// All that is in a record, in its order.
@@ -383,7 +415,7 @@ impl Audio {
 
     /// Before it is drawn: what was found since the last time is there from now on.
     pub fn settle(&mut self) {
-        let given = self.servers.take();
+        let (given, stops) = self.servers.take().unzip();
         let (books, music) = given.map_or((None, None), |records| {
             let is_book = |it: &Arc<Record>| it.kind == Kind::Audiobook;
             let (books, music) = records.into_iter().partition(is_book);
@@ -391,6 +423,53 @@ impl Audio {
         });
         self.audiobooks.settle(books);
         self.music.settle(music);
+        for (owner, stops) in stops.unwrap_or_default() {
+            self.follow_places(&owner, &stops);
+        }
+    }
+
+    /// The last place of a book wins, whatever the device: the listener goes to those that
+    /// this server knows, and tells it the others.
+    fn follow_places(&mut self, owner: &str, stops: &[Stop]) {
+        for book in &self.audiobooks.afar {
+            let shelf = book.songs().next().map(|it| &*it.shelf);
+            let Some(shelf) = shelf.filter(|it| scope_of(it) == Some(owner)) else {
+                continue;
+            };
+            let there = stops.iter().find(|it| it.shelf == shelf);
+            let here = self.bookmarks.of(book);
+            // A server does not tell less than a millisecond.
+            let there_at = there.map(|it| it.heard.as_millisecond());
+            let here_at = here.map(|it| it.heard.as_millisecond());
+            match there {
+                Some(stop) if there_at > here_at => {
+                    let listening = self.listening.as_mut().filter(|it| it.is_of(book));
+                    let is_same = |it: &Listening| it.book.is_same(&book.book);
+                    let can_follow =
+                        |it: &Listening| it.is_to_follow() && (is_same(it) || !it.is_playing());
+                    if listening.as_deref().is_some_and(|it| !can_follow(it)) {
+                        continue;
+                    }
+                    // The file where it is may still come.
+                    let Some(place) = place_of(book, stop) else {
+                        continue;
+                    };
+                    match listening {
+                        Some(listening) if is_same(listening) => listening.follow(&place),
+                        // Its server has other files since then: it starts again on them.
+                        Some(_) => (self.listening, self.over) = (None, None),
+                        None => {}
+                    }
+                    self.bookmarks.keep(book, place);
+                }
+                _ if here_at > there_at => {
+                    if let Some(stop) = here.and_then(|it| stop_of(book, it)) {
+                        self.servers.tell(stop);
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     /// Whether those of the kind that is seen are looked for, and none is there yet.
@@ -401,7 +480,7 @@ impl Audio {
 
     /// Whether the servers can have some of the kind that is seen.
     pub fn has_servers(&self) -> bool {
-        self.kind == Kind::Music && self.servers.are_any()
+        self.servers.have_some(self.kind)
     }
 
     /// Whether there is none of the kind that is seen.
@@ -557,16 +636,24 @@ impl Audio {
             return;
         };
         self.listening.take_if(|it| it.is_of(&book));
+        let now = now_after(self.bookmarks.of(&book).map(|it| it.heard));
         let last = book.book.files().iter().enumerate().next_back();
-        let end = last.and_then(|(at, it)| book.book.place(at, it.length, Timestamp::now()));
-        match end.filter(|_| is_heard) {
-            Some(end) => {
-                let place = book::Place {
-                    is_finished: true,
-                    ..end
-                };
-                self.bookmarks.keep(&book, place);
-            }
+        let end = last.and_then(|(at, it)| book.book.place(at, it.length, now));
+        let start = book.book.place(0, Duration::ZERO, now);
+        // Its server has to know that it starts again.
+        let is_told = book.songs().next().is_some();
+        match if is_heard {
+            end
+        } else {
+            start.filter(|_| is_told)
+        } {
+            Some(place) => self.keep(
+                &book,
+                book::Place {
+                    is_finished: is_heard,
+                    ..place
+                },
+            ),
             None => self.bookmarks.forget(&book),
         }
     }
@@ -669,14 +756,17 @@ impl Audio {
             return Chosen::Gone;
         };
         let place = self.bookmarks.of(&book);
+        let since = place.map(|it| it.heard);
         let start = place.map_or((0, Duration::ZERO), |place| book.book.resume(place));
         let wanted = chapter.and_then(|it| book.book.chapters().get(it));
         let first = wanted.map_or(start.0, |it| it.file);
         if self.is_away && !self.is_heard_from_here(&(Arc::clone(&book), first)) {
             return Chosen::Away;
         }
-        let is_listened = self.listening.as_ref().is_some_and(|it| it.is_of(&book));
-        if !is_listened && !self.start(queue_of(&book).collect(), start) {
+        let is_listened = |it: &Listening| it.is_of(&book) && it.book.is_same(&book.book);
+        if !self.listening.as_ref().is_some_and(is_listened)
+            && !self.start(queue_of(&book).collect(), start, since)
+        {
             return Chosen::Gone;
         }
         if let Some((listening, chapter)) = self.listening.as_mut().zip(chapter) {
@@ -732,7 +822,7 @@ impl Audio {
         }
         if let Some(listening) = self.listening.as_mut().filter(|it| it.is_queue(&queue)) {
             listening.go_to_chapter(at);
-        } else if !self.start(queue, (at, Duration::ZERO)) {
+        } else if !self.start(queue, (at, Duration::ZERO), None) {
             return Chosen::Gone;
         }
         self.over = Some(Over::Player);
@@ -740,13 +830,18 @@ impl Audio {
     }
 
     /// Listens to these from there, in place of what was listened to.
-    fn start(&mut self, queue: Vec<Song>, start: (usize, Duration)) -> bool {
+    fn start(
+        &mut self,
+        queue: Vec<Song>,
+        start: (usize, Duration),
+        since: Option<Timestamp>,
+    ) -> bool {
         let Some(output) = self.output.clone() else {
             return false;
         };
         self.keep_place();
         let reach = self.servers.reach();
-        match Listening::new(queue, start, reach, output, self.happen.clone()) {
+        match Listening::new(queue, start, since, reach, output, self.happen.clone()) {
             Ok(listening) => {
                 self.listening = Some(listening);
                 true
@@ -800,12 +895,35 @@ impl Audio {
         }
     }
 
+    /// Plays what is listened to, once more or for the first time.
+    pub fn play(&mut self) {
+        if let Some(listening) = &mut self.listening {
+            listening.play();
+            let record = &listening.now().0;
+            if record.kind == Kind::Audiobook {
+                // They may have gone on from another device since.
+                self.servers.ask_places(record);
+            }
+        }
+    }
+
     pub fn keep_place(&mut self) {
         self.kept = Instant::now();
-        if let Some(listening) = &self.listening
+        if let Some(listening) = &mut self.listening
             && let Some(place) = listening.place()
         {
-            self.bookmarks.keep(&listening.now().0, place);
+            listening.is_kept(place.heard);
+            let book = Arc::clone(&listening.now().0);
+            self.keep(&book, place);
+        }
+    }
+
+    fn keep(&mut self, book: &Record, place: book::Place) {
+        let stop = stop_of(book, &place);
+        if self.bookmarks.keep(book, place)
+            && let Some(stop) = stop
+        {
+            self.servers.tell(stop);
         }
     }
 

@@ -1,5 +1,14 @@
 # What is new
 
+## 0.15.0
+
+31 December 2026
+
+### Paper
+
+- The audiobooks of your Audiobookshelf server are in the Audio tab: listen to them from there, or download them to listen without Wi-Fi.
+- Your place in each book follows you from one device to the other.
+
 ## 0.14.0
 
 31 December 2026

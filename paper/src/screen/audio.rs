@@ -167,14 +167,19 @@ fn nothing(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     }
     let is_music = scene.audio.kind == Kind::Music;
     let link = label(words.link_a_server, true);
-    let (title, lines, button) = match (is_music, servers.are_any()) {
+    let (title, lines, button) = match (is_music, scene.audio.has_servers()) {
         (true, false) => (
             words.no_music,
             &[words.link_jellyfin, words.or_copy_music][..],
             Some(link),
         ),
         (true, true) => (words.no_music, &[words.how_to_hear][..], None),
-        (false, _) => (words.no_audiobook, &[words.how_to_listen][..], None),
+        (false, false) => (
+            words.no_audiobook,
+            &[words.link_audiobookshelf, words.or_copy_audiobooks][..],
+            Some(link),
+        ),
+        (false, true) => (words.no_audiobook, &[words.how_to_listen][..], None),
     };
     let screen = paint.canvas.bounds();
     let (heading, body) = (

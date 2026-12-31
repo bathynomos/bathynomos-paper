@@ -8,7 +8,7 @@
 
 </div>
 
-BathynomOS Paper takes the place of the interface of an e-reader. It opens your comics and your novels (CBZ, CBR, PDF, EPUB) from its own memory or from your Komga, Kavita, Jellyfin or OPDS server, without a store and without an account.
+BathynomOS Paper takes the place of the interface of an e-reader. It opens your comics and your novels (CBZ, CBR, PDF, EPUB) from its own memory or from your Komga, Kavita, Jellyfin, Audiobookshelf or OPDS server, without a store and without an account.
 
 It runs above the system that the maker installed: the kernel, the boot loader and the maker's own files stay as they are, and leaving brings the usual interface back.
 

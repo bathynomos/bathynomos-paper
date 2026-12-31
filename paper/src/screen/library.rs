@@ -88,7 +88,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, grid: &Grid)
         return of_author(paint, scene, all, author);
     }
     choices(paint, scene);
-    let has_servers = !scene.state.servers().is_empty();
+    let has_servers = library::has_servers(scene.state);
     ways::draw(paint, (scene.browse, ways::Of::Library), has_servers, words);
     let shelves = Shelves::of(scene.browse, all);
     if shelves.len() == 0 {

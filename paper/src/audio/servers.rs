@@ -10,22 +10,22 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use bathynomos_audio_core::book::{Book, File};
+use bathynomos_audio_core::book::Book;
 use bathynomos_audio_core::downloads::{Copies, Download, Downloads, Progress};
 use bathynomos_audio_core::library::{self, Album, Library, Song};
 use bathynomos_audio_core::server::account::Account;
 use bathynomos_audio_core::server::keys::Keyring;
 use bathynomos_audio_core::server::scoped::scope_of;
-use bathynomos_audio_core::server::{Error, Server, Trouble};
+use bathynomos_audio_core::server::{Error, Server, Stop, Trouble, audiobookshelf};
 use bathynomos_kit::covers::{AccountCovers, Covers};
+use bathynomos_kit::files;
 use bathynomos_kit::servers::Account as _;
-use bathynomos_kit::{files, jellyfin};
 use bathynomos_reader_core::shelves::Shelves;
 use bathynomos_sound::{Leave, Source, Stream};
 use tracing::warn;
 
-use super::far;
 use super::{Kind, Record, Sound};
+use super::{far, guest};
 use crate::app::Happening;
 
 /// The list of a server is not asked again before this long.
@@ -46,7 +46,7 @@ struct Linked {
 /// What a server is linked with, and its owner among the shelves.
 #[derive(PartialEq)]
 struct Known {
-    account: jellyfin::Account,
+    account: Account,
     reader: String,
 }
 
@@ -159,7 +159,11 @@ struct Given {
     is_asking: bool,
     /// Some of them did not, the last time.
     is_lacking: bool,
+    /// Where the listener is in the books of those that told it, by their owners.
+    stops: Stops,
 }
+
+pub type Stops = HashMap<String, Vec<Stop>>;
 
 enum Order {
     /// Gathers what is known already.
@@ -170,6 +174,8 @@ enum Order {
     /// What the server of this owner has, if it told it, for the time that has this
     /// number.
     Told(String, u64, Option<Vec<Song>>),
+    /// Where the listener is in the books of this owner.
+    Placed(String, Vec<Stop>),
 }
 
 pub struct Servers {
@@ -183,6 +189,8 @@ pub struct Servers {
     /// What was gathered since it was last taken.
     given: Arc<Mutex<Option<Given>>>,
     order: Sender<Order>,
+    /// Where the listener stops, for each server to know it, by its owner.
+    tellers: HashMap<String, Sender<Stop>>,
     asked: Option<Instant>,
     /// How many times they were asked.
     round: u64,
@@ -239,6 +247,7 @@ impl Servers {
     /// known of them is in `kept`.
     pub fn new(
         shelves: Arc<Shelves>,
+        keys: Keyring,
         kept: &Path,
         covers: Option<Arc<Covers>>,
         happen: &Sender<Happening>,
@@ -249,7 +258,7 @@ impl Servers {
             let owner = lock(&known).get(address).cloned();
             shelves.agent(&owner.unwrap_or_default())
         };
-        let keys = Keyring::new(kept.join("keys")).through(Arc::new(agent_of));
+        let keys = keys.through(Arc::new(agent_of));
         let downloads = Downloads::new(kept.join("downloads-of-audio"), COVER, keys);
         let tell = happen.clone();
         downloads.watch(move || {
@@ -283,6 +292,7 @@ impl Servers {
             lists,
             given,
             order,
+            tellers: HashMap::new(),
             asked: None,
             round: 0,
             is_asking: false,
@@ -310,25 +320,73 @@ impl Servers {
         !self.known.is_empty()
     }
 
+    /// Whether some of them can have these: an Audiobookshelf has no music.
+    pub fn have_some(&self, kind: Kind) -> bool {
+        self.known.iter().any(|it| {
+            let is_of_books = it.account.server == audiobookshelf::NAME;
+            is_of_books == (kind == Kind::Audiobook)
+        })
+    }
+
+    /// Tells the server that has this book where the listener is in it. It is told again
+    /// once it answers, if it does not now.
+    pub fn tell(&mut self, stop: Stop) {
+        let Some(owner) = scope_of(&stop.shelf) else {
+            return;
+        };
+        if !self.tellers.contains_key(owner) {
+            let (teller, stops) = mpsc::channel();
+            let reach = self.reach.clone();
+            let told = thread::Builder::new()
+                .name("places in audiobooks".to_owned())
+                .spawn(move || tell_places(&reach, &stops));
+            if let Err(error) = told {
+                warn!(%error, "a server is not told where the listener is");
+                return;
+            }
+            self.tellers.insert(owner.to_owned(), teller);
+        }
+        // Its thread ends after this, if at all.
+        self.tellers[owner].send(stop).ok();
+    }
+
+    /// Asks the server that has this book where the listener is, if one does.
+    pub fn ask_places(&self, book: &Record) {
+        let linked = book
+            .songs()
+            .next()
+            .and_then(|it| self.reach.server_of(&it.id));
+        if let Some(Linked { owner, server, .. }) = linked {
+            let back = self.order.clone();
+            let asked = thread::Builder::new()
+                .name("places of a server".to_owned())
+                .spawn(move || give_places(&*server, owner, &back));
+            if let Err(error) = asked {
+                warn!(%error, "a server is not asked where the listener is");
+            }
+        }
+    }
+
     /// The reader has these servers from now on. What was copied of others goes away, if
     /// these `are_all` those that they linked. Tells whether they are others.
     pub fn follow<'a>(
         &mut self,
-        servers: impl Iterator<Item = &'a bathynomos_reader_core::server::Account> + Clone,
+        servers: impl Iterator<Item = &'a bathynomos_reader_core::server::Account>,
         are_all: bool,
     ) -> bool {
-        let there = servers.filter_map(|it| Some((it.jellyfin()?, it)));
-        let is_same = there.clone().map(|(it, _)| it);
-        if !self.is_first && is_same.eq(self.known.iter().map(|it| &it.account)) {
-            return false;
-        }
-        let known = there.map(|(account, of)| Known {
-            account: account.clone(),
-            reader: of.owner(),
+        let known = servers.filter_map(|it| {
+            let of_books = it.jellyfin().cloned().map(Account::from);
+            let account = of_books.or_else(|| guest::account_of(it.key_of_guest()?));
+            Some(Known {
+                account: account?,
+                reader: it.owner(),
+            })
         });
         let known: Vec<Known> = known.collect();
-        let accounts = known.iter().map(|it| Account::from(it.account.clone()));
-        let accounts: Vec<Account> = accounts.collect();
+        if !self.is_first && known == self.known {
+            return false;
+        }
+        let accounts: Vec<Account> = known.iter().map(|it| it.account.clone()).collect();
         let addresses = accounts.iter().zip(&known);
         *lock(&self.owners) = addresses
             .map(|(it, known)| (it.address.clone(), known.reader.clone()))
@@ -347,6 +405,17 @@ impl Servers {
             if accounts.iter().all(|it| it.owner() != left.owner) {
                 self.forget(&left.owner);
             }
+        }
+        self.tellers
+            .retain(|owner, _| accounts.iter().any(|it| it.owner() == *owner));
+        let is_left = |it: &Known| {
+            accounts
+                .iter()
+                .all(|other| other.owner() != it.account.owner())
+        };
+        for left in std::mem::take(&mut self.known).into_iter().filter(is_left) {
+            // Nothing leads to its server any more: only what the device has goes away.
+            drop(left.account.sign_out(self.downloads.keys()));
         }
         // One that was just linked is asked at once, the others once they are looked at.
         let is_new = !self.is_first && !known.is_empty();
@@ -393,13 +462,13 @@ impl Servers {
     }
 
     /// Takes what was gathered since the last time.
-    pub fn take(&mut self) -> Option<Vec<Arc<Record>>> {
+    pub fn take(&mut self) -> Option<(Vec<Arc<Record>>, Stops)> {
         let given = lock(&self.given).take()?;
         let songs = given.records.iter().flat_map(|it| it.songs());
         self.gathered = songs.map(|it| it.id.clone()).collect();
         self.is_asking = given.is_asking || given.round < self.round;
         self.is_lacking = given.is_lacking;
-        Some(given.records)
+        Some((given.records, given.stops))
     }
 
     pub fn is_asking(&self) -> bool {
@@ -571,6 +640,34 @@ pub fn part(download: &Download) -> f64 {
     }
 }
 
+/// Asks where the listener is, and gives it once it is told.
+fn give_places(server: &dyn Server, owner: String, back: &Sender<Order>) {
+    match server.stops() {
+        // The application may have ended.
+        Ok(stops) => {
+            back.send(Order::Placed(owner, stops)).ok();
+        }
+        Err(error) => warn!(%error, "a server does not tell where the listener is"),
+    }
+}
+
+/// Tells a server the last of the places that are to be told.
+fn tell_places(reach: &Reach, stops: &Receiver<Stop>) {
+    while let Ok(first) = stops.recv() {
+        let mut last = HashMap::new();
+        for stop in [first].into_iter().chain(stops.try_iter()) {
+            last.insert(stop.shelf.clone(), stop);
+        }
+        for stop in last.into_values() {
+            if let Some(Linked { server, .. }) = reach.server_of(&stop.shelf)
+                && let Err(error) = server.stop_at(&stop)
+            {
+                warn!(%error, "a server is not told where the listener is");
+            }
+        }
+    }
+}
+
 struct Gathering {
     reach: Reach,
     lists: Lists,
@@ -586,6 +683,7 @@ impl Gathering {
     fn run(mut self, orders: &Receiver<Order>) {
         let mut round = 0;
         for order in orders {
+            let mut stops = Stops::new();
             match order {
                 Order::Gather => {}
                 Order::Ask(number, back) => {
@@ -593,16 +691,27 @@ impl Gathering {
                     self.ask(round, &back);
                 }
                 Order::Told(owner, number, told) => self.learn(owner, number, told),
+                Order::Placed(owner, told) => {
+                    stops.insert(owner, told);
+                }
             }
             let linked: HashSet<_> = self.reach.linked().into_iter().map(|it| it.owner).collect();
             self.asking.retain(|it, _| linked.contains(it));
             self.lacking.retain(|it| linked.contains(it));
-            *lock(&self.given) = Some(Given {
-                records: self.gather(),
+            let records = self.gather();
+            let mut given = lock(&self.given);
+            // Those that nobody took yet still hold.
+            for (owner, before) in given.take().into_iter().flat_map(|it| it.stops) {
+                stops.entry(owner).or_insert(before);
+            }
+            *given = Some(Given {
+                records,
                 round,
                 is_asking: !self.asking.is_empty(),
                 is_lacking: !self.lacking.is_empty(),
+                stops,
             });
+            drop(given);
             // The application may have ended.
             self.happen.send(Happening::Audio).ok();
         }
@@ -620,8 +729,12 @@ impl Gathering {
                     let told = told.inspect_err(|error| {
                         warn!(%error, "a server does not tell what it has");
                     });
+                    let has_told = told.is_ok();
                     // The application may have ended.
-                    back.send(Order::Told(asked, round, told.ok())).ok();
+                    back.send(Order::Told(asked.clone(), round, told.ok())).ok();
+                    if has_told {
+                        give_places(&*server, asked, &back);
+                    }
                 });
             if let Err(error) = thread {
                 warn!(%error, "a server is not asked what it has");
@@ -680,18 +793,8 @@ fn records(songs: Vec<Song>) -> Vec<Record> {
 
 fn record(album: Album, kind: Kind) -> Record {
     let added = album.songs.iter().filter_map(|it| it.added).max();
-    let songs = album.songs.iter();
-    let by = songs.clone().find_map(|it| it.album_artist.clone());
-    let files = songs.map(|song| {
-        let marks = song.in_book.as_ref().map(|it| it.marks.clone());
-        File {
-            id: song.id.clone(),
-            title: song.title.clone(),
-            length: song.length,
-            marks: marks.unwrap_or_default(),
-        }
-    });
-    let book = Book::new(files.collect());
+    let by = album.songs.iter().find_map(|it| it.album_artist.clone());
+    let book = Book::from(&album);
     // Songs outside any album.
     let title = match &album.songs[..] {
         [song] => Some(song.title.clone()),

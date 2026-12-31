@@ -19,6 +19,16 @@ use crate::player::{Output, Player, State, Told};
 /// The previous chapter is that one only near the start of a chapter, which is played
 /// again from further.
 const START: Duration = Duration::from_secs(5);
+/// A book that goes on is still at its former place for this long: a later one, from
+/// another device, may only be learnt meanwhile.
+const HASTE: Duration = Duration::from_secs(30);
+
+/// Now, for a place that replaces the one of that time: the clock of the device that told
+/// it may be ahead.
+pub fn now_after(before: Option<Timestamp>) -> Timestamp {
+    let now = Timestamp::now();
+    before.map_or(now, |it| now.max(it + Duration::from_millis(1)))
+}
 
 /// A file of a record.
 pub type Song = (Arc<Record>, usize);
@@ -30,15 +40,25 @@ pub struct Listening {
     pub book: Book,
     player: Player,
     timer: Option<Timer>,
+    /// When the listener was at the last place that is known.
+    since: Option<Timestamp>,
+    /// When it last went on.
+    resumed: Option<Instant>,
+    /// It was heard since its place was kept.
+    is_heard: bool,
+    /// The listener chose another place since then.
+    is_moved: bool,
     /// The volume is in the place of the bar of the chapter.
     pub is_volume_open: bool,
 }
 
 impl Listening {
-    /// Ready to play them from this place of this one.
+    /// Ready to play them from this place of this one, where the listener was at the time
+    /// that `since` tells.
     pub fn new(
         queue: Vec<Song>,
         start: (usize, Duration),
+        since: Option<Timestamp>,
         reach: &Reach,
         output: Arc<dyn Output>,
         happen: Sender<Happening>,
@@ -54,14 +74,24 @@ impl Listening {
             Sound::Here(file) => Arc::new(file.clone()) as Arc<dyn Source>,
             Sound::Far(song) => reach.source(&song.id),
         });
-        let book = queue.iter().map(|(it, at)| it.book.files()[*at].clone());
-        let book = Book::new(book.collect());
+        let book = match &queue[0].0 {
+            // All of it is played, and it knows what it lacks.
+            record if record.kind == Kind::Audiobook => record.book.clone(),
+            _ => {
+                let songs = queue.iter().map(|(it, at)| it.book.files()[*at].clone());
+                Book::new(songs.collect())
+            }
+        };
         let player = Player::new(files.collect(), start, output, tell)?;
         Ok(Self {
             queue,
             book,
             player,
             timer: None,
+            since,
+            resumed: None,
+            is_heard: false,
+            is_moved: false,
             is_volume_open: false,
         })
     }
@@ -106,7 +136,9 @@ impl Listening {
         self.told().state == State::Playing
     }
 
-    pub fn play(&self) {
+    pub fn play(&mut self) {
+        self.resumed = Some(Instant::now());
+        self.is_heard = true;
         self.player.play();
     }
 
@@ -139,6 +171,7 @@ impl Listening {
 
     pub fn go_to_chapter(&mut self, chapter: usize) {
         if let Some(it) = self.book.chapters().get(chapter) {
+            self.is_moved = true;
             self.go(it.file, it.start);
         }
     }
@@ -159,7 +192,46 @@ impl Listening {
             // Its very end is the next one.
             let most = it.length.saturating_sub(Duration::from_secs(1));
             let to = it.start + it.length.mul_f64(share.clamp(0.0, 1.0)).min(most);
-            self.go(it.file, to);
+            let file = it.file;
+            self.is_moved = true;
+            self.go(file, to);
+        }
+    }
+
+    /// The listener was there at that time, on another device: the book goes on from it,
+    /// but one that they finished stays where it is.
+    pub fn follow(&mut self, place: &Place) {
+        if !place.is_finished {
+            let (file, at) = self.book.resume(place);
+            self.go(file, at);
+        }
+        (self.since, self.resumed) = (Some(place.heard), Some(Instant::now()));
+        self.is_heard = self.is_playing();
+    }
+
+    /// Whether a later place, from another device, is where it is to be.
+    pub fn is_to_follow(&self) -> bool {
+        !self.is_moved && (!self.is_playing() || self.is_resuming())
+    }
+
+    fn is_resuming(&self) -> bool {
+        self.now().0.songs().next().is_some() && self.resumed.is_none_or(|it| it.elapsed() < HASTE)
+    }
+
+    /// Its place was kept with this time.
+    pub fn is_kept(&mut self, heard: Timestamp) {
+        self.since = Some(heard);
+        self.is_moved = false;
+        self.is_heard = self.is_playing();
+    }
+
+    /// The time that the place that is heard has.
+    fn date(&self) -> Timestamp {
+        if self.is_resuming() && !self.is_moved {
+            // Whatever another device tells is later than what is not known.
+            self.since.unwrap_or(Timestamp::UNIX_EPOCH)
+        } else {
+            now_after(self.since)
         }
     }
 
@@ -214,14 +286,16 @@ impl Listening {
         }
     }
 
-    /// What is kept of where the listener is, in an audiobook.
+    /// What is to be kept of where the listener is, in an audiobook: nothing before
+    /// they heard some of it, or went elsewhere in it.
     pub fn place(&self) -> Option<Place> {
-        if self.now().0.kind != Kind::Audiobook {
+        let has_changed = self.is_heard || self.is_moved;
+        if self.now().0.kind != Kind::Audiobook || !has_changed {
             return None;
         }
         let told = self.told();
-        let mut place = self.book.place(told.file, told.at, Timestamp::now())?;
-        place.is_finished |= told.state == State::Over;
+        let mut place = self.book.place(told.file, told.at, self.date())?;
+        place.is_finished |= told.state == State::Over && self.book.ends_here();
         Some(place)
     }
 }
@@ -260,7 +334,7 @@ mod tests {
         let queue = (0..3).map(|at| (Arc::clone(&book), at)).collect();
         let start = (0, Duration::ZERO);
         let reach = Reach::nowhere(directory.path());
-        Listening::new(queue, start, &reach, Arc::new(Stuck(sound)), happen)
+        Listening::new(queue, start, None, &reach, Arc::new(Stuck(sound)), happen)
     }
 
     #[test]
@@ -298,6 +372,32 @@ mod tests {
         assert!(it.is_playing());
         it.keep_time(start + Duration::from_secs(540));
         assert!(!it.is_playing());
+        Ok(())
+    }
+
+    #[test]
+    fn a_place_is_kept_once_the_book_was_heard_or_moved() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let mut it = listen(&directory)?;
+        assert_eq!(it.place(), None);
+        it.play();
+        let heard = it.place().map(|it| it.heard);
+        it.pause();
+        it.is_kept(heard.unwrap_or_default());
+        assert_eq!(it.place(), None);
+        it.go_to_next();
+        assert!(it.place().is_some_and(|it| Some(it.heard) > heard));
+
+        // They finished it on another device, whose clock is ahead.
+        let mut place = it.place().ok_or(io::ErrorKind::NotFound)?;
+        let ahead = Timestamp::now() + Duration::from_secs(600);
+        (place.is_finished, place.heard) = (true, ahead);
+        assert!(!it.is_to_follow());
+        it.is_kept(place.heard);
+        it.follow(&place);
+        assert_eq!((it.chapter(), it.place()), (1, None));
+        it.go_to_next();
+        assert!(it.place().is_some_and(|it| it.heard > ahead));
         Ok(())
     }
 }

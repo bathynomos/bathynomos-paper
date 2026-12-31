@@ -1,5 +1,14 @@
 # Nouveautés
 
+## 0.15.0
+
+31 décembre 2026
+
+### Paper
+
+- Les livres audio de votre serveur Audiobookshelf sont dans l’onglet Audio : écoutez-les de là, ou téléchargez-les pour les écouter sans Wi-Fi.
+- Votre place dans chaque livre vous suit d’un appareil à l’autre.
+
 ## 0.14.0
 
 31 décembre 2026

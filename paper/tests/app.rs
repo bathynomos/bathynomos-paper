@@ -18,6 +18,7 @@ use bathynomos_ink::canvas::{Canvas, Rect, Shade, WHITE};
 use bathynomos_ink::touch::{Phase, Touch};
 use bathynomos_kit::servers::Account as _;
 use bathynomos_paper::app::{self, App, Directories, End, Happening};
+use bathynomos_paper::audio::guest::{self, Audiobookshelf};
 use bathynomos_paper::clock::Told;
 use bathynomos_paper::device::{
     self, Address, Bluetooth, Device, Event, Found, Light, Link, Nearby, Network, Refresh, Status,
@@ -28,7 +29,7 @@ use bathynomos_paper::update::Package;
 use bathynomos_paper::words::Language;
 use bathynomos_reader_core::copies::{Copies, Copy, Store};
 use bathynomos_reader_core::naming::{Kind, Name};
-use bathynomos_reader_core::server::Account;
+use bathynomos_reader_core::server::{self, Account, Guest};
 use bathynomos_reader_core::shelf::{Book, Details, Key, Progress, Series, ShelfId};
 use image::{ImageFormat, Luma, Pixel};
 use jiff::Timestamp;
@@ -1142,7 +1143,8 @@ fn an_audiobook_goes_on_until_its_headphones_leave() -> anyhow::Result<()> {
     stop(5)?;
     run.wait_until("the sound ends", || !is_heard());
     assert_eq!(run.put_off.load(Ordering::Relaxed), 1);
-    assert!(kept.join("listened.json").exists());
+    // It is kept just after the sound ended.
+    run.wait_until("its place is kept", || kept.join("listened.json").exists());
 
     run.happen.send(Happening::Device(Event::Awake))?;
     run.wait_for(play, 0)?;
@@ -1418,6 +1420,11 @@ fn account() -> serde_json::Value {
 /// A server that answers this at each path, for as long as the test runs, or only the part
 /// that is asked for. Gives its port.
 fn serve(answer: impl Fn(&str) -> Vec<u8> + Send + 'static) -> io::Result<u16> {
+    serve_told(move |path, _| answer(path))
+}
+
+/// The same, for one that looks at what it is told.
+fn serve_told(answer: impl Fn(&str, &[u8]) -> Vec<u8> + Send + 'static) -> io::Result<u16> {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
     let port = listener.local_addr()?.port();
     thread::spawn(move || -> io::Result<()> {
@@ -1446,9 +1453,10 @@ fn serve(answer: impl Fn(&str) -> Vec<u8> + Send + 'static) -> io::Result<u16> {
                 }
             }
             // One that is not read would cut the answer.
-            io::copy(&mut request.take(length), &mut io::sink())?;
+            let mut told = Vec::new();
+            request.take(length).read_to_end(&mut told)?;
             let path = asked.split(' ').nth(1).unwrap_or_default();
-            let answer = answer(path.split('?').next().unwrap_or_default());
+            let answer = answer(path.split('?').next().unwrap_or_default(), &told);
             let size = answer.len();
             let (start, last) = part.unwrap_or((0, None));
             let end = last.map_or(size, |it: usize| size.min(it + 1));
@@ -1552,6 +1560,87 @@ fn harbour(path: &str, picture: &[u8], sound: &[u8]) -> Vec<u8> {
     serde_json::json!({ "Items": songs, "TotalRecordCount": 3 })
         .to_string()
         .into()
+}
+
+/// An Audiobookshelf with a book of two files of a minute, and where the listener is in it.
+struct Tides {
+    picture: Vec<u8>,
+    sound: Vec<u8>,
+    place: Arc<Mutex<serde_json::Value>>,
+}
+
+impl Tides {
+    fn answer(&self, path: &str, told: &[u8]) -> Vec<u8> {
+        let mut place = self.place.lock().unwrap_or_else(PoisonError::into_inner);
+        let file = |ino: &str, start: u32| {
+            serde_json::json!({
+                "index": 1,
+                "ino": ino,
+                "title": format!("{ino}.wav"),
+                "duration": 60,
+                "startOffset": start,
+            })
+        };
+        let answer = match path {
+            "/status" => serde_json::json!({
+                "app": "audiobookshelf",
+                "serverVersion": "3.0.1",
+                "isInit": true,
+                "authMethods": ["local"],
+            }),
+            "/login" => serde_json::json!({
+                "user": { "id": "reader", "username": "reader", "accessToken": "key", "refreshToken": "next" },
+            }),
+            "/api/libraries" => serde_json::json!({
+                "libraries": [{ "id": "books", "mediaType": "book" }],
+            }),
+            "/api/libraries/books/items" => serde_json::json!({
+                "results": [{ "id": "tides", "addedAt": 1 }],
+                "total": 1,
+            }),
+            "/api/items/batch/get" => serde_json::json!({
+                "libraryItems": [{
+                    "id": "tides",
+                    "addedAt": 1,
+                    "updatedAt": 1,
+                    "media": {
+                        "metadata": {
+                            "title": "Tides",
+                            "genres": [],
+                            "publishedYear": null,
+                            "authors": [{ "id": "1", "name": "Ada Morel" }],
+                        },
+                        "coverPath": "/cover.jpg",
+                        "chapters": [],
+                        "tracks": [file("1", 0), file("2", 60)],
+                    },
+                }],
+            }),
+            "/api/me/progress" => serde_json::json!({ "mediaProgress": [*place] }),
+            "/api/me/progress/tides" => {
+                if let Ok(serde_json::Value::Object(told)) = serde_json::from_slice(told)
+                    && let Some(place) = place.as_object_mut()
+                {
+                    place.extend(told);
+                }
+                place.clone()
+            }
+            "/api/items/tides/cover" => return self.picture.clone(),
+            _ => return self.sound.clone(),
+        };
+        answer.to_string().into()
+    }
+}
+
+fn place_in_tides(at: u32, heard: Timestamp) -> serde_json::Value {
+    serde_json::json!({
+        "libraryItemId": "tides",
+        "episodeId": null,
+        "duration": 120,
+        "currentTime": at,
+        "isFinished": false,
+        "lastUpdate": heard.as_millisecond(),
+    })
 }
 
 /// That of a Jellyfin, which has a session.
@@ -1701,6 +1790,63 @@ fn the_music_of_a_server_is_heard_from_there_then_from_its_copy() -> anyhow::Res
     run.wait_for(agree, 0)?;
     run.tap(agree)?;
     run.wait_for(cloud, 0)?;
+    run.quit()
+}
+
+#[test]
+fn an_audiobook_of_a_server_goes_on_from_where_the_listener_was() -> anyhow::Result<()> {
+    let place = tempfile::tempdir()?;
+    let (kept, books) = (place.path().join("kept"), place.path().join("books"));
+    fs::create_dir_all(&books)?;
+    let file = place.path().join("sound.wav");
+    sound(&file, 60)?;
+    let there = Arc::new(Mutex::new(place_in_tides(70, Timestamp::UNIX_EPOCH)));
+    let tides = Tides {
+        picture: page(51)?,
+        sound: fs::read(file)?,
+        place: Arc::clone(&there),
+    };
+    let there = || there.lock().unwrap_or_else(PoisonError::into_inner);
+    // Who comes back later hears the last seconds again.
+    let is_near = |at: f64| {
+        there()["currentTime"]
+            .as_f64()
+            .is_some_and(|it| it != at && (it - at).abs() < 10.0)
+    };
+    let port = serve_told(move |path, told| tides.answer(path, told))?;
+    let guest: Arc<dyn Guest> = Arc::new(Audiobookshelf::new(guest::keys(&kept)));
+    let found = server::find(&format!("http://127.0.0.1:{port}"), None, Some(&*guest))?;
+    let account = server::sign_in(&found, "reader", "secret", None, Some(guest))?;
+    keep_server(&kept, &serde_json::to_value(account)?)?;
+
+    // The page of the book, its button to listen, then that of the player.
+    let (card, listen, play, back) = ((180, 460), (376, 578), (560, 1234), (130, 170));
+    let run = Run::start(&kept, &books);
+    run.link_headphones(Link::Connected)?;
+    run.turn(Network::Connected)?;
+    let is_heard = || run.heard.load(Ordering::Relaxed) > 0;
+    run.wait_for((117, 1518), 0)?;
+    run.tap((766, 1540))?;
+    run.wait_for((180, 420), 51)?;
+    run.tap(card)?;
+    run.wait_for(listen, 0)?;
+    run.tap(listen)?;
+    run.wait_for(play, 0)?;
+    run.wait_until("it is heard from the server", is_heard);
+    run.tap(play)?;
+    run.wait_until("its server knows where they stopped", || is_near(70.0));
+
+    // They went on from another device.
+    *there() = place_in_tides(20, Timestamp::now());
+    run.tap(back)?;
+    run.wait_for(listen, 0)?;
+    run.tap(listen)?;
+    run.wait_for(play, 0)?;
+    // It plays then stops, until the answer of the server came before.
+    run.wait_until("it goes there", || {
+        thread::sleep(Duration::from_millis(200));
+        run.tap(play).is_ok() && is_near(20.0)
+    });
     run.quit()
 }
 
