@@ -55,13 +55,16 @@ impl About<'_> {
     }
 
     /// The service only pairs what plays sounds, never by Bluetooth Low Energy alone: the
-    /// others are the remotes that Paper found.
+    /// others are the remotes that Paper found. Headphones may be heard that way as well.
     fn kind(&self) -> Kind {
-        if self.value("DevType") == Some(LOW_ENERGY) {
-            return Kind::PageTurner;
-        }
         let class = self.value("DevClass").and_then(|it| it.parse().ok());
-        class.map_or(Kind::Other, kind)
+        let kind = class.map_or(Kind::Other, kind);
+        let is_remote = self.value("DevType") == Some(LOW_ENERGY) && self.value(KEYS[0]).is_none();
+        if kind == Kind::Other && is_remote {
+            Kind::PageTurner
+        } else {
+            kind
+        }
     }
 }
 
@@ -84,7 +87,7 @@ mod tests {
     fn each_device_has_its_own_kind() {
         let kinds = Kinds(
             "[Adapter]\nName = Kindle\n\n[aa:bb:cc:00:00:01]\nName = One\nDevClass = 2360344\n\n\
-             [aa:bb:cc:00:00:02]\nName = Two\n\n[aa:bb:cc:00:00:03]\nDevClass = 2360340\n\
+             [aa:bb:cc:00:00:02]\nName = Two\n\n[aa:bb:cc:00:00:03]\nDevClass = 2360340\nDevType = 2\n\
              [aa:bb:cc:00:00:04]\nDevClass = 2360352\n[aa:bb:cc:00:00:05]\nDevClass = 5898764\n\
              LinkKey = 00\n[aa:bb:cc:00:00:06]\nDevClass = 7936\nDevType = 2\nLE_KEY_PENC = 00\n"
                 .to_owned(),

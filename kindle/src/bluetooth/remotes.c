@@ -30,6 +30,8 @@ typedef uint8_t address_t[6];
 
 /* As Bluedroid has them, up to what is used here. */
 #define APART 2
+#define BEING_APART 3
+#define BUSY 4
 struct callbacks {
   size_t size;
   void (*link)(address_t address, int state);
@@ -76,7 +78,8 @@ static void tell(const char *what, const uint8_t *it, const char *name) {
 
 /* That one is connected is told by its buttons, which come only then. */
 static void on_link(address_t address, int state) {
-  if (state != APART) return;
+  /* The states after these are ways to fail. */
+  if (state < APART || state == BEING_APART) return;
   pthread_mutex_lock(&lock);
   tell("apart", address, "");
   pthread_mutex_unlock(&lock);
@@ -139,10 +142,18 @@ static void obey(const char *line) {
   }
   for (int i = 0; i < 6; i++) address[i] = it[i];
   if (!strncmp(line, "connect ", 8)) {
-    remotes->connect(address);
+    int result = remotes->connect(address);
+    if (result && result != BUSY) on_link(address, APART);
   } else if (!strncmp(line, "disconnect ", 11)) {
     remotes->disconnect(address);
   }
+}
+
+/* Any program can find the socket. */
+static int is_root(int client) {
+  struct ucred who;
+  socklen_t size = sizeof who;
+  return !getsockopt(client, SOL_SOCKET, SO_PEERCRED, &who, &size) && !who.uid;
 }
 
 static void *serve(void *unused) {
@@ -157,7 +168,7 @@ static void *serve(void *unused) {
   }
   for (;;) {
     int client = accept4(server, NULL, NULL, SOCK_CLOEXEC);
-    FILE *orders = client < 0 ? NULL : fdopen(client, "r");
+    FILE *orders = client < 0 || !is_root(client) ? NULL : fdopen(client, "r");
     if (!orders) {
       if (client >= 0) close(client);
       sleep(1);

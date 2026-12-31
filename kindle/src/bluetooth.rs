@@ -73,6 +73,35 @@ struct Lipc {
     marked: u64,
 }
 
+impl Lipc {
+    fn new(orders: &Sender<Told>, tell: &Tell, programs: Option<&Path>) -> Self {
+        let said = orders.clone();
+        let hear = move |it| {
+            let told = match it {
+                Said::Order(order) => Told::Order(order),
+                Said::Lost(number) => Told::Lost(number),
+            };
+            said.send(told).ok();
+        };
+        let remotes = Remotes::new(programs, Arc::new(hear));
+        let turners = Turners::default();
+        if remotes.are_possible() {
+            let changed = orders.clone();
+            let change = move || {
+                changed.send(Told::Order(Order::Buttons)).ok();
+            };
+            if let Err(error) = turners.watch(tell, change) {
+                warn!(%error, "no page turner is heard");
+            }
+        }
+        Self {
+            remotes,
+            turners,
+            marked: told::length(),
+        }
+    }
+}
+
 fn listed(list: Property, kinds: &Kinds) -> Vec<Listed> {
     let tables = list.tables();
     let listed = tables.iter().filter_map(|it| {
@@ -147,11 +176,7 @@ impl Btfd for Lipc {
     }
 
     fn give_up_remotes(&mut self) -> bool {
-        let were_awake = self.remotes.are_awake();
-        if were_awake {
-            self.remotes.give_up();
-        }
-        were_awake
+        self.remotes.give_up()
     }
 
     fn confirm(&mut self) {
@@ -163,7 +188,9 @@ impl Btfd for Lipc {
         let paired = listed(PAIRED, &kinds);
         let turners = paired.iter().filter(|it| {
             let name = it.name.as_deref();
-            name.is_some_and(|name| self.turners.has(name))
+            // Headphones may have a name that begins the same.
+            matches!(it.kind, Kind::PageTurner | Kind::Other)
+                && name.is_some_and(|name| self.turners.has(name))
         });
         let mut connected: Vec<_> = turners.cloned().collect();
         connected
@@ -312,7 +339,7 @@ fn follow(orders: &Receiver<Told>, btfd: Lipc, known: &Known, tell: &Tell) {
             }
         }
     }
-    worker.stop();
+    worker.leave();
 }
 
 /// Tells it that the device sleeps, and that it is awake.
@@ -358,32 +385,6 @@ impl Service {
     pub fn start(tell: &Tell, programs: Option<&Path>) -> io::Result<Self> {
         let known = Known::default();
         let (orders, ordered) = mpsc::channel();
-        let said = orders.clone();
-        let remotes = Remotes::new(
-            programs,
-            Arc::new(move |it| {
-                let told = match it {
-                    Said::Order(order) => Told::Order(order),
-                    Said::Lost(number) => Told::Lost(number),
-                };
-                said.send(told).ok();
-            }),
-        );
-        let turners = Turners::default();
-        if remotes.are_possible() {
-            let changed = orders.clone();
-            let change = move || {
-                changed.send(Told::Order(Order::Buttons)).ok();
-            };
-            if let Err(error) = turners.watch(tell, change) {
-                warn!(%error, "no page turner is heard");
-            }
-        }
-        let btfd = Lipc {
-            remotes,
-            turners,
-            marked: told::length(),
-        };
         let told = orders.clone();
         let watch = lipc::watch(SERVICE, EVENTS, move |event| match event {
             Some((BUTTONS, about)) => {
@@ -404,9 +405,13 @@ impl Service {
             }
         })?;
         let (shown, tell) = (Arc::clone(&known), Arc::clone(tell));
+        let (heard, programs) = (orders.clone(), programs.map(Path::to_owned));
         let worker = thread::Builder::new()
             .name("bluetooth".to_owned())
-            .spawn(move || follow(&ordered, btfd, &shown, &tell))?;
+            .spawn(move || {
+                let btfd = Lipc::new(&heard, &tell, programs.as_deref());
+                follow(&ordered, btfd, &shown, &tell);
+            })?;
         Ok(Self {
             orders,
             worker,

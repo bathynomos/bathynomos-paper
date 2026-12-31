@@ -65,7 +65,8 @@ pub trait Btfd {
     /// It is off meanwhile. Where that fails, it is as before, and remotes are not asleep any
     /// more.
     fn wake_remotes(&mut self);
-    /// Has it as before the remotes were woken, if they were. Tells whether they were.
+    /// Has it as before the remotes were woken, if they were, and leaves them asleep from
+    /// then on. Tells whether they were woken.
     fn give_up_remotes(&mut self) -> bool;
     /// Accepts the pairing under way.
     fn confirm(&mut self);
@@ -157,6 +158,12 @@ impl Attempt {
 fn result(about: &str) -> i32 {
     let first = about.split_whitespace().next();
     first.and_then(|it| it.parse().ok()).unwrap_or(0)
+}
+
+/// What this gives, and when it ends: it may take long.
+fn after<T>(now: Instant, work: impl FnOnce() -> T) -> (T, Instant) {
+    let began = Instant::now();
+    (work(), now + began.elapsed())
 }
 
 fn is_in(list: &[Listed], address: &Address) -> bool {
@@ -342,10 +349,16 @@ impl<B: Btfd> Worker<B> {
             }
             Order::Forget(address) => {
                 info!("Bluetooth: one is forgotten");
-                self.attempt.take_if(|it| it.address == address);
+                let was_coming = self.attempt.take_if(|it| it.address == address).is_some();
+                if let Some(renewal) = &mut self.renewal {
+                    renewal.back.take_if(|it| it.address == address);
+                }
                 self.refused.take_if(|it| *it == address);
                 let kind = self.kind(&address);
                 self.btfd.ask(Ask::Forget, &address, kind);
+                if was_coming {
+                    self.end_renewal(now);
+                }
             }
             Order::Volume(step) => {
                 self.btfd.set_volume(step);
@@ -386,7 +399,7 @@ impl<B: Btfd> Worker<B> {
             }
             Order::Lost => {
                 warn!("Bluetooth: the system started again");
-                self.btfd.give_up_remotes();
+                let now = after(now, || self.btfd.give_up_remotes()).1;
                 (self.renewal, self.settling) = (None, None);
                 self.stop();
                 if self.wanted == Some(true) && !self.is_asleep {
@@ -412,9 +425,10 @@ impl<B: Btfd> Worker<B> {
 
     /// Turns it off, then on with the remotes.
     fn renew(&mut self, has_search: bool, now: Instant) {
-        let connected = self.found.iter().find(|it| it.link == Link::Connected);
+        // A remote comes back by itself.
+        let mut heard = self.found.iter().filter(|it| it.kind != Kind::PageTurner);
         let renewal = Renewal {
-            back: connected.cloned(),
+            back: heard.find(|it| it.link == Link::Connected).cloned(),
             has_search,
         };
         self.renewal = Some(renewal);
@@ -440,6 +454,14 @@ impl<B: Btfd> Worker<B> {
             self.btfd.search(false);
         }
         (self.turning, self.attempt) = (None, None);
+    }
+
+    /// Leaves Bluetooth on if it was only turned off to wake the remotes.
+    pub fn leave(&mut self) {
+        self.stop();
+        if self.renewal.take().is_some() {
+            self.btfd.turn(true, true);
+        }
     }
 
     pub fn fail(&mut self, what: &str) {
@@ -498,16 +520,18 @@ impl<B: Btfd> Worker<B> {
     fn switch(&mut self, is_on: bool, is_asked: bool, now: Instant) {
         info!(is_on, "Bluetooth is turned");
         self.stop();
-        let connected = self.found.iter().find(|it| it.link == Link::Connected);
-        if let Some(connected) = connected.filter(|_| !is_on) {
+        let connected = self.found.iter().filter(|it| it.link == Link::Connected);
+        for connected in connected.filter(|_| !is_on) {
             self.btfd
                 .ask(Ask::Disconnect, &connected.address, connected.kind);
         }
         let is_first = is_asked && self.btfd.known().is_empty();
         let is_needed = is_first || self.renewal.is_some() || self.has_known_remote();
-        if is_on && is_needed && self.btfd.are_remotes_asleep() {
-            self.btfd.wake_remotes();
-        }
+        let now = if is_on && is_needed && self.btfd.are_remotes_asleep() {
+            after(now, || self.btfd.wake_remotes()).1
+        } else {
+            now
+        };
         self.had_remote = false;
         (self.has_failed, self.refused, self.settling) = (false, None, None);
         self.wanted = Some(is_on);
@@ -544,8 +568,19 @@ impl<B: Btfd> Worker<B> {
             return;
         }
         self.is_on = Some(is_there == turning.is_on);
-        if !is_there && turning.is_on && self.btfd.give_up_remotes() {
-            return self.switch(true, turning.is_asked, now);
+        if !is_there && turning.is_on && !self.btfd.are_remotes_asleep() {
+            let (were_awake, now) = after(now, || self.btfd.give_up_remotes());
+            if were_awake {
+                return self.switch(true, turning.is_asked, now);
+            }
+        }
+        if !is_there && !turning.is_on && self.renewal.is_some() {
+            self.fail("it did not turn off");
+            self.btfd.give_up_remotes();
+            // It may still do.
+            self.unsettled = Some(now + TURNING);
+            self.look();
+            return self.end_renewal(now);
         }
         if !is_there {
             self.renewal = None;
@@ -820,8 +855,9 @@ mod tests {
             let were_awake = fake.remotes == Remotes::Awake;
             if were_awake {
                 fake.asked.push("give up".to_owned());
-                (fake.remotes, fake.is_willing) = (Remotes::Never, true);
+                fake.is_willing = true;
             }
+            fake.remotes = Remotes::Never;
             were_awake
         }
 
@@ -1318,7 +1354,8 @@ mod tests {
             run.obey(Order::Switch(true));
             if is_late {
                 assert_eq!(run.asked(), ["wake", "turn true true"]);
-                run.wait(40);
+                // The time to wake them comes on top.
+                run.wait(41);
                 let asked = [
                     "turn true false",
                     "give up",
@@ -1348,6 +1385,63 @@ mod tests {
         run.obey(Order::Lost);
         assert_eq!(run.asked(), ["give up"]);
         assert!(!run.shown().is_on);
+    }
+
+    #[test]
+    fn a_search_goes_on_without_the_remotes_when_it_cannot_be_turned_off() {
+        let mut run = Run::near(&[], &["A"], &["A"]);
+        run.fake.borrow_mut().remotes = Remotes::Asleep;
+        run.fake.borrow_mut().is_willing = false;
+        run.obey(Order::Search);
+        run.fake.borrow_mut().lists.connected.clear();
+        run.asked();
+        run.wait(40);
+        assert_eq!(run.asked(), ["turn false false", "Connect A"]);
+        run.fake.borrow_mut().lists.connected = listed(&["A"]);
+        run.hear("Connect_Result", "0 \"\" \"A\"");
+        assert_eq!(run.asked(), ["search true"]);
+        // Late, it is turned on again.
+        run.fake.borrow_mut().is_on = false;
+        run.fake.borrow_mut().is_willing = true;
+        run.hear("BTstateChanged", "0");
+        run.wait(5);
+        assert_eq!(run.asked(), ["turn true true"]);
+    }
+
+    #[test]
+    fn what_is_left_or_forgotten_as_the_remotes_wake_leaves_bluetooth_as_it_was() {
+        let renewed = || {
+            let mut run = Run::near(&[], &["A"], &["A"]);
+            run.fake.borrow_mut().remotes = Remotes::Asleep;
+            run.fake.borrow_mut().woken = Remotes::Awake;
+            run.fake.borrow_mut().is_willing = false;
+            run.obey(Order::Search);
+            run.asked();
+            run
+        };
+        let mut run = renewed();
+        run.worker.leave();
+        assert_eq!(run.asked(), ["turn true true"]);
+
+        let mut run = renewed();
+        run.fake.borrow_mut().is_willing = true;
+        run.fake.borrow_mut().is_on = false;
+        run.fake.borrow_mut().lists.connected.clear();
+        run.hear("BTstateChanged", "0");
+        run.asked();
+        run.obey(Order::Forget(address("A")));
+        assert_eq!(run.asked(), ["Forget A", "search true"]);
+    }
+
+    #[test]
+    fn all_that_is_connected_is_disconnected_as_it_is_turned_off() {
+        let mut run = Run::near(&[], &["A"], &["A"]);
+        run.fake.borrow_mut().lists.connected.extend(remote("R"));
+        run.obey(Order::Buttons);
+        run.obey(Order::Switch(false));
+        let mut asked = run.asked();
+        asked.sort();
+        assert_eq!(asked, ["Disconnect A", "Disconnect R", "turn false true"]);
     }
 
     #[test]

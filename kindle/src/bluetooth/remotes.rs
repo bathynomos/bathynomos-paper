@@ -5,9 +5,12 @@
 
 use std::fs;
 use std::io::{self, BufRead as _, BufReader, Write as _};
+use std::mem;
 use std::os::linux::net::SocketAddrExt as _;
 use std::os::unix::net::{SocketAddr, UnixStream};
+use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
+use std::process::{Command, ExitStatus, Stdio};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -27,10 +30,12 @@ const TRIED: [&str; 1] = ["Kindle 5.14.2 "];
 const FIRMWARE: &str = "/etc/prettyversion.txt";
 /// Where the system takes the buttons from.
 const BUTTONS: &str = "/dev/uhid";
-/// The program that holds the radio, and the service that talks to it, which starts once
-/// the other has.
-const RADIO: &str = "btmanagerd";
-const SERVICE: &str = "acsbtfd";
+/// The service starts once the program that holds the radio has. Both are started again in one go, with what the first is given.
+const RESTART: &str = r#"
+initctl stop acsbtfd
+initctl stop btmanagerd
+exec initctl start btmanagerd "$@"
+"#;
 /// How long both have to answer.
 const STARTING: Duration = Duration::from_secs(15);
 const LOOKED_AGAIN: Duration = Duration::from_millis(250);
@@ -76,13 +81,21 @@ fn link() -> io::Result<UnixStream> {
     UnixStream::connect_addr(&SocketAddr::from_abstract_name(SOCKET)?)
 }
 
-/// Starts both again, with this in the first.
+/// Starts both again, with this in the first. It goes on to its end without Paper, which
+/// would leave them stopped.
 fn restart(library: Option<&Path>) {
-    lipc::run("initctl", &["stop", SERVICE]);
-    lipc::run("initctl", &["stop", RADIO]);
     let library = library.map(|it| format!("LD_PRELOAD={}", it.display()));
-    let start = ["start", RADIO].into_iter().chain(library.as_deref());
-    lipc::run("initctl", &start.collect::<Vec<_>>());
+    let done = Command::new("sh")
+        .args(["-c", RESTART, "sh"])
+        .args(library)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .status();
+    if !done.as_ref().is_ok_and(ExitStatus::success) {
+        warn!(?done, "Bluetooth: the system did not start again");
+    }
 }
 
 /// Waits until both answer.
@@ -149,14 +162,25 @@ impl Remotes {
         restart(Some(&self.library));
         match wait(|| link().ok().filter(|_| STATE.number().is_some())) {
             Some(link) => self.follow(link),
-            None => self.give_up(),
+            None => {
+                self.give_up();
+                Self::restore();
+            }
         }
     }
 
-    /// Has Bluetooth as its maker has it, for as long as Paper runs.
-    pub fn give_up(&mut self) {
+    /// Has Bluetooth as its maker has it, for as long as Paper runs. Tells whether the
+    /// remotes were awake.
+    pub fn give_up(&mut self) -> bool {
         warn!("Bluetooth: it goes on without the remotes");
-        self.state = State::Never;
+        let were_awake = matches!(mem::replace(&mut self.state, State::Never), State::Awake(_));
+        if were_awake {
+            Self::restore();
+        }
+        were_awake
+    }
+
+    fn restore() {
         restart(None);
         if wait(|| STATE.number()).is_none() {
             warn!("Bluetooth: the service does not answer");

@@ -9,11 +9,11 @@ What works today is not to be lost for it: the headphones, and the sound that go
 
 ## Decision
 - **A library of ours starts that part**, loaded in `btmanagerd` (`LD_PRELOAD`). It wraps the last function that the program calls before the radio can be turned on, `bthal_gatt_hal_init`. It finds what it needs by its name, and does nothing where a part is missing.
-- **Nothing of the system is changed.** `initctl start btmanagerd LD_PRELOAD=...` gives the library to that run alone: a restart of the Kindle, or a plain start of the job, has the program as its maker has it.
+- **Nothing of the system is changed.** `initctl start btmanagerd LD_PRELOAD=...` gives the library to that start of the job alone, and to what `upstart` starts again after a crash: a restart of the Kindle, or a plain start of the job, has the program as its maker has it. `/dev/uhid`, which is made anew at each restart, is given to the user of `btmanagerd`.
 - **The service of the maker stays**, and pairs and forgets remotes as it does headphones. The library only searches them, which also has the service pair them by Low Energy, and connects them. Paper talks to it through a socket.
 - **What Paper hears is what tells that a remote is connected**: its keys, in `/dev/input`, that Paper keeps from the system. They come and go with it.
 - **The remotes are only woken for who needs them**, as Bluetooth has to be off meanwhile: when the reader searches, when they turn it on with nothing paired, or when a remote is paired. What was heard is connected again. With headphones alone, nothing changes until a search.
-- **At the first fault, Bluetooth comes back without it**: both programs are started again as their maker has them if they do not answer within fifteen seconds, if Bluetooth does not turn on, or if `btmanagerd` ends. Paper then leaves the remotes asleep until it opens again.
+- **At the first fault, Bluetooth comes back without it**: both programs are started again as their maker has them if they do not answer within about fifteen seconds, if Bluetooth does not turn on, or if `btmanagerd` ends. The two are stopped and started in one go that Paper cannot cut by ending. Paper then leaves the remotes asleep until it opens again.
 - **Only the firmwares that were tried have it**, by a list in `kindle/src/bluetooth/remotes.rs`.
 - **Bluetooth stays on for a remote**: the service turns it off for want of a sound, and Paper turns it on again.
 
@@ -24,6 +24,8 @@ What works today is not to be lost for it: the headphones, and the sound that go
 
 ## Consequences
 - The remotes by Bluetooth Low Energy are found, and not those by classic Bluetooth, which the search of the service leaves out.
+- The library stays until the Kindle restarts, also once Paper is closed, when nobody would take it out if it made `btmanagerd` end.
+- If Paper ends in the seconds when both start again, Bluetooth may stay off until the reader turns it on.
 - The keys that turn the pages are the arrows, the page keys and the space bar.
 
 ## What was tried
