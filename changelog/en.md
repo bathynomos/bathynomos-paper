@@ -1,10 +1,11 @@
 # What is new
 
-## 0.10.0
+## 0.9.1
 
 ### Paper
 
 - Hold the Wi-Fi or Bluetooth button to see the known networks or headphones, and connect one at a touch.
+- The headphones no longer leave after twenty minutes of sound.
 
 ## 0.9.0
 

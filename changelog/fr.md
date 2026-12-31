@@ -1,10 +1,11 @@
 # Nouveautés
 
-## 0.10.0
+## 0.9.1
 
 ### Paper
 
 - Un appui long sur le bouton Wi-Fi ou Bluetooth montre les réseaux ou appareils connus, et un toucher en connecte un.
+- Le casque ne se déconnecte plus après vingt minutes de son.
 
 ## 0.9.0
 

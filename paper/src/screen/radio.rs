@@ -66,6 +66,7 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, radio: Radio) {
     paint.toggle((right, head.y + (button - switch.1) / 2), is_on);
     paint.answer(head, turn);
     let mut top = head.bottom() + paint.px(24);
+    let first = Rect::new(left, top, inside, row);
     if is_on {
         let (lines, empty) = match radio {
             Radio::Wifi => (
@@ -80,12 +81,13 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, radio: Radio) {
         };
         paint.rule(Rect::new(left, top, inside, 0));
         if lines.is_empty() {
-            let place = Rect::new(left, top, inside, row);
-            paint.middle_line(empty, Size::Body, FADED, place);
+            paint.middle_line(empty, Size::Body, FADED, first);
         }
         for (at, it) in (0..).zip(&lines) {
             line(paint, Rect::new(left, top + at * row, inside, row), it);
         }
+    } else {
+        paint.middle_line(words.is_off, Size::Body, FADED, first);
     }
     top += list + paint.px(36);
     let line = paint.look(Size::Body, BLACK).line;
