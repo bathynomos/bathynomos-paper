@@ -19,6 +19,7 @@ pub mod pace;
 pub mod paint;
 pub mod picture;
 pub mod pictures;
+pub mod player;
 pub mod screen;
 pub mod status;
 pub mod tailscale;

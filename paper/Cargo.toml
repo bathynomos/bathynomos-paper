@@ -13,6 +13,7 @@ bathynomos-design.workspace = true
 bathynomos-ink.workspace = true
 bathynomos-kit.workspace = true
 bathynomos-reader-core.workspace = true
+bathynomos-sound.workspace = true
 fast_image_resize = "5"
 flate2 = "1"
 jiff.workspace = true
