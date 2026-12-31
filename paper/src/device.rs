@@ -31,6 +31,12 @@ pub enum Network {
     Connected,
 }
 
+impl Network {
+    pub const fn is_on(self) -> bool {
+        matches!(self, Self::Away | Self::Connected)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Status {
     /// Out of a hundred, where it is known.
@@ -42,6 +48,13 @@ pub struct Status {
     pub wifi: Wifi,
     /// `None` where the device has none.
     pub bluetooth: Option<Bluetooth>,
+}
+
+impl Status {
+    /// Whether the device is connected to the network of this name.
+    pub fn is_joined(&self, network: &str) -> bool {
+        self.network == Network::Connected && self.network_name.as_deref() == Some(network)
+    }
 }
 
 impl Wifi {

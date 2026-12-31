@@ -10,6 +10,7 @@ use crate::action::{Action, Devices};
 use crate::device::{Kind, Link, Nearby};
 use crate::paint::{BUTTON, FADED, ICON, Painter, Pill, SIDE, Size};
 use crate::status;
+use crate::words::Words;
 
 pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     let words = scene.words;
@@ -55,6 +56,16 @@ pub fn kind(kind: Kind) -> &'static str {
     }
 }
 
+pub const fn state(nearby: &Nearby, words: &Words) -> &'static str {
+    match nearby.link {
+        Link::Apart if nearby.is_known => words.saved,
+        Link::Apart => "",
+        Link::UnderWay => words.connecting,
+        Link::Connected => words.connected,
+        Link::Refused => words.not_joined,
+    }
+}
+
 fn line(
     paint: &mut Painter<'_, Action>,
     scene: &Scene<'_>,
@@ -62,13 +73,7 @@ fn line(
     (at, nearby): (usize, &Nearby),
 ) {
     let (words, side) = (scene.words, paint.px(SIDE));
-    let state = match nearby.link {
-        Link::Apart if nearby.is_known => words.saved,
-        Link::Apart => "",
-        Link::UnderWay => words.connecting,
-        Link::Connected => words.connected,
-        Link::Refused => words.not_joined,
-    };
+    let state = state(nearby, words);
     let width = paint.width(state, Size::Caption);
     let told = Rect::new(row.width - side - width, row.y, width, row.height);
     paint.middle_line(state, Size::Caption, FADED, told);

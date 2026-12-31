@@ -13,6 +13,7 @@ mod library;
 mod novel;
 mod parts;
 mod pick;
+mod radio;
 pub mod resume;
 mod search;
 mod series;
@@ -32,7 +33,7 @@ use bathynomos_reader_core::shelves::Shelves;
 use bathynomos_reader_core::state::{Asking, Dialog, Page, Question, State, Subject, Top};
 use jiff::Zoned;
 
-use crate::action::{Action, Ask, Leaf};
+use crate::action::{Action, Ask, Leaf, Radio};
 use crate::choosing::Choosing;
 use crate::device::{Found, Nearby};
 use crate::library::Browse;
@@ -77,6 +78,8 @@ pub struct Scene<'a> {
     pub typing: Option<&'a Typing>,
     /// What the reader is asked by the device.
     pub asked: Option<Ask>,
+    /// What is shown of it over the page.
+    pub radio: Option<Radio>,
     /// The network that a question is about.
     pub network: Option<&'a Found>,
     /// What a question is about, reached by Bluetooth.
@@ -239,6 +242,9 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) -> bool {
     }
     if scene.now.is_open {
         status::panel(paint, scene.now, scene.words);
+    }
+    if let Some(radio) = scene.radio {
+        radio::draw(paint, scene, radio);
     }
     dialog::draw(paint, scene);
     is_whole

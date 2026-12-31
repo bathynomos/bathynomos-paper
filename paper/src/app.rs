@@ -37,7 +37,7 @@ use jiff::{SignedDuration, Timestamp, Zoned};
 use tracing::{error, warn};
 
 use crate::action::{
-    Action, Ask, Devices, Gauge, Leaf, Networks, Pick, Queued, Side, Sort, Switch, Tab,
+    Action, Ask, Devices, Gauge, Leaf, Networks, Pick, Queued, Radio, Side, Sort, Switch, Tab,
 };
 use crate::back::{Back, Place};
 use crate::books;
@@ -300,6 +300,8 @@ pub struct App<D> {
     turned_on: Instant,
     /// The reader opened something while the Wi-Fi was off, which a server may not answer.
     has_chosen_offline: bool,
+    /// What is shown of it over the page.
+    radio: Option<Radio>,
     /// The network that a question is about.
     network: Option<Found>,
     /// What a question is about, reached by Bluetooth.
@@ -495,6 +497,7 @@ impl<D: Device> App<D> {
             turned_on: Instant::now(),
             has_chosen_offline: false,
             network: None,
+            radio: None,
             nearby: None,
             opened: None,
             resume: None,
@@ -1118,7 +1121,7 @@ impl<D: Device> App<D> {
         if self.rest == Rest::Empty && self.now.status.is_charging {
             self.leave_empty();
         }
-        if self.leaf == Some(Leaf::Wifi) {
+        if self.shows_networks() {
             self.now.status.wifi.keep_order(seen);
         }
         self.nearby = self.nearby.take().and_then(|asked| {
@@ -1200,6 +1203,7 @@ impl<D: Device> App<D> {
                     let due = at + HOLD;
                     Some(Held::Long(Action::Options(*book), due))
                 }
+                Action::Radio(radio) => Some(Held::Long(Action::Known(*radio), at + HOLD)),
                 Action::Aside(_) | Action::Controls if self.can_enlarge() => {
                     let due = at + HOLD;
                     Some(Held::Long(Action::Enlarge(touch.x, touch.y), due))
@@ -1337,6 +1341,12 @@ impl<D: Device> App<D> {
                     None => {}
                 }
             }
+            Networks::Reach(at) => {
+                if let Some(found) = self.now.status.wifi.found.get(at) {
+                    let name = found.name.clone();
+                    self.join(&name, None);
+                }
+            }
             Networks::Join => {
                 if let Some(network) = network {
                     self.join(&network.name, None);
@@ -1376,6 +1386,15 @@ impl<D: Device> App<D> {
                     _ => {}
                 }
             }
+            (Devices::Reach(at), _) => match bluetooth.found.get(at) {
+                Some(found) if found.link == Link::Connected => {
+                    self.device.disconnect(&found.address);
+                }
+                Some(found) if found.link != Link::UnderWay => {
+                    self.device.connect(&found.address);
+                }
+                _ => {}
+            },
             (Devices::Connect, Some(nearby)) => self.device.connect(&nearby.address),
             (Devices::Disconnect, Some(nearby)) => self.device.disconnect(&nearby.address),
             (Devices::Forget, Some(nearby)) => self.device.forget_nearby(&nearby.address),
@@ -1467,7 +1486,7 @@ impl<D: Device> App<D> {
     fn is_busy(&self) -> bool {
         let state = &self.session.state;
         let is_over = self.now.is_open || self.has_card() || self.resume.is_some();
-        let is_asked = self.asked.is_some() || self.typing.is_some();
+        let is_asked = self.asked.is_some() || self.typing.is_some() || self.radio.is_some();
         let is_asked = is_asked || self.network.is_some() || self.nearby.is_some();
         is_over || is_asked || state.dialog().is_some() || self.is_entering()
     }
@@ -1500,6 +1519,9 @@ impl<D: Device> App<D> {
     /// screen, it brings the panel; over a book, which only goes down in a strip, from
     /// anywhere.
     fn swipe(&mut self, way: Way, from: i32) {
+        if self.radio.is_some() {
+            return;
+        }
         if (self.now.is_open || self.has_controls()) && way == Way::Up {
             return self.toggle_panel();
         }
@@ -1692,8 +1714,13 @@ impl<D: Device> App<D> {
         }
     }
 
+    /// Whether the reader sees those that the device hears.
+    fn shows_networks(&self) -> bool {
+        self.leaf == Some(Leaf::Wifi) || self.radio == Some(Radio::Wifi)
+    }
+
     fn is_wifi_off(&self) -> bool {
-        matches!(self.now.status.network, Network::Airplane | Network::Off)
+        !self.now.status.network.is_on()
     }
 
     /// What the reader wants and that needs the network has them asked for the Wi-Fi
@@ -1764,7 +1791,8 @@ impl<D: Device> App<D> {
 
     /// What the reader was asked is not to be done, nor what they wanted with it.
     fn leave_question(&mut self) {
-        (self.asked, self.errand, self.has_chosen_offline) = (None, None, false);
+        (self.asked, self.errand, self.radio) = (None, None, None);
+        self.has_chosen_offline = false;
         if self.session.state.is_book_held() {
             self.change(State::choose_back);
         }
@@ -1816,10 +1844,19 @@ impl<D: Device> App<D> {
                 self.device.sleep();
             }
             Action::Wifi => {
-                let network = self.now.status.network;
-                let is_off = matches!(network, Network::Airplane | Network::Off);
+                let is_off = self.is_wifi_off();
                 self.device.set_wifi(is_off);
-                if is_off && self.leaf == Some(Leaf::Wifi) {
+                if is_off && self.shows_networks() {
+                    self.device.search_networks();
+                }
+                self.look_at_status();
+                self.draw_in(Duration::ZERO);
+            }
+            Action::Radio(Radio::Wifi) => self.obey(Action::Wifi),
+            Action::Radio(Radio::Bluetooth) => self.obey(Action::Devices(Devices::Turn)),
+            Action::Known(radio) => {
+                self.radio = Some(radio);
+                if radio == Radio::Wifi && !self.is_wifi_off() {
                     self.device.search_networks();
                 }
                 self.look_at_status();
@@ -1874,10 +1911,13 @@ impl<D: Device> App<D> {
                 self.draw_in(Duration::ZERO);
             }
             Action::Back => self.act(State::choose_back),
+            Action::Leaf(leaf) if self.radio.is_some() => {
+                self.go_to(Tab::Settings);
+                self.obey(Action::Leaf(leaf));
+            }
             Action::Leaf(leaf) => {
                 self.leaf = Some(leaf);
-                let network = self.now.status.network;
-                if leaf == Leaf::Wifi && matches!(network, Network::Away | Network::Connected) {
+                if leaf == Leaf::Wifi && !self.is_wifi_off() {
                     self.device.search_networks();
                     self.look_at_status();
                 }
@@ -1968,7 +2008,7 @@ impl<D: Device> App<D> {
                 self.draw_in(Duration::ZERO);
             }
             Action::NoZone => self.answer_zone(None),
-            Action::Dismiss if self.asked.is_some() => {
+            Action::Dismiss if self.asked.is_some() || self.radio.is_some() => {
                 self.leave_question();
                 self.draw_in(Duration::ZERO);
             }
@@ -2110,6 +2150,7 @@ impl<D: Device> App<D> {
             typing: self.typing.as_ref(),
             asked: self.asked,
             network: self.network.as_ref(),
+            radio: self.radio,
             nearby: self.nearby.as_ref(),
             stage: self.stage.as_ref(),
             is_unknown: self.is_unknown,

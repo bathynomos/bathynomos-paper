@@ -1,5 +1,11 @@
 # Nouveautés
 
+## 0.10.0
+
+### Paper
+
+- Un appui long sur le bouton Wi-Fi ou Bluetooth montre les réseaux ou appareils connus, et un toucher en connecte un.
+
 ## 0.9.0
 
 ### Paper

@@ -22,6 +22,10 @@ pub enum Action {
     More(Gauge),
     Less(Gauge),
     Wifi,
+    /// Turns it on or off, from the controls: a finger that stays asks for [`Action::Known`].
+    Radio(Radio),
+    /// Shows what is known of it, over the page.
+    Known(Radio),
     Airplane,
     Sleep,
     /// Closes the notice.
@@ -218,9 +222,17 @@ pub enum Networks {
     Other,
     /// One of those that were found.
     Choose(usize),
+    /// One of those that the device can join again by itself.
+    Reach(usize),
     /// These two are for the one that was chosen.
     Join,
     Forget,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Radio {
+    Wifi,
+    Bluetooth,
 }
 
 /// What can be done on the page of Bluetooth.
@@ -231,6 +243,8 @@ pub enum Devices {
     Search,
     /// One of those that were found.
     Choose(usize),
+    /// Connects one of those, or disconnects it.
+    Reach(usize),
     /// These are for the one that was chosen.
     Connect,
     PlaySound,

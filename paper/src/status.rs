@@ -5,7 +5,7 @@ use bathynomos_ink::canvas::{BLACK, Rect};
 use jiff::tz::TimeZone;
 use jiff::{Timestamp, Zoned};
 
-use crate::action::{Action, Devices, Gauge, Tab};
+use crate::action::{Action, Gauge, Radio, Tab};
 use crate::device::{Bluetooth, Device, Joining, Light, Link, Network, Status};
 use crate::paint::{BETWEEN, BUTTON, FADED, Painter, Pill, SIDE, Size, icon_only};
 use crate::screen::sheet;
@@ -243,13 +243,11 @@ pub fn controls(paint: &mut Painter<'_, Action>, now: &Now, words: &Words) {
     sheet(paint, Rect::new(0, 0, screen.width, height));
     line(paint, now, words);
     let network = now.status.network;
-    let has_wifi = matches!(network, Network::Away | Network::Connected);
     let is_airplane = network == Network::Airplane;
     let bluetooth = now.status.bluetooth.as_ref();
-    let turn = Action::Devices(Devices::Turn);
     let buttons = [
-        Some(("wifi-high", has_wifi, Action::Wifi)),
-        bluetooth.map(|it| ("bluetooth", it.is_on, turn)),
+        Some(("wifi-high", network.is_on(), Action::Radio(Radio::Wifi))),
+        bluetooth.map(|it| ("bluetooth", it.is_on, Action::Radio(Radio::Bluetooth))),
         Some(("airplane", is_airplane, Action::Airplane)),
         Some(("moon", false, Action::Sleep)),
         Some(("gear-six", false, Action::Tab(Tab::Settings))),
@@ -278,7 +276,7 @@ pub fn panel(paint: &mut Painter<'_, Action>, now: &Now, words: &Words) {
     // Anywhere else closes it.
     paint.answer(paint.canvas.bounds(), Action::Panel);
     controls(paint, now, words);
-    if matches!(now.status.network, Network::Away | Network::Connected) {
+    if now.status.network.is_on() {
         let (top, height) = (paint.px(BUTTONS), paint.px(BUTTON));
         let width = paint.canvas.bounds().width / 2 - paint.px(SIDE);
         let place = Rect::new(paint.px(SIDE), top, width, height);

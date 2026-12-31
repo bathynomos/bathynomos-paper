@@ -1,5 +1,11 @@
 # What is new
 
+## 0.10.0
+
+### Paper
+
+- Hold the Wi-Fi or Bluetooth button to see the known networks or headphones, and connect one at a touch.
+
 ## 0.9.0
 
 ### Paper
