@@ -6,7 +6,7 @@ use bathynomos_ink::text::Align;
 
 use super::parts::{arrows, foot, label};
 use super::{List, Scene};
-use crate::action::{Action, Audio};
+use crate::action::Action;
 use crate::audio::Kind;
 use crate::library::{Browse, Card, Look, Order, Shown};
 use crate::paint::{BUTTON, FADED, ICON, Painter, Pill, SIDE, Size};
@@ -53,13 +53,13 @@ const fn shown_name(shown: Shown, words: &Words) -> &'static str {
 }
 
 /// What is there at the left, and at the right what is shown of it, in which order, and
-/// how. What leaves something out is black.
+/// how. What leaves something out is black. Tells where there is room between them.
 pub fn draw(
     paint: &mut Painter<'_, Action>,
     (browse, of): (&Browse, Of),
     has_servers: bool,
     words: &Words,
-) {
+) -> (i32, i32) {
     let (side, top, gap) = (paint.px(SIDE), paint.px(WAYS), paint.px(12));
     let mut left = side;
     if has_servers {
@@ -79,12 +79,7 @@ pub fn draw(
     paint.pill((right, top), sort, Action::Card(Card::Order));
     if of == Of::Audio(Kind::Music) {
         // It is heard again and again: none of it is finished.
-        let shuffle = Pill {
-            icon: Some("shuffle"),
-            ..label(words.shuffle, false)
-        };
-        paint.pill((left, top), shuffle, Action::Audio(Audio::Shuffle));
-        return;
+        return (left, top);
     }
     let is_filtered = browse.shown != Shown::All;
     let name = if is_filtered {
@@ -98,6 +93,7 @@ pub fn draw(
     };
     let right = right - gap - paint.pill_width(filter);
     paint.pill((right, top), filter, Action::Card(Card::Shown));
+    (left, top)
 }
 
 /// Two icons side by side, the black one for what is seen: a touch goes to the other.

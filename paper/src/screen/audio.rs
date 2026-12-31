@@ -109,7 +109,15 @@ fn records(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     }
     let all = scene.audio.shown();
     let of = (browse, Of::Audio(kind));
-    ways::draw(paint, of, scene.audio.servers.are_any(), words);
+    let room = ways::draw(paint, of, scene.audio.servers.are_any(), words);
+    if kind == Kind::Music {
+        let pill = Pill {
+            icon: Some("shuffle"),
+            is_off: all.is_empty(),
+            ..label(words.shuffle, false)
+        };
+        paint.pill(room, pill, Action::Audio(Asked::Shuffle));
+    }
     if scene.audio.is_looking() {
         alone(paint, words.loading);
     } else if scene.audio.is_empty() {
@@ -154,7 +162,7 @@ fn records(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
 fn nothing(paint: &mut Painter<'_, Action>, scene: &Scene<'_>) {
     let words = scene.words;
     let servers = &scene.audio.servers;
-    if servers.are_any() && (servers.is_lacking || scene.audio.is_away) {
+    if scene.audio.has_servers() && (servers.is_lacking || scene.audio.is_away) {
         return alone(paint, words.server_silent);
     }
     let is_music = scene.audio.kind == Kind::Music;
@@ -291,8 +299,9 @@ fn page(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, at: usize, book:
             Some(_) => ("trash", words.cancel_download),
         };
         let action = match copied {
+            None => Action::Audio(Asked::Copy),
             Some(Progress::Done) => Action::Ask(Ask::Copies),
-            _ => Action::Audio(Asked::Copy),
+            Some(_) => Action::Audio(Asked::NoCopy),
         };
         let pill = Pill {
             icon: Some(icon),

@@ -5,7 +5,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use bathynomos_sound::{Decoder, Error, Source};
+use bathynomos_sound::{Decoder, Error, Leave, Source};
 use tracing::warn;
 
 /// What the device had taken when it stopped was not all heard.
@@ -61,6 +61,8 @@ struct Wanted {
     /// Changes with what they want: what was done for another is not to be told.
     turn: u64,
     heard: Option<Heard>,
+    /// For what is read in this turn.
+    leave: Leave,
     loud: f64,
     has_left: bool,
 }
@@ -80,6 +82,7 @@ impl Shared {
         let mut wanted = self.look();
         change(&mut wanted);
         wanted.turn += 1;
+        std::mem::take(&mut wanted.leave).leave();
         let heard = wanted.heard.take();
         drop(wanted);
         self.changed.notify_one();
@@ -117,6 +120,7 @@ impl Player {
             },
             turn: 0,
             heard: None,
+            leave: Leave::default(),
             loud: 1.0,
             has_left: false,
         };
@@ -130,6 +134,7 @@ impl Player {
             tell,
             shared: Arc::clone(&shared),
             turn: 0,
+            leave: Leave::default(),
             decoder: None,
             sound: None,
             bytes: Vec::new(),
@@ -217,8 +222,9 @@ struct Playing {
     output: Arc<dyn Output>,
     tell: Tell,
     shared: Arc<Shared>,
-    /// That of what is done now.
+    /// That of what is done now, and what ends it.
     turn: u64,
+    leave: Leave,
     /// That of the file that is told, once it was needed.
     decoder: Option<Decoder>,
     /// With how many samples it takes in a second.
@@ -234,6 +240,7 @@ impl Playing {
             if wanted.has_left {
                 return;
             }
+            self.leave = wanted.leave.clone();
             drop(wanted);
             if turn != self.turn {
                 (self.turn, self.decoder, self.sound) = (turn, None, None);
@@ -278,12 +285,13 @@ impl Playing {
             return self.stop(State::Over, now);
         };
         if self.decoder.is_none() {
-            let opened = Decoder::of(Arc::clone(file)).and_then(|mut decoder| {
-                if !now.at.is_zero() {
-                    decoder.seek(now.at)?;
-                }
-                Ok(decoder)
-            });
+            let opened =
+                Decoder::of(Arc::clone(file), self.leave.clone()).and_then(|mut decoder| {
+                    if !now.at.is_zero() {
+                        decoder.seek(now.at)?;
+                    }
+                    Ok(decoder)
+                });
             match opened {
                 Ok(decoder) => self.decoder = Some(decoder),
                 Err(error) => {
@@ -550,6 +558,39 @@ pub mod tests {
         fn flush(&mut self) -> io::Result<()> {
             Ok(())
         }
+    }
+
+    /// Gives nothing until it is left.
+    struct Mute(SyncSender<()>);
+
+    impl Source for Mute {
+        fn open(&self, leave: &Leave) -> io::Result<Box<dyn bathynomos_sound::Stream>> {
+            self.0.send(()).ok();
+            while !leave.is_asked() {
+                thread::sleep(Duration::from_millis(1));
+            }
+            Err(io::ErrorKind::NotConnected.into())
+        }
+
+        fn extension(&self) -> Option<&str> {
+            None
+        }
+    }
+
+    #[test]
+    fn a_server_that_gives_nothing_is_left() -> Result<(), Box<dyn std::error::Error>> {
+        let (send, asked) = sync_channel(0);
+        let files: Vec<Arc<dyn Source>> = vec![Arc::new(Mute(send))];
+        let output = Arc::new(Ear(sync_channel(0).0));
+        let player = Player::new(files, (0, Duration::ZERO), output, Box::new(|| {}))?;
+        player.play();
+        asked.recv_timeout(PATIENCE)?;
+        player.pause();
+        assert_eq!(player.told().state, State::Paused);
+        player.play();
+        asked.recv_timeout(PATIENCE)?;
+        player.end();
+        Ok(())
     }
 
     #[test]

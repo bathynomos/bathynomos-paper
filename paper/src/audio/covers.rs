@@ -34,8 +34,14 @@ type Held = HashMap<Wanted, (Seen, bool)>;
 /// Those that were asked for, at their sizes on the screen.
 pub struct Covers {
     held: Arc<Mutex<Held>>,
-    ask: Sender<(Arc<Record>, u32)>,
+    reach: Reach,
+    /// To what finds those of the device, and to what asks the servers for theirs: one
+    /// that says nothing holds none of the others.
+    here: Sender<Asked>,
+    afar: Sender<Asked>,
 }
+
+type Asked = (Arc<Record>, u32);
 
 impl Covers {
     pub fn new(
@@ -44,19 +50,31 @@ impl Covers {
         happen: Sender<Happening>,
     ) -> io::Result<Self> {
         let held = Arc::<Mutex<Held>>::default();
-        let (ask, asked) = mpsc::channel();
-        let give = Arc::clone(&held);
-        thread::Builder::new()
-            .name("audiobook covers".to_owned())
-            .spawn(move || find_all(&asked, (kept.as_ref(), &reach), &give, &happen))?;
-        Ok(Self { held, ask })
+        let find = |name: &str| -> io::Result<Sender<Asked>> {
+            let (ask, asked) = mpsc::channel();
+            let (kept, reach) = (kept.clone(), reach.clone());
+            let (give, happen) = (Arc::clone(&held), happen.clone());
+            thread::Builder::new()
+                .name(name.to_owned())
+                .spawn(move || find_all(&asked, (kept.as_ref(), &reach), &give, &happen))?;
+            Ok(ask)
+        };
+        let (here, afar) = (find("covers of audio")?, find("covers of servers")?);
+        Ok(Self {
+            held,
+            reach,
+            here,
+            afar,
+        })
     }
 
     pub fn get(&self, book: &Arc<Record>, side: u32) -> Seen {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         let (seen, is_used) = held.entry((book.id.clone(), side)).or_insert_with(|| {
+            let is_here = cover_of_songs(book).is_none_or(|it| self.reach.has_cover(it));
+            let ask = if is_here { &self.here } else { &self.afar };
             // The thread only ends after this.
-            self.ask.send((Arc::clone(book), side)).ok();
+            ask.send((Arc::clone(book), side)).ok();
             (Seen::Awaited, true)
         });
         *is_used = true;
@@ -76,8 +94,13 @@ impl Covers {
     }
 }
 
+/// What the server of its songs calls their cover.
+fn cover_of_songs(record: &Record) -> Option<&str> {
+    record.songs().find_map(|it| it.cover.as_deref())
+}
+
 fn find_all(
-    asked: &Receiver<(Arc<Record>, u32)>,
+    asked: &Receiver<Asked>,
     (kept, reach): (Option<&Arc<AccountCovers>>, &Reach),
     held: &Mutex<Held>,
     happen: &Sender<Happening>,
@@ -97,7 +120,7 @@ fn find_all(
                 }
             }
             Some(Sound::Far(_)) => {
-                let name = book.songs().find_map(|it| it.cover.as_deref());
+                let name = cover_of_songs(&book);
                 name.map_or(Ok(None), |name| reach.cover(name))
             }
             None => Ok(None),

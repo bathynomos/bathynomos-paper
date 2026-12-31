@@ -3,13 +3,13 @@
 
 use std::collections::VecDeque;
 use std::io::{self, Read, Seek, SeekFrom};
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
 use bathynomos_kit::copying::Part;
-use bathynomos_sound::Stream;
+use bathynomos_sound::{Leave, Stream};
 use tracing::warn;
 
 /// Half a minute of most music, which the Wi-Fi brings in a second.
@@ -23,15 +23,21 @@ const RESTS: [Duration; 3] = [
     Duration::from_secs(6),
 ];
 
+/// How often it looks whether it is to leave, while nothing comes.
+const LOOK: Duration = Duration::from_millis(100);
+
 /// Asks the server for the file from a place on, for so many bytes at most, if it is
-/// still of this version.
+/// still of this version. A server that does not answer is told as [not
+/// connected](io::ErrorKind::NotConnected): any other failure is one that would come
+/// again.
 pub type Ask = dyn Fn(u64, u64, Option<&str>) -> io::Result<Part> + Send + Sync;
 
-/// A file of a server, from its start.
-pub fn open(ask: Arc<Ask>) -> io::Result<Box<dyn Stream>> {
-    let first = fetch(&*ask, 0, None)?;
+/// A file of a server, from its start, until it is asked to leave.
+pub fn open(ask: Arc<Ask>, leave: &Leave) -> io::Result<Box<dyn Stream>> {
+    let first = await_piece(&fetch(&ask, 0, None, leave)?, leave)?;
     Ok(Box::new(Flow {
         ask,
+        leave: leave.clone(),
         size: first.size,
         version: first.version,
         at: 0,
@@ -48,45 +54,84 @@ struct Fetched {
     bytes: Vec<u8>,
 }
 
-/// The piece that starts there. What tells of the network tells that nothing is
-/// connected.
-fn fetch(ask: &Ask, start: u64, version: Option<&str>) -> io::Result<Fetched> {
-    let once = || {
-        let part = ask(start, PIECE, version)?;
-        if part.start != start {
-            return Err(io::Error::other(
-                "the file has changed, or is only given whole",
-            ));
-        }
-        let mut bytes = Vec::new();
-        part.content.take(PIECE).read_to_end(&mut bytes)?;
-        let length = part.size.saturating_sub(start).min(PIECE);
-        if (bytes.len() as u64) < length {
-            return Err(io::ErrorKind::ConnectionAborted.into());
-        }
-        Ok(Fetched {
-            size: part.size,
-            version: part.version,
-            bytes,
-        })
-    };
+type Coming = Receiver<io::Result<Fetched>>;
+
+/// Asks for the piece that starts there, on a thread of its own: a server that says
+/// nothing holds nobody.
+fn fetch(ask: &Arc<Ask>, start: u64, version: Option<&str>, leave: &Leave) -> io::Result<Coming> {
+    let (send, receive) = mpsc::channel();
+    let (ask, leave) = (Arc::clone(ask), leave.clone());
+    let version = version.map(str::to_owned);
+    thread::Builder::new()
+        .name("piece of a sound".to_owned())
+        .spawn(move || {
+            let piece = try_to_fetch(&*ask, start, version.as_deref(), &leave);
+            // It may not be wanted any more.
+            send.send(piece).ok();
+        })?;
+    Ok(receive)
+}
+
+fn try_to_fetch(
+    ask: &Ask,
+    start: u64,
+    version: Option<&str>,
+    leave: &Leave,
+) -> io::Result<Fetched> {
     for rest in RESTS {
-        match once() {
-            Ok(fetched) => return Ok(fetched),
-            Err(error) => warn!(%error, "a piece of a sound did not come"),
+        match fetch_once(ask, start, version) {
+            Err(error) if error.kind() == io::ErrorKind::NotConnected => {
+                warn!(%error, "a piece of a sound did not come");
+            }
+            told => return told,
         }
         thread::sleep(rest);
+        if leave.is_asked() {
+            return Err(io::ErrorKind::Interrupted.into());
+        }
     }
-    once().map_err(|error| match error.kind() {
-        // It would fail again.
-        io::ErrorKind::Other => error,
-        _ => io::Error::new(io::ErrorKind::NotConnected, error),
+    fetch_once(ask, start, version)
+}
+
+fn fetch_once(ask: &Ask, start: u64, version: Option<&str>) -> io::Result<Fetched> {
+    let part = ask(start, PIECE, version)?;
+    if part.start != start {
+        return Err(io::Error::other(
+            "the file has changed, or is only given whole",
+        ));
+    }
+    let is_cut = |error| io::Error::new(io::ErrorKind::NotConnected, error);
+    let mut bytes = Vec::new();
+    let content = part.content.take(PIECE).read_to_end(&mut bytes);
+    content.map_err(is_cut)?;
+    let length = part.size.saturating_sub(start).min(PIECE);
+    if (bytes.len() as u64) < length {
+        return Err(is_cut(io::ErrorKind::UnexpectedEof.into()));
+    }
+    Ok(Fetched {
+        size: part.size,
+        version: part.version,
+        bytes,
     })
+}
+
+fn await_piece(coming: &Coming, leave: &Leave) -> io::Result<Fetched> {
+    loop {
+        // What is interrupted is tried again by those that read.
+        if leave.is_asked() {
+            return Err(io::Error::other("nobody listens to it any more"));
+        }
+        match coming.recv_timeout(LOOK) {
+            Ok(piece) => return piece,
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(error @ RecvTimeoutError::Disconnected) => return Err(io::Error::other(error)),
+        }
+    }
 }
 
 enum Bytes {
     There(Vec<u8>),
-    Awaited(Mutex<Receiver<io::Result<Fetched>>>),
+    Awaited(Mutex<Coming>),
 }
 
 struct Piece {
@@ -96,6 +141,7 @@ struct Piece {
 
 struct Flow {
     ask: Arc<Ask>,
+    leave: Leave,
     size: u64,
     version: Option<String>,
     at: u64,
@@ -104,22 +150,19 @@ struct Flow {
 }
 
 impl Flow {
+    fn fetch(&self, start: u64) -> io::Result<Coming> {
+        fetch(&self.ask, start, self.version.as_deref(), &self.leave)
+    }
+
     /// Has this piece come, if it is not there nor on its way.
     fn want(&mut self, start: u64) -> io::Result<()> {
         if start >= self.size || self.pieces.iter().any(|it| it.start == start) {
             return Ok(());
         }
-        let (send, receive) = mpsc::channel();
-        let (ask, version) = (Arc::clone(&self.ask), self.version.clone());
-        thread::Builder::new()
-            .name("piece of a sound".to_owned())
-            .spawn(move || {
-                // It may not be wanted any more.
-                send.send(fetch(&*ask, start, version.as_deref())).ok();
-            })?;
+        let coming = self.fetch(start)?;
         // It is not to go away before the one that is read.
         let before = self.pieces.len().saturating_sub(1);
-        let bytes = Bytes::Awaited(Mutex::new(receive));
+        let bytes = Bytes::Awaited(Mutex::new(coming));
         self.pieces.insert(before, Piece { start, bytes });
         if self.pieces.len() > MOST_KEPT {
             self.pieces.pop_front();
@@ -129,21 +172,34 @@ impl Flow {
 
     /// The piece that starts there, once it has come.
     fn read_piece(&mut self, start: u64) -> io::Result<&[u8]> {
-        self.want(start)?;
         let place = self.pieces.iter().position(|it| it.start == start);
-        let piece = place.and_then(|at| self.pieces.remove(at));
-        let piece = piece.ok_or(io::ErrorKind::NotFound)?;
-        let bytes = match piece.bytes {
-            Bytes::There(bytes) => bytes,
-            Bytes::Awaited(coming) => {
+        let bytes = match place.and_then(|at| self.pieces.remove(at)) {
+            Some(Piece {
+                bytes: Bytes::There(bytes),
+                ..
+            }) => bytes,
+            Some(Piece {
+                bytes: Bytes::Awaited(coming),
+                ..
+            }) => {
                 let coming = coming.into_inner().unwrap_or_else(PoisonError::into_inner);
-                coming.recv().map_err(io::Error::other)??.bytes
+                match await_piece(&coming, &self.leave) {
+                    // It was asked for ahead, and the server may be back since.
+                    Err(error) if error.kind() == io::ErrorKind::NotConnected => {
+                        await_piece(&self.fetch(start)?, &self.leave)?.bytes
+                    }
+                    piece => piece?.bytes,
+                }
             }
+            None => await_piece(&self.fetch(start)?, &self.leave)?.bytes,
         };
         self.pieces.push_back(Piece {
             start,
             bytes: Bytes::There(bytes),
         });
+        if self.pieces.len() > MOST_KEPT {
+            self.pieces.pop_front();
+        }
         match self.pieces.back() {
             Some(Piece {
                 bytes: Bytes::There(bytes),
@@ -204,7 +260,7 @@ mod tests {
         let (asked, whole) = (Arc::clone(asked), whole());
         let ask = move |start: u64, length: u64, _: Option<&str>| {
             if fails(asked.fetch_add(1, Ordering::Relaxed)) {
-                return Err(io::ErrorKind::TimedOut.into());
+                return Err(io::ErrorKind::NotConnected.into());
             }
             let from = start as usize;
             let to = (from + length as usize).min(SIZE);
@@ -215,7 +271,7 @@ mod tests {
                 content: Box::new(Cursor::new(whole[from..to].to_vec())),
             })
         };
-        open(Arc::new(ask))
+        open(Arc::new(ask), &Leave::default())
     }
 
     #[test]
@@ -241,6 +297,38 @@ mod tests {
             assert_eq!(bytes, whole[at..at + 4]);
         }
         Ok(())
+    }
+
+    #[test]
+    fn a_server_that_says_nothing_is_left() {
+        let leave = Leave::default();
+        let (silent, tells) = mpsc::channel::<()>();
+        let tells = Mutex::new(tells);
+        let ask = move |_: u64, _: u64, _: Option<&str>| {
+            tells
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .recv()
+                .ok();
+            Err(io::ErrorKind::NotConnected.into())
+        };
+        let asked = leave.clone();
+        let leaves = thread::spawn(move || asked.leave());
+        assert!(open(Arc::new(ask), &leave).is_err());
+        assert!(leaves.join().is_ok());
+        drop(silent);
+    }
+
+    #[test]
+    fn what_would_fail_again_is_not_tried_again() {
+        let asked = Arc::<AtomicUsize>::default();
+        let count = Arc::clone(&asked);
+        let ask = move |_: u64, _: u64, _: Option<&str>| {
+            count.fetch_add(1, Ordering::Relaxed);
+            Err(io::Error::other("it is not there"))
+        };
+        assert!(open(Arc::new(ask), &Leave::default()).is_err());
+        assert_eq!(asked.load(Ordering::Relaxed), 1);
     }
 
     #[test]

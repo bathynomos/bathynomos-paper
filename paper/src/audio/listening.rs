@@ -73,6 +73,15 @@ impl Listening {
     }
 
     /// Whether these are what is played, in this order.
+    /// Those of all the queue that a server has.
+    pub fn songs(&self) -> impl Iterator<Item = &bathynomos_audio_core::library::Song> {
+        let sounds = self.queue.iter().filter_map(|(it, at)| it.sounds.get(*at));
+        sounds.filter_map(|it| match it {
+            Sound::Here(_) => None,
+            Sound::Far(song) => Some(&**song),
+        })
+    }
+
     pub fn is_queue(&self, queue: &[Song]) -> bool {
         // The same one is read again now and then.
         let same = |((a, at), (b, to)): (&Song, &Song)| at == to && (Arc::ptr_eq(a, b) || a == b);

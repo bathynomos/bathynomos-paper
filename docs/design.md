@@ -9,7 +9,7 @@ For whoever draws or changes a screen. The words are those of the [interface of 
 | Pill, white | Does what it says | `Painter::pill` |
 | Pill, black | The one of its row that is on, or the main action of the page | `Pill::is_on` |
 | Pill with two icons | Goes between two ways to see the same page; the black half is what is seen | `ways::halves` |
-| Switch | Turns a setting on or off, which stays so | `settings::entry` |
+| Switch | Turns a setting on or off, which stays so | `parts::entry` |
 | Round button | An action that its icon tells alone, or the way to a page | `icon_only` |
 | Card | What can be chosen, over the page; a touch beside it takes it away | `Painter::card` |
 

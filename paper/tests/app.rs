@@ -1587,7 +1587,7 @@ fn the_volumes_of_a_server_are_picked_and_come_on_the_device() -> anyhow::Result
     run.wait_for((117, 1518), 0)?;
     run.tap((469, 1540))?;
     // Without a network, only what is on the device is shown.
-    let (here, first_card) = ((80, 276), (180, 500));
+    let (here, first_card) = ((175, 276), (180, 500));
     run.wait_for(here, 0)?;
     run.tap(here)?;
     run.wait_for(first_card, 51)?;

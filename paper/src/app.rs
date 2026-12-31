@@ -798,6 +798,7 @@ impl<D: Device> App<D> {
             Happening::Copied => {
                 let has_changed = self.audio.servers.look_at_copies();
                 if has_changed {
+                    self.leave_what_is_gone();
                     self.draw_in(GATHER_NEWS);
                 } else if self.shows_copies() {
                     self.draw_in(GATHER_COPIED);
@@ -1019,7 +1020,7 @@ impl<D: Device> App<D> {
     fn follow_servers(&mut self) {
         let servers = self.session.state.servers().iter();
         let accounts = servers.map(|(_, it)| &it.account);
-        self.audio.servers.follow(accounts, self.are_all_servers);
+        self.audio.follow(accounts, self.are_all_servers);
     }
 
     /// Whether how far the songs are is on the screen.
@@ -1271,6 +1272,7 @@ impl<D: Device> App<D> {
         }
         if is_connected(self.now.status.network) != is_connected(network) {
             self.is_only_here = None;
+            self.tell_what_is_here();
         }
         let is_asked = matches!(self.asked, Some(Ask::Wifi | Ask::Joining | Ask::NoWifi));
         if is_connected(self.now.status.network) && is_asked {
@@ -1809,6 +1811,12 @@ impl<D: Device> App<D> {
 
     /// Whether the library only shows what is on the device: what the reader chose, but
     /// where there is no network to have the others.
+    fn tell_what_is_here(&mut self) {
+        let is_only_here = self.is_only_here();
+        self.browse.is_only_here = is_only_here;
+        self.audio.browse_mut().is_only_here = is_only_here && self.audio.servers.are_any();
+    }
+
     fn is_only_here(&self) -> bool {
         let is_away = self.now.status.network != Network::Connected;
         let is_chosen = self.chosen.options.is_only_here;
@@ -1849,10 +1857,11 @@ impl<D: Device> App<D> {
         let state = &self.session.state;
         let is_seen = self.queue.is_open || state.page() == Page::Downloads;
         let is_there = |card: &Item| {
-            let Item::Book(card) = card else {
-                return is_seen;
-            };
-            is_seen && state.queue().iter().any(|it| it.book.key == *card)
+            is_seen
+                && match card {
+                    Item::Book(card) => state.queue().iter().any(|it| it.book.key == *card),
+                    Item::Album(card) => self.audio.servers.awaits(card),
+                }
         };
         if self.queue.card.as_ref().is_some_and(|card| !is_there(card)) {
             self.queue.card = None;
@@ -2003,7 +2012,7 @@ impl<D: Device> App<D> {
             Some(Ask::TurnOff) => self.end = End::TurnedOff,
             Some(Ask::Start) => self.device.set_opens_at_start(true),
             Some(Ask::Removal) => self.end = End::Removed,
-            Some(Ask::Copies) => self.audio.copy(),
+            Some(Ask::Copies) => self.audio.remove_copy(),
             Some(Ask::Wifi) => {
                 (self.asked, self.turned_on) = (Some(Ask::Joining), Instant::now());
                 if self.is_only_here == Some(false) {
@@ -2324,10 +2333,18 @@ impl<D: Device> App<D> {
             }
             Listen::Copy => {
                 self.audio.copy();
-                let page = self.audio.page();
-                let is_awaited = page.is_some_and(|(_, it)| self.audio.copied(&it).is_some());
-                if is_awaited && self.is_wifi_off() {
+                if self.is_wifi_off() {
                     self.ask_for_wifi(None);
+                }
+            }
+            Listen::NoCopy => {
+                let page = self.audio.page();
+                let copied = page.and_then(|(_, it)| self.audio.copied(&it));
+                // It may have become whole just before.
+                if copied == Some(Going::Done) {
+                    self.asked = Some(Ask::Copies);
+                } else {
+                    self.audio.remove_copy();
                 }
             }
             Listen::Search => self.ask(Question::Search(self.audio.kind)),
@@ -2565,9 +2582,7 @@ impl<D: Device> App<D> {
         let is_told_to_wait = self.is_told_to_wait && !is_there;
         // As it is seen, until it is drawn again.
         self.audio.settle();
-        self.browse.is_only_here = self.is_only_here();
-        let is_only_here = self.browse.is_only_here && self.audio.servers.are_any();
-        self.audio.browse_mut().is_only_here = is_only_here;
+        self.tell_what_is_here();
         let look = self.chosen.options.look;
         (self.browse.look, self.audio.browse_mut().look) = (look, look);
         let listed = self.listed();

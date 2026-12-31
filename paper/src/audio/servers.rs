@@ -21,7 +21,7 @@ use bathynomos_kit::covers::{AccountCovers, Covers};
 use bathynomos_kit::servers::Account as _;
 use bathynomos_kit::{files, jellyfin};
 use bathynomos_reader_core::shelves::Shelves;
-use bathynomos_sound::{Source, Stream};
+use bathynomos_sound::{Leave, Source, Stream};
 use tracing::warn;
 
 use super::far;
@@ -30,6 +30,8 @@ use crate::app::Happening;
 
 /// The list of a server is not asked again before this long.
 const FRESH: Duration = Duration::from_secs(300);
+/// The same once one of them did not answer.
+const AGAIN: Duration = Duration::from_secs(10);
 /// The most that a cover is wide, in pixels: the player shows none larger.
 const COVER: u32 = 800;
 
@@ -91,6 +93,11 @@ impl Reach {
         })
     }
 
+    /// Whether the cover that has this name is on the device.
+    pub fn has_cover(&self, name: &str) -> bool {
+        self.copies.cover(name).is_some()
+    }
+
     /// The cover that has this name; `None` when there is none.
     pub fn cover(&self, name: &str) -> io::Result<Option<Vec<u8>>> {
         if let Some(copy) = self.copies.cover(name) {
@@ -116,9 +123,9 @@ struct Reached {
 }
 
 impl Source for Reached {
-    fn open(&self) -> io::Result<Box<dyn Stream>> {
+    fn open(&self, leave: &Leave) -> io::Result<Box<dyn Stream>> {
         if let Some(copy) = self.reach.copies.of(&self.song) {
-            return copy.file.open();
+            return copy.file.open(leave);
         }
         let linked = self.reach.server_of(&self.song);
         let server = linked.ok_or(io::ErrorKind::NotFound)?.server;
@@ -127,7 +134,7 @@ impl Source for Reached {
             let part = server.part(&song, start, length, version);
             part.map_err(io_error)
         };
-        far::open(Arc::new(ask))
+        far::open(Arc::new(ask), leave)
     }
 
     /// Neither the copy nor the server tells it.
@@ -147,14 +154,22 @@ fn io_error(error: Error) -> io::Error {
 /// All that the servers have, as far as it is known.
 struct Given {
     records: Vec<Arc<Record>>,
-    /// The servers were asked for it: whether one of them did not answer.
-    asked: Option<bool>,
+    /// The last time that they were asked before this, by its number.
+    round: u64,
+    /// Some of them did not answer yet.
+    is_asking: bool,
+    /// Some of them did not, the last time.
+    is_lacking: bool,
 }
 
 enum Order {
     /// Gathers what is known already.
     Gather,
-    Ask,
+    /// Asks the servers what they have, for the time that has this number. What they
+    /// tell comes by this way.
+    Ask(u64, Sender<Order>),
+    /// What the server of this owner has, if it told it.
+    Told(String, Option<Vec<Song>>),
 }
 
 pub struct Servers {
@@ -169,6 +184,8 @@ pub struct Servers {
     given: Arc<Mutex<Option<Given>>>,
     order: Sender<Order>,
     asked: Option<Instant>,
+    /// How many times they were asked.
+    round: u64,
     /// They did not all answer yet.
     is_asking: bool,
     /// One of them did not, the last time.
@@ -251,6 +268,8 @@ impl Servers {
             lists: lists.clone(),
             given: Arc::clone(&given),
             happen: happen.clone(),
+            asking: HashSet::new(),
+            lacking: HashSet::new(),
         };
         thread::Builder::new()
             .name("servers of audio".to_owned())
@@ -265,6 +284,7 @@ impl Servers {
             given,
             order,
             asked: None,
+            round: 0,
             is_asking: false,
             is_lacking: false,
             copied: (0, HashSet::new()),
@@ -349,11 +369,14 @@ impl Servers {
 
     /// Asks what they have, unless they were just asked.
     pub fn ask(&mut self) {
-        let is_fresh = self.asked.is_some_and(|it| it.elapsed() < FRESH);
+        let lasts = if self.is_lacking { AGAIN } else { FRESH };
+        let is_fresh = self.asked.is_some_and(|it| it.elapsed() < lasts);
         if self.are_any() && !is_fresh {
             (self.asked, self.is_asking) = (Some(Instant::now()), true);
+            self.round += 1;
+            let order = Order::Ask(self.round, self.order.clone());
             // The thread only ends after this.
-            self.order.send(Order::Ask).ok();
+            self.order.send(order).ok();
         }
     }
 
@@ -373,9 +396,8 @@ impl Servers {
         let given = lock(&self.given).take()?;
         let songs = given.records.iter().flat_map(|it| it.songs());
         self.gathered = songs.map(|it| it.id.clone()).collect();
-        if let Some(is_lacking) = given.asked {
-            (self.is_asking, self.is_lacking) = (false, is_lacking);
-        }
+        self.is_asking = given.is_asking || given.round < self.round;
+        self.is_lacking = given.is_lacking;
         Some(given.records)
     }
 
@@ -397,13 +419,26 @@ impl Servers {
         let (edition, queue) = (self.reach.copies.edition(), self.reach.copies.queue());
         let is_same = edition == self.copied.0 && queue == self.queue;
         if edition != self.copied.0 {
-            self.copied = (edition, self.reach.copies.ids().into_iter().collect());
-            if !self.copied.1.is_subset(&self.gathered) {
+            let copied: HashSet<String> = self.reach.copies.ids().into_iter().collect();
+            // What only the device had may be gone with its copy.
+            let is_less = !self.copied.1.is_subset(&copied);
+            self.copied = (edition, copied);
+            if is_less || !self.copied.1.is_subset(&self.gathered) {
                 self.order.send(Order::Gather).ok();
             }
         }
         self.queue = queue;
         !is_same
+    }
+
+    /// Whether something of this album is still to come.
+    pub fn awaits(&self, album: &[String]) -> bool {
+        self.queue.iter().any(|it| album.contains(it))
+    }
+
+    /// Whether all these servers are still linked, by their songs.
+    pub fn have<'a>(&self, mut songs: impl Iterator<Item = &'a Song>) -> bool {
+        songs.all(|it| self.reach.server_of(&it.id).is_some())
     }
 
     /// Puts this album before the one that comes before it on its server.
@@ -539,42 +574,75 @@ struct Gathering {
     lists: Lists,
     given: Arc<Mutex<Option<Given>>>,
     happen: Sender<Happening>,
+    /// The owners of those that did not answer yet, and of those that failed to.
+    asking: HashSet<String>,
+    lacking: HashSet<String>,
 }
 
 impl Gathering {
-    fn run(&self, orders: &Receiver<Order>) {
+    fn run(mut self, orders: &Receiver<Order>) {
+        let mut round = 0;
         for order in orders {
-            let asked = matches!(order, Order::Ask).then(|| !self.ask());
-            let records = self.gather();
-            let mut given = lock(&self.given);
-            let before = given.take().and_then(|it| it.asked);
-            *given = Some(Given {
-                records,
-                asked: asked.or(before),
+            match order {
+                Order::Gather => {}
+                Order::Ask(number, back) => {
+                    round = number;
+                    self.ask(&back);
+                }
+                Order::Told(owner, told) => self.learn(owner, told),
+            }
+            let linked: HashSet<_> = self.reach.linked().into_iter().map(|it| it.owner).collect();
+            self.asking.retain(|it| linked.contains(it));
+            self.lacking.retain(|it| linked.contains(it));
+            *lock(&self.given) = Some(Given {
+                records: self.gather(),
+                round,
+                is_asking: !self.asking.is_empty(),
+                is_lacking: !self.lacking.is_empty(),
             });
-            drop(given);
             // The application may have ended.
             self.happen.send(Happening::Audio).ok();
         }
     }
 
-    /// Asks each server for its list. Tells whether all of them answered.
-    fn ask(&self) -> bool {
-        let mut have_all_answered = true;
+    /// Asks each server for its list, all at once: one that says nothing holds no other.
+    fn ask(&mut self, back: &Sender<Order>) {
         for Linked { owner, server, .. } in self.reach.linked() {
-            match server.songs() {
-                // The reader may have left it meanwhile.
-                Ok(songs) if self.reach.linked().iter().any(|it| it.owner == owner) => {
-                    self.lists.keep(&owner, &songs);
-                }
-                Ok(_) => {}
-                Err(error) => {
-                    warn!(%error, "a server does not tell what it has");
-                    have_all_answered = false;
-                }
+            if !self.asking.insert(owner.clone()) {
+                continue;
+            }
+            let (asked, back) = (owner.clone(), back.clone());
+            let thread = thread::Builder::new()
+                .name("list of a server".to_owned())
+                .spawn(move || {
+                    let told = server.songs();
+                    let told = told.inspect_err(|error| {
+                        warn!(%error, "a server does not tell what it has");
+                    });
+                    // The application may have ended.
+                    back.send(Order::Told(asked, told.ok())).ok();
+                });
+            if let Err(error) = thread {
+                warn!(%error, "a server is not asked what it has");
+                self.learn(owner, None);
             }
         }
-        have_all_answered
+    }
+
+    fn learn(&mut self, owner: String, told: Option<Vec<Song>>) {
+        self.asking.remove(&owner);
+        match told {
+            Some(songs) => {
+                self.lacking.remove(&owner);
+                // The reader may have left it meanwhile.
+                if self.reach.linked().iter().any(|it| it.owner == owner) {
+                    self.lists.keep(&owner, &songs);
+                }
+            }
+            None => {
+                self.lacking.insert(owner);
+            }
+        }
     }
 
     /// What the last lists tell, and what is copied that they do not have any more.

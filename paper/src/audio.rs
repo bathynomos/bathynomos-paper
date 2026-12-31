@@ -21,6 +21,7 @@ use bathynomos_audio_core::downloads::Progress;
 use bathynomos_audio_core::library as library_of_servers;
 use bathynomos_kit::covers::AccountCovers;
 use bathynomos_kit::files as kept_files;
+use bathynomos_reader_core::server::Account;
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp, Unit};
 use tracing::warn;
@@ -113,8 +114,10 @@ impl Bookmarks {
         Ok(Self { file, kept })
     }
 
+    /// Where the listener is in an album is not kept.
     pub fn of(&self, book: &Record) -> Option<&book::Place> {
-        self.kept.get(&book.id).map(|it| &it.place)
+        let kept = self.kept.get(&book.id).map(|it| &it.place);
+        kept.filter(|_| book.kind == Kind::Audiobook)
     }
 
     pub fn forget(&mut self, book: &Record) {
@@ -393,7 +396,12 @@ impl Audio {
     /// Whether those of the kind that is seen are looked for, and none is there yet.
     pub fn is_looking(&self) -> bool {
         let records = self.section().records.as_ref();
-        records.is_none_or(|it| it.is_empty() && self.servers.is_asking())
+        records.is_none_or(|it| it.is_empty() && self.has_servers() && self.servers.is_asking())
+    }
+
+    /// Whether the servers can have some of the kind that is seen.
+    pub fn has_servers(&self) -> bool {
+        self.kind == Kind::Music && self.servers.are_any()
     }
 
     /// Whether there is none of the kind that is seen.
@@ -502,17 +510,33 @@ impl Audio {
         }
     }
 
-    /// Copies the record whose page is open, or takes its copies away.
-    pub fn copy(&mut self) {
-        let Some((_, record)) = self.page() else {
-            return;
-        };
-        let songs = record.songs().cloned();
-        if self.copied(&record).is_none() {
+    /// Copies the record whose page is open.
+    pub fn copy(&self) {
+        if let Some((_, record)) = self.page() {
+            let songs = record.songs().cloned();
             self.servers.downloads().add(songs.collect());
-        } else {
-            let songs = songs.map(|it| it.id).collect();
-            self.servers.downloads().remove(songs);
+        }
+    }
+
+    /// Takes its copies away, whole or not.
+    pub fn remove_copy(&self) {
+        if let Some((_, record)) = self.page() {
+            let songs = record.songs().map(|it| it.id.clone());
+            self.servers.downloads().remove(songs.collect());
+        }
+    }
+
+    /// The reader has these servers from now on, which may be [all](Servers::follow) of
+    /// them. What comes from another is not heard any more.
+    pub fn follow<'a>(
+        &mut self,
+        servers: impl Iterator<Item = &'a Account> + Clone,
+        are_all: bool,
+    ) {
+        self.servers.follow(servers, are_all);
+        let is_left = |it: &mut Listening| !self.servers.have(it.songs());
+        if self.listening.take_if(is_left).is_some() {
+            self.over = None;
         }
     }
 
@@ -698,7 +722,11 @@ impl Audio {
 
     fn start_songs(&mut self, queue: Vec<Song>, at: usize) -> Chosen {
         if queue.is_empty() {
-            return Chosen::Away;
+            return if self.is_away {
+                Chosen::Away
+            } else {
+                Chosen::Gone
+            };
         }
         if let Some(listening) = self.listening.as_mut().filter(|it| it.is_queue(&queue)) {
             listening.go_to_chapter(at);

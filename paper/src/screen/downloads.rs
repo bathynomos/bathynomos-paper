@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use bathynomos_audio_core::downloads::Progress;
 use bathynomos_ink::canvas::{BLACK, Rect};
 use bathynomos_ink::text::Align;
 use bathynomos_reader_core::copies::{Copy, Downloaded};
@@ -10,7 +11,7 @@ use bathynomos_reader_core::shelf::{Book, Cover, Key};
 use bathynomos_reader_core::state::State;
 
 use super::parts::{
-    Answer, alone, copied, cover_of, entry, foot, head, label, pages, tabs, title_of,
+    Answer, alone, back_to, copied, cover_of, entry, foot, head, label, pages, tabs, title_of,
 };
 use super::{Scene, audio};
 use crate::action::{Action, Queued, Sort, Tab};
@@ -150,7 +151,13 @@ fn album_to_come<'a>(album: &'a Coming, is_movable: bool, is_away: bool, words: 
     let goes_on = there > 0 && !is_movable && !is_away;
     let current = album.current().or(goes_on.then_some(there));
     let (standing, told) = if album.has_failed() {
-        (Standing::Failed, words.copy_failed.to_owned())
+        let lacks_room = album.songs.iter().any(|it| it.progress == Progress::NoRoom);
+        let told = if lacks_room {
+            words.no_room
+        } else {
+            words.copy_failed
+        };
+        (Standing::Failed, told.to_owned())
     } else if album.is_paused() {
         let told = if there == 0 {
             words.paused.to_owned()
@@ -212,9 +219,9 @@ pub fn draw(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>) {
     let (state, words) = (scene.state, scene.words);
     status::line(paint, scene.now, words);
     tabs(paint, scene);
-    paint.pill(
-        (paint.px(SIDE), paint.px(status::BUTTONS)),
-        icon_and("caret-left", words.back),
+    back_to(
+        paint,
+        words,
         if scene.queue.is_open {
             Action::Back
         } else {

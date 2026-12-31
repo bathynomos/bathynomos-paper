@@ -16,7 +16,7 @@ use symphonia::core::units::{Time, TimeBase, Timestamp};
 use symphonia::default::{get_codecs, get_probe};
 
 use crate::mp4::{self, Mark, Sound};
-use crate::{Source, mp3};
+use crate::{Leave, Source, mp3};
 
 /// A file whose packets are damaged one after the other is not one of sound.
 const MOST_DAMAGED: usize = 100;
@@ -71,6 +71,7 @@ pub struct Tags {
 /// A file of sound, from which samples come one packet after the other.
 pub struct Decoder {
     source: Arc<dyn Source>,
+    leave: Leave,
     format: Box<dyn FormatReader>,
     decoder: Box<dyn AudioDecoder>,
     track: u32,
@@ -95,11 +96,12 @@ pub struct Decoder {
 
 impl Decoder {
     pub fn open(path: &Path) -> Result<Self, Error> {
-        Self::of(Arc::new(path.to_owned()))
+        Self::of(Arc::new(path.to_owned()), Leave::default())
     }
 
-    pub fn of(source: Arc<dyn Source>) -> Result<Self, Error> {
-        let mut file = source.open()?;
+    /// Reads it until it is asked to leave.
+    pub fn of(source: Arc<dyn Source>, leave: Leave) -> Result<Self, Error> {
+        let mut file = source.open(&leave)?;
         let mut mp4 = mp4::read(&mut file)?;
         let marks = mem::take(&mut mp4.marks);
         let way = if mp3::is_constant(&mut file)? {
@@ -131,6 +133,7 @@ impl Decoder {
         collect(format.chapters().map_or(&[], |all| &all.items), &mut told);
         Ok(Self {
             source,
+            leave,
             track: track.id,
             base,
             rate,
@@ -180,7 +183,7 @@ impl Decoder {
     /// The next samples are those of this place, or the end if it is after it.
     pub fn seek(&mut self, to: Duration) -> Result<(), Error> {
         if mem::take(&mut self.is_over) {
-            *self = Self::of(Arc::clone(&self.source))?;
+            *self = Self::of(Arc::clone(&self.source), self.leave.clone())?;
         }
         if let Some(length) = self.length.filter(|length| to >= *length) {
             (self.at, self.is_over) = (length, true);

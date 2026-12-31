@@ -272,8 +272,10 @@ pub enum Audio {
     Album,
     /// Plays the songs of the album whose page is open, or all of them, in any order.
     Shuffle,
-    /// Copies what the page tells of, or takes its copies away.
+    /// Copies what the page tells of.
     Copy,
+    /// Gives up its copy, which is not whole.
+    NoCopy,
     /// Asks what to look for among those of the kind that is seen.
     Search,
     /// Goes to where a server is linked.

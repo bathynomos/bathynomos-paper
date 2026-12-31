@@ -424,6 +424,11 @@ pub fn titled(paint: &mut Painter<'_, Action>, top: i32, title: &str) -> i32 {
 
 /// The button that leads to the page under this one. Tells where it ends.
 pub fn back(paint: &mut Painter<'_, Action>, words: &Words) -> i32 {
+    back_to(paint, words, Action::Back)
+}
+
+/// The same where this leads to it.
+pub fn back_to(paint: &mut Painter<'_, Action>, words: &Words, action: Action) -> i32 {
     let pill = Pill {
         icon: Some("caret-left"),
         label: Some(words.back),
@@ -431,7 +436,7 @@ pub fn back(paint: &mut Painter<'_, Action>, words: &Words) -> i32 {
         is_off: false,
     };
     let place = (paint.px(SIDE), paint.px(status::BUTTONS));
-    paint.pill(place, pill, Action::Back).bottom()
+    paint.pill(place, pill, action).bottom()
 }
 
 /// A line in the middle of the screen, in place of what is not there.
