@@ -365,6 +365,7 @@ fn page(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, at: usize, book:
     let (icon, name, action) = match heard {
         _ if scene.audio.plays(book) => ("pause", words.pause, Asked::Turn),
         Some(share) if share < 1.0 => ("play", words.go_on, whole),
+        _ if is_music && scene.audio.is_paused(book) => ("play", words.go_on, whole),
         _ => ("play", words.listen, whole),
     };
     let play = Pill {

@@ -1181,7 +1181,7 @@ fn an_audiobook_goes_on_until_its_headphones_leave() -> anyhow::Result<()> {
     run.wait_for(only_resume, 255)?;
     run.tap(resume)?;
     run.wait_for(only_resume, 0)?;
-    assert!(!is_heard());
+    run.wait_until("it pauses", || !is_heard());
     run.quit()
 }
 
@@ -1216,6 +1216,14 @@ fn the_songs_of_an_album_are_played_in_order_or_not() -> anyhow::Result<()> {
     let second = (40, 798);
     run.tap((400, 1210))?;
     run.tap((828, 1234))?;
+    run.tap(back)?;
+    run.wait_for(second, 0)?;
+    // Paused there, it goes on with the same song.
+    run.tap(listen)?;
+    run.wait_until("it pauses", || !is_heard());
+    run.tap(listen)?;
+    run.wait_until("it goes on", is_heard);
+    run.wait_for(play, 0)?;
     run.tap(back)?;
     run.wait_for(second, 0)?;
     run.tap((800, 580))?;
