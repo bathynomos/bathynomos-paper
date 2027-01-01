@@ -124,8 +124,16 @@ mod run {
         let hear: Tell = Arc::new(move |event| {
             hear.send(Some(event)).ok();
         });
-        let device = Kindle::open(&hear, &hold(), Vec::new(), None, None, None, None)
-            .context("cannot take the screen")?;
+        let device = Kindle::open(
+            &hear,
+            &hold(),
+            Vec::new(),
+            None,
+            None,
+            None,
+            Some(&cli.kept),
+        )
+        .context("cannot take the screen")?;
         let mut waiting = Waiting::start(device, words, &cli.kept)?;
         let _watch = lipc::watch(PORT, "usbUnconfigured", move |event| {
             if event.is_some() {

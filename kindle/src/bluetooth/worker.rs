@@ -72,6 +72,7 @@ pub trait Btfd {
     fn confirm(&mut self);
     fn lists(&self) -> Lists;
     /// Of what is connected, in steps.
+    /// Has the system at the volume that the reader chose, if it is not.
     fn volume(&mut self) -> Option<u8>;
     fn set_volume(&mut self, step: u8);
     /// Has what is connected know whether Paper plays.

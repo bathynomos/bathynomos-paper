@@ -19,7 +19,7 @@ use tracing::{info, warn};
 use crate::chime::Chime;
 use crate::lipc::{self, Property, Table, Value, Watch};
 use crate::system::is_airplane;
-use crate::volume::{Keeper, Volume};
+use crate::volume::{self, Keeper, Volume};
 use bathynomos_paper::device::{Address, Bluetooth, Button, Event, Kind, Link, Tell};
 use kinds::Kinds;
 use remotes::{Remotes, Said};
@@ -76,8 +76,6 @@ struct Lipc {
     /// How much the log of the system held.
     marked: u64,
     volume: Keeper,
-    /// Once the system follows it.
-    step: Option<u8>,
 }
 
 impl Lipc {
@@ -106,7 +104,6 @@ impl Lipc {
             turners,
             marked: told::length(),
             volume,
-            step: None,
         }
     }
 }
@@ -227,17 +224,17 @@ impl Btfd for Lipc {
     }
 
     fn volume(&mut self) -> Option<u8> {
-        // Only Paper changes it from then on, and the system may tell late what it was given.
-        if self.step.is_none() {
-            let system = u8::try_from(VOLUME.number()? / 10).ok()?;
-            self.set_volume(self.volume.step(system));
+        let system = u8::try_from(VOLUME.number()? / 10).ok()?;
+        let step = self.volume.step(system);
+        if volume::of_system(step) != system {
+            self.set_volume(step);
         }
-        self.step
+        Some(step)
     }
 
     fn set_volume(&mut self, step: u8) {
-        self.step = Some(step);
-        VOLUME.set(self.volume.set(step).into());
+        self.volume.set(step);
+        VOLUME.set(volume::of_system(step).into());
     }
 
     fn tell_playing(&mut self, is_playing: bool) {

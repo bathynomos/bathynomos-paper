@@ -3,8 +3,9 @@
 //! Two steps of Paper are one of the system, and the quietest are below it: Paper makes its
 //! own samples quieter by what the system cannot do.
 
-use std::fs;
-use std::path::PathBuf;
+use std::fs::{self, File};
+use std::io::{self, Write as _};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tracing::warn;
@@ -48,27 +49,32 @@ impl Keeper {
         Self { volume, file }
     }
 
-    /// The step where the system is at this one of its own. What was kept is only good
-    /// if the system was not changed without Paper.
+    /// What the reader chose, or else the step where the system is at this one of its own.
     pub fn step(&self, system: u8) -> u8 {
-        let kept = *self.volume.look();
-        kept.filter(|step| of_system(*step) == system)
-            .unwrap_or_else(|| from_system(system))
+        self.volume.look().unwrap_or_else(|| from_system(system))
     }
 
-    /// Returns what to have the system at.
-    pub fn set(&self, step: u8) -> u8 {
+    pub fn set(&self, step: u8) {
         let before = self.volume.look().replace(step);
         if let Some(file) = self.file.as_ref().filter(|_| before != Some(step))
-            && let Err(error) = fs::write(file, step.to_string())
+            && let Err(error) = write(file, step)
         {
             warn!(%error, "the volume is not kept");
         }
-        of_system(step)
     }
 }
 
-fn of_system(step: u8) -> u8 {
+/// One that is half written would be taken for none.
+fn write(file: &Path, step: u8) -> io::Result<()> {
+    let new = file.with_extension("new");
+    let mut written = File::create(&new)?;
+    write!(written, "{step}")?;
+    written.sync_all()?;
+    fs::rename(&new, file)
+}
+
+/// What to have the system at.
+pub fn of_system(step: u8) -> u8 {
     let least = loudest_at(LEAST_OF_SYSTEM);
     LEAST_OF_SYSTEM + step.saturating_sub(least).div_ceil(2)
 }
@@ -93,8 +99,6 @@ fn gain(step: u8) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use std::io;
-
     use super::*;
 
     #[test]
@@ -111,7 +115,7 @@ mod tests {
     }
 
     #[test]
-    fn the_step_is_kept_unless_the_system_was_changed() -> io::Result<()> {
+    fn the_step_is_kept_whatever_the_system_is_at() -> io::Result<()> {
         let directory = tempfile::tempdir()?;
         let file = Some(directory.path().join("volume"));
         let start = || Keeper::new(Volume::default(), file.clone());
@@ -122,11 +126,11 @@ mod tests {
             [1, 3, 4, 5, 8].map(|it| first.step(it)),
             [4, 12, 16, 18, 24]
         );
-        assert_eq!(first.set(3), 4);
+        first.set(3);
         let second = start();
         assert!(second.volume.gain() < 0.03);
         assert_eq!(second.step(4), 3);
-        assert_eq!(second.step(6), 20);
+        assert_eq!(second.step(8), 3);
         Ok(())
     }
 }
