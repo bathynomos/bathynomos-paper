@@ -8,6 +8,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 mod decoder;
+#[cfg(ffmpeg)]
+mod ffmpeg;
 mod mp3;
 mod mp4;
 
@@ -53,4 +55,4 @@ impl Source for PathBuf {
 }
 
 /// The extensions of the files that a [`Decoder`] opens, and whose length it knows.
-pub const EXTENSIONS: [&str; 7] = ["flac", "m4a", "m4b", "mp3", "oga", "ogg", "wav"];
+pub const EXTENSIONS: [&str; 8] = ["flac", "m4a", "m4b", "mp3", "oga", "ogg", "opus", "wav"];

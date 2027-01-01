@@ -429,6 +429,7 @@ pub fn source(listening: &Listening) -> String {
 pub fn trouble(state: State, words: &Words) -> Option<&'static str> {
     match state {
         State::Unreadable => Some(words.unreadable_sound),
+        State::Unsupported => Some(words.unsupported_sound),
         State::Unanswered => Some(words.server_silent),
         State::Silent => Some(words.no_sound),
         State::Paused | State::Playing | State::Over => None,

@@ -100,15 +100,16 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/zig"
           "$RUNNER_TEMP/zig/bin/pip" install cargo-zigbuild==0.25.1 ziglang==0.17.1
           echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
-      - run: kindle/package/dependencies.sh "$RUNNER_TEMP/fbink"
+      - run: kindle/package/dependencies.sh "$RUNNER_TEMP/dependencies"
       - name: Lint and test as the processor of a Kindle runs it
         env:
           CARGO_TARGET_ARMV7_UNKNOWN_LINUX_MUSLEABIHF_RUNNER: qemu-arm-static
-          FBINK_SOURCE: ${{ runner.temp }}/fbink
+          FBINK_SOURCE: ${{ runner.temp }}/dependencies/fbink
+          FFMPEG_SOURCE: ${{ runner.temp }}/dependencies/ffmpeg
         run: |
-          cargo-zigbuild clippy --locked --target "$TARGET" --package bathynomos-paper-kindle --all-targets -- -D warnings
-          cargo-zigbuild test --locked --target "$TARGET" --package bathynomos-ink --package bathynomos-paper --package bathynomos-paper-kindle
-      - run: kindle/package/package.sh "$RUNNER_TEMP/fbink" "$FILE"
+          cargo-zigbuild clippy --locked --target "$TARGET" --package bathynomos-sound --package bathynomos-paper-kindle --all-targets -- -D warnings
+          cargo-zigbuild test --locked --target "$TARGET" --package bathynomos-ink --package bathynomos-sound --package bathynomos-paper --package bathynomos-paper-kindle
+      - run: kindle/package/package.sh "$RUNNER_TEMP/dependencies" "$FILE"
       - run: kindle/package/check.sh "$FILE"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:

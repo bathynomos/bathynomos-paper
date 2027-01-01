@@ -185,6 +185,7 @@ words! {
     volume_of_sound: "Volume", "Volume";
     no_sound: "The sound cannot be played", "Le son ne peut pas être joué";
     unreadable_sound: "This file cannot be played", "Ce fichier ne peut pas être lu";
+    unsupported_sound: "Unknown format: convert it to MP3", "Format inconnu : convertissez-le en MP3";
     settings: "Settings", "Paramètres";
     close: "Close", "Fermer";
     back: "Back", "Retour";

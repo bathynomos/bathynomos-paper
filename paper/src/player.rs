@@ -29,8 +29,10 @@ pub enum State {
     Playing,
     /// The last file came to its end.
     Over,
-    /// A file cannot be read.
+    /// A file is damaged, or is not one of sound.
     Unreadable,
+    /// Nothing here decodes the sound of a file.
+    Unsupported,
     /// The server that has a file does not give it.
     Unanswered,
     /// The device plays no sound, or no more.
@@ -213,7 +215,8 @@ impl Player {
 fn trouble(error: &Error) -> State {
     match error {
         Error::Io(error) if error.kind() == io::ErrorKind::NotConnected => State::Unanswered,
-        _ => State::Unreadable,
+        Error::Unsupported => State::Unsupported,
+        Error::Io(_) | Error::Unreadable(_) => State::Unreadable,
     }
 }
 

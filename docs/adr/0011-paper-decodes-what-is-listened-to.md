@@ -1,6 +1,6 @@
 # 0011: Paper decodes what is listened to
 
-Status: accepted (2026-12-31).
+Status: accepted (2026-12-31). Opus and the sound of films: [ADR 0014](0014-ffmpeg-for-what-symphonia-does-not-decode.md).
 
 ## Context
 The player of a Kindle opens the audiobooks of its maker's shop, and others as they come: neither their chapters, nor where the listener was, nor a timer. The GStreamer of the system has no decoder for most of what a reader copies, and changes with the firmware.
@@ -18,7 +18,6 @@ The player of a Kindle opens the audiobooks of its maker's shop, and others as t
 - **FFmpeg:** all formats, in C, to build and to follow for each maker.
 
 ## Consequences
-- No HE-AAC nor Opus, which Symphonia does not decode. Such a file is said to be unreadable, or is not listed.
 - An MP3 made by joining others end to end may tell the length of the first alone, and Symphonia then ends there.
 - Nothing plays faster yet: it takes a stretching of time.
 
