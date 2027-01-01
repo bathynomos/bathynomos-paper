@@ -225,6 +225,10 @@ impl Device for Kindle {
         self.system.bluetooth.set_volume(step);
     }
 
+    fn tell_playing(&mut self, is_playing: bool) {
+        self.system.bluetooth.tell_playing(is_playing);
+    }
+
     fn play_sound(&mut self) {
         self.system.bluetooth.play_sound();
     }

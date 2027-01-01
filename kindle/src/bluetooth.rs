@@ -60,6 +60,7 @@ const EXPLAINED: [&str; 4] = [
 
 const EVENTS: &str = "BTstateChanged,Discover_Result,Discover_Complete,Bond_Result,Unbond_Result,\
                       Connect_Result,Disconnect_Result,btConfirmationEvent,BTavrcpCommand";
+/// Whether it plays: the button of many headphones asks for the contrary.
 const PLAYBACK: Property = Property::new(SERVICE, "BTplaybackData");
 const PAUSED: i32 = 2;
 const PLAYING: i32 = 3;
@@ -115,16 +116,6 @@ fn pressed(about: &str) -> Option<Button> {
         "4" => Some(Button::Previous),
         _ => None,
     }
-}
-
-/// Has the headphones know whether it plays: the button of many asks for the contrary.
-pub fn tell_playing(is_playing: bool) {
-    let state = if is_playing { PLAYING } else { PAUSED };
-    // Both are needed, and only a screen would show where it is.
-    let table = Table::default()
-        .with("playbackState", Value::Number(state))
-        .with("currentPosition", Value::Number(0));
-    PLAYBACK.send(&table);
 }
 
 fn listed(list: Property, kinds: &Kinds) -> Vec<Listed> {
@@ -238,6 +229,15 @@ impl Btfd for Lipc {
 
     fn set_volume(&mut self, step: u8) {
         VOLUME.set(step.into());
+    }
+
+    fn tell_playing(&mut self, is_playing: bool) {
+        let state = if is_playing { PLAYING } else { PAUSED };
+        // Both are needed, and only a screen would show where it is.
+        let table = Table::default()
+            .with("playbackState", Value::Number(state))
+            .with("currentPosition", Value::Number(0));
+        PLAYBACK.send(&table);
     }
 
     fn mark(&mut self) {
@@ -504,6 +504,10 @@ impl Service {
     pub fn set_volume(&self, step: u8) {
         lock(&self.known).want(step);
         self.tell(Told::Volume);
+    }
+
+    pub fn tell_playing(&self, is_playing: bool) {
+        self.tell(Told::Order(Order::Playing(is_playing)));
     }
 
     pub fn play_sound(&self) {

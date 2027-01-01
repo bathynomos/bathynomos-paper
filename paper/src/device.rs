@@ -264,6 +264,8 @@ pub trait Device {
     fn most_volume(&self) -> u8;
     /// Sets the volume of what is connected.
     fn set_volume(&mut self, step: u8);
+    /// Has what is connected know whether the application plays, when that changes.
+    fn tell_playing(&mut self, is_playing: bool);
     /// Plays a short sound, for the reader to hear where it comes from.
     fn play_sound(&mut self);
     /// Where what is listened to goes, on a device that plays sounds.

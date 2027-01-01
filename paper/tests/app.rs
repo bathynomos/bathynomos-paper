@@ -212,6 +212,8 @@ impl Device for Screen {
         self.bluetooth().volume = Some(step);
     }
 
+    fn tell_playing(&mut self, _: bool) {}
+
     fn play_sound(&mut self) {}
 
     fn opens_at_start(&self) -> Option<bool> {

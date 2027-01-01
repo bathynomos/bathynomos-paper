@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bathynomos_paper::player::{Output, Stop};
 
-use crate::{bluetooth, lipc};
+use crate::lipc;
 
 /// The system's own, which takes samples as they come, where its simple player only reads
 /// files. Unverified: later firmwares, which have another version of it.
@@ -56,7 +56,6 @@ impl Output for System {
         let mut open = lock(&sounds);
         *open += 1;
         tell("playermgrPlaybackStarted");
-        bluetooth::tell_playing(true);
         drop(open);
         let sound = Sound {
             player,
@@ -90,7 +89,6 @@ impl Drop for Sound {
         *open -= 1;
         if *open == 0 {
             tell("playermgrPlaybackStopped");
-            bluetooth::tell_playing(false);
         }
     }
 }

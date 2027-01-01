@@ -284,6 +284,8 @@ pub struct Directories {
 
 pub struct App<D> {
     device: D,
+    /// What the device was told of the sound.
+    was_playing: bool,
     words: &'static Words,
     writer: Writer,
     library: Arc<Library>,
@@ -572,6 +574,7 @@ impl<D: Device> App<D> {
             pages: 0,
             next: Some(Instant::now()),
             is_lost: true,
+            was_playing: false,
             rest: Rest::Awake,
             minute: Instant::now(),
             vigil: Vigil::new(Instant::now()),
@@ -605,7 +608,7 @@ impl<D: Device> App<D> {
             End::Left | End::Updated => Ok(()),
         });
         let Self {
-            device,
+            mut device,
             session,
             tailscale,
             audio,
@@ -615,6 +618,7 @@ impl<D: Device> App<D> {
         // The servers are told where the reader is before it ends.
         drop(session);
         audio.end();
+        device.tell_playing(false);
         if let Some(tailscale) = tailscale {
             tailscale.follow(Need::Over);
         }
@@ -637,6 +641,10 @@ impl<D: Device> App<D> {
                 self.follow_servers();
             }
             self.keep_time();
+            let is_playing = self.audio.is_playing();
+            if mem::replace(&mut self.was_playing, is_playing) != is_playing {
+                self.device.tell_playing(is_playing);
+            }
             if self.session.state.has_left() || self.end != End::Left {
                 return Ok(());
             }
@@ -2447,6 +2455,7 @@ impl<D: Device> App<D> {
             return;
         };
         match button {
+            Button::Play if self.rest == Rest::Empty => {}
             Button::Play if !is_playing => self.play(),
             Button::Play | Button::Pause => self.pause(),
             Button::Next => listening.go_on(),
