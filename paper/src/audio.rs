@@ -658,6 +658,12 @@ impl Audio {
         }
     }
 
+    /// Whether this is what is heard now.
+    pub fn plays(&self, record: &Record) -> bool {
+        let listening = self.listening.as_ref();
+        listening.is_some_and(|it| it.is_playing() && it.is_of(record))
+    }
+
     /// The song that is played of this album.
     pub fn song_of(&self, album: &Record) -> Option<usize> {
         let listening = self.listening.as_ref().filter(|it| it.is_of(album));

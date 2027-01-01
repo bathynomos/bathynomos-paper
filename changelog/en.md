@@ -1,5 +1,13 @@
 # What is new
 
+## 0.17.1
+
+1 January 2027
+
+### Paper
+
+- What is playing has a button to pause it, on the home page and on its own page, and no longer one to continue.
+
 ## 0.17.0
 
 1 January 2027

@@ -229,6 +229,7 @@ fn read_last(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, book: &Book
         progress: read(book).zip(place_in(book, words)),
         icon: "book-open",
         label: if is_started { words.resume } else { words.read },
+        answer: action,
     };
     large(paint, (place, &seen), &last, action);
 }
@@ -241,14 +242,20 @@ fn heard_last(paint: &mut Painter<'_, Action>, scene: &Scene<'_>, it: &Started) 
     let seen = scene.audio.cover(&it.book, side as u32);
     let chapter = super::audio::chapter(&it.book.book, it.chapter, words);
     let left = words.time_left(it.left.as_secs().div_ceil(60));
+    let action = Action::Audio(Listen::Book(it.at));
+    let (icon, label, answer) = if scene.audio.plays(&it.book) {
+        ("pause", words.pause, Action::Audio(Listen::Turn))
+    } else {
+        ("play", words.resume_listening, action)
+    };
     let last = Last {
         title: &it.book.title,
         under: &it.book.author,
         progress: Some((it.share, format!("{chapter} · {left}"))),
-        icon: "play",
-        label: words.resume_listening,
+        icon,
+        label,
+        answer,
     };
-    let action = Action::Audio(Listen::Book(it.at));
     large(paint, (place, &seen), &last, action);
 }
 
@@ -260,6 +267,8 @@ struct Last<'a> {
     progress: Option<(f64, String)>,
     icon: &'a str,
     label: &'a str,
+    /// What the button does, where the cover opens it.
+    answer: Action,
 }
 
 fn large(
@@ -294,7 +303,7 @@ fn large(
         is_on: true,
         is_off: false,
     };
-    paint.pill((left, button), pill, action);
+    paint.pill((left, button), pill, last.answer);
 }
 
 /// What a row asks the reader to do, if it has no cards.

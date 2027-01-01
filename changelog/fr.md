@@ -1,5 +1,13 @@
 # Nouveautés
 
+## 0.17.1
+
+1er janvier 2027
+
+### Paper
+
+- Ce qui est en cours de lecture a un bouton « Mettre en pause », sur l’accueil et sur sa page, et non plus « Reprendre ».
+
 ## 0.17.0
 
 1er janvier 2027
