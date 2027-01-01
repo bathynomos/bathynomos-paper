@@ -1,5 +1,13 @@
 # What is new
 
+## 0.16.2
+
+1 January 2027
+
+### Paper
+
+- The buttons of Bluetooth headphones are obeyed: play and pause, and next and previous, which change the song, or go 30 seconds on and 15 seconds back in an audiobook.
+
 ## 0.16.1
 
 1 January 2027

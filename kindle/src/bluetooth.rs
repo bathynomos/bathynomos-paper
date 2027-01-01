@@ -17,9 +17,9 @@ use std::time::{Duration, Instant};
 use tracing::{info, warn};
 
 use crate::chime::Chime;
-use crate::lipc::{self, Property, Watch};
+use crate::lipc::{self, Property, Table, Value, Watch};
 use crate::system::is_airplane;
-use bathynomos_paper::device::{Address, Bluetooth, Event, Kind, Link, Tell};
+use bathynomos_paper::device::{Address, Bluetooth, Button, Event, Kind, Link, Tell};
 use kinds::Kinds;
 use remotes::{Remotes, Said};
 use turners::Turners;
@@ -60,6 +60,9 @@ const EXPLAINED: [&str; 4] = [
 
 const EVENTS: &str = "BTstateChanged,Discover_Result,Discover_Complete,Bond_Result,Unbond_Result,\
                       Connect_Result,Disconnect_Result,btConfirmationEvent,BTavrcpCommand";
+const PLAYBACK: Property = Property::new(SERVICE, "BTplaybackData");
+const PAUSED: i32 = 2;
+const PLAYING: i32 = 3;
 /// What the buttons of headphones ask for.
 const BUTTONS: &str = "BTavrcpCommand";
 
@@ -100,6 +103,28 @@ impl Lipc {
             marked: told::length(),
         }
     }
+}
+
+/// What the service tells of a button: the others that it knows are those of the volume,
+/// which headphones have for themselves, and those that are held to move about.
+fn pressed(number: &str) -> Option<Button> {
+    match number {
+        "0" => Some(Button::Play),
+        "1" | "2" => Some(Button::Pause),
+        "3" => Some(Button::Next),
+        "4" => Some(Button::Previous),
+        _ => None,
+    }
+}
+
+/// Has the headphones know whether it plays: the button of many asks for the contrary.
+pub fn tell_playing(is_playing: bool) {
+    let state = if is_playing { PLAYING } else { PAUSED };
+    // Both are needed, and only a screen would show where it is.
+    let table = Table::default()
+        .with("playbackState", Value::Number(state))
+        .with("currentPosition", Value::Number(0));
+    PLAYBACK.send(&table);
 }
 
 fn listed(list: Property, kinds: &Kinds) -> Vec<Listed> {
@@ -386,12 +411,13 @@ impl Service {
         let known = Known::default();
         let (orders, ordered) = mpsc::channel();
         let told = orders.clone();
+        let press = Arc::clone(tell);
         let watch = lipc::watch(SERVICE, EVENTS, move |event| match event {
-            Some((BUTTONS, about)) => {
-                info!(
-                    about = told::without_addresses(about),
-                    "a button of headphones"
-                );
+            Some((BUTTONS, number)) => {
+                info!(number, "a button of headphones");
+                if let Some(button) = pressed(number) {
+                    press(Event::Listen(button));
+                }
             }
             // A name may hold what looks like a line.
             Some((name, about)) if EVENTS.split(',').any(|it| it == name) => {

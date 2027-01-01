@@ -30,6 +30,10 @@ pub fn now_after(before: Option<Timestamp>) -> Timestamp {
     before.map_or(now, |it| now.max(it + Duration::from_millis(1)))
 }
 
+/// How far the buttons of headphones go in a book, in seconds.
+const ON: f64 = 30.0;
+const BACK: f64 = 15.0;
+
 /// A file of a record.
 pub type Song = (Arc<Record>, usize);
 
@@ -184,6 +188,25 @@ impl Listening {
         let (heard, _) = self.heard();
         let back = usize::from(heard < START);
         self.go_to_chapter(self.chapter().saturating_sub(back));
+    }
+
+    /// As the buttons of headphones do: the next song, or a little further in a book.
+    pub fn go_on(&mut self) {
+        self.skip(ON, Self::go_to_next);
+    }
+
+    pub fn go_back(&mut self) {
+        self.skip(-BACK, Self::go_to_previous);
+    }
+
+    fn skip(&mut self, seconds: f64, go_elsewhere: impl FnOnce(&mut Self)) {
+        if self.now().0.kind != Kind::Audiobook {
+            return go_elsewhere(self);
+        }
+        let told = self.told();
+        let (file, at) = self.book.away_from(told.file, told.at, seconds);
+        self.is_moved = true;
+        self.go(file, at);
     }
 
     /// Goes so far in the chapter, from 0 to 1.
@@ -353,6 +376,29 @@ mod tests {
         it.play();
         it.keep_time(now);
         assert_eq!((it.chapter(), it.is_playing()), (2, true));
+        Ok(())
+    }
+
+    #[test]
+    fn headphones_go_on_and_back_in_a_book() -> io::Result<()> {
+        let directory = tempfile::tempdir()?;
+        let mut it = listen(&directory)?;
+        for (is_on, file, at) in [
+            (true, 0, 30),
+            (true, 0, 60),
+            (true, 0, 90),
+            (true, 1, 20),
+            (false, 1, 5),
+            (false, 0, 90),
+        ] {
+            if is_on {
+                it.go_on()
+            } else {
+                it.go_back()
+            }
+            let told = it.told();
+            assert_eq!((told.file, told.at), (file, Duration::from_secs(at)));
+        }
         Ok(())
     }
 

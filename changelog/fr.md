@@ -1,5 +1,13 @@
 # Nouveautés
 
+## 0.16.2
+
+1er janvier 2027
+
+### Paper
+
+- Les boutons du casque Bluetooth fonctionnent : lecture et pause, suivant et précédent, qui changent de morceau, ou avancent de 30 secondes et reculent de 15 secondes dans un livre audio.
+
 ## 0.16.1
 
 1er janvier 2027

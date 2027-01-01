@@ -16,6 +16,7 @@ Paper is to play audiobooks and podcasts, and later to hear a page turner. A Kin
 - **Bluetooth has a thread of its own**, and each step an end: the service may not answer. The commands of `lipc` give up by themselves, after twenty seconds at most. The light, the Wi-Fi and the pages never wait for it, nor does Paper wait more than two seconds for it to end.
 - **It stays as the reader left it**, off at first, and comes back with the device after a sleep, even where the service had turned it off for want of a sound. Awake, Paper leaves the service that choice.
 - **What Paper plays is told as the player of the system would**, on the bus where the service listens. Without that word, it lets the headphones go after twenty minutes (`btfd.btpowersave.timeout`), sound or not.
+- **The buttons of headphones** come as `BTavrcpCommand`, with a number: play, pause and stop, next, previous. In an audiobook the last two go 30 seconds on and 15 back, in music to another song. Paper tells in `BTplaybackData` whether it plays, as the button of many headphones asks for the contrary of what they were told. Asked to play while it does, it pauses, for those that never ask for a pause. What the numbers mean was read in the service of the firmware 5.14.2, and not yet confirmed by real headphones.
 - **What fails is explained in the log**, with the last lines of the system about it. They are those written since the reader asked, without the addresses nor the names of what was seen.
 
 ## Alternatives rejected

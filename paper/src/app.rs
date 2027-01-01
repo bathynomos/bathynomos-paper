@@ -47,7 +47,7 @@ use crate::back::{Back, Place};
 use crate::books;
 use crate::choosing::Choosing;
 use crate::clock::{self, Told};
-use crate::device::{Device, Event, Found, Light, Link, Nearby, Network, Refresh};
+use crate::device::{Button, Device, Event, Found, Light, Link, Nearby, Network, Refresh};
 use crate::finishing::{Finishing, PUT_OFF, Work};
 use crate::last::{Last, Named};
 use crate::library::{self, Browse};
@@ -723,6 +723,10 @@ impl<D: Device> App<D> {
                 }
             }
             Happening::Device(Event::Turn { is_forward }) => self.turn(is_forward),
+            Happening::Device(Event::Listen(button)) => {
+                self.press(button);
+                self.draw_in(Duration::ZERO);
+            }
             Happening::Device(Event::Status) => {
                 self.look_at_status();
                 self.draw_in(Duration::ZERO);
@@ -2433,6 +2437,22 @@ impl<D: Device> App<D> {
             self.obey(Action::Known(Radio::Bluetooth));
             self.audio.is_awaited = true;
         }
+    }
+
+    /// What a button of headphones does. Some have one that always says to play, and
+    /// others follow what they are told of the sound.
+    fn press(&mut self, button: Button) {
+        let is_playing = self.audio.is_playing();
+        let Some(listening) = &mut self.audio.listening else {
+            return;
+        };
+        match button {
+            Button::Play if !is_playing => self.play(),
+            Button::Play | Button::Pause => self.pause(),
+            Button::Next => listening.go_on(),
+            Button::Previous => listening.go_back(),
+        }
+        self.audio.look();
     }
 
     fn pause(&mut self) {
