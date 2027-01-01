@@ -189,6 +189,8 @@ pub enum Event {
     Pinch { around: (i32, i32), is_apart: bool },
     /// A button beside the screen turns the page.
     Turn { is_forward: bool },
+    /// A button of what the sound is heard with.
+    Listen(Button),
     /// The battery, the charger or the network is not what it was.
     Status,
     /// The power button is held.
@@ -208,6 +210,15 @@ pub enum Event {
     Refused(Refusal),
     /// The application can do nothing more for the reader, and is to end.
     Quit,
+}
+
+/// What the buttons of headphones ask for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Button {
+    Play,
+    Pause,
+    Next,
+    Previous,
 }
 
 /// Why the start of the device stays as it is.
@@ -253,6 +264,8 @@ pub trait Device {
     fn most_volume(&self) -> u8;
     /// Sets the volume of what is connected.
     fn set_volume(&mut self, step: u8);
+    /// Has what is connected know whether the application plays, when that changes.
+    fn tell_playing(&mut self, is_playing: bool);
     /// Plays a short sound, for the reader to hear where it comes from.
     fn play_sound(&mut self);
     /// Where what is listened to goes, on a device that plays sounds.

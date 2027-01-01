@@ -74,6 +74,8 @@ pub trait Btfd {
     /// Of what is connected, in steps.
     fn volume(&self) -> Option<u8>;
     fn set_volume(&mut self, step: u8);
+    /// Has what is connected know whether Paper plays.
+    fn tell_playing(&mut self, is_playing: bool);
     /// What [`Self::explain`] tells starts from here.
     fn mark(&mut self);
     /// Has the log tell what the service says, without these names.
@@ -88,6 +90,8 @@ pub enum Order {
     Disconnect(Address),
     Forget(Address),
     Volume(u8),
+    /// Whether Paper plays.
+    Playing(bool),
     Asleep,
     Awake,
     /// What the service tells.
@@ -231,6 +235,9 @@ pub struct Worker<B> {
     found: Vec<Nearby>,
     /// While one is connected.
     volume: Option<u8>,
+    is_playing: bool,
+    /// What the service was told of it, which it also tells to what connects later.
+    was_playing: bool,
     /// All those that were seen, for the log to leave them out.
     names: Vec<String>,
     /// When it is asked again, and until when.
@@ -259,6 +266,8 @@ impl<B: Btfd> Worker<B> {
             heard: Vec::new(),
             found: Vec::new(),
             volume: None,
+            is_playing: false,
+            was_playing: false,
             names: Vec::new(),
             starting: Some((now, now + STARTING)),
             settling: None,
@@ -364,6 +373,10 @@ impl<B: Btfd> Worker<B> {
                 self.btfd.set_volume(step);
                 self.volume = self.volume.map(|_| step);
             }
+            Order::Playing(is_playing) => {
+                self.is_playing = is_playing;
+                self.tell_playing();
+            }
             Order::Asleep => {
                 self.stop();
                 (self.is_asleep, self.settling, self.renewal) = (true, None, None);
@@ -399,6 +412,7 @@ impl<B: Btfd> Worker<B> {
             }
             Order::Lost => {
                 warn!("Bluetooth: the system started again");
+                self.was_playing = false;
                 let now = after(now, || self.btfd.give_up_remotes()).1;
                 (self.renewal, self.settling) = (None, None);
                 self.stop();
@@ -528,6 +542,7 @@ impl<B: Btfd> Worker<B> {
         let is_first = is_asked && self.btfd.known().is_empty();
         let is_needed = is_first || self.renewal.is_some() || self.has_known_remote();
         let now = if is_on && is_needed && self.btfd.are_remotes_asleep() {
+            self.was_playing = false;
             after(now, || self.btfd.wake_remotes()).1
         } else {
             now
@@ -746,6 +761,17 @@ impl<B: Btfd> Worker<B> {
         self.refused.take_if(|it| is_in(&lists.connected, it));
         self.found = merge(&self.found, &lists);
         self.mark_links();
+        self.tell_playing();
+    }
+
+    /// The service takes it only while something is connected.
+    fn tell_playing(&mut self) {
+        let mut found = self.found.iter();
+        let is_heard = found.any(|it| it.link == Link::Connected && it.kind != Kind::PageTurner);
+        if is_heard && self.was_playing != self.is_playing {
+            self.btfd.tell_playing(self.is_playing);
+            self.was_playing = self.is_playing;
+        }
     }
 
     /// One that is heard, if it has a name.
@@ -875,6 +901,11 @@ mod tests {
 
         fn set_volume(&mut self, step: u8) {
             self.borrow_mut().volume = step;
+        }
+
+        fn tell_playing(&mut self, is_playing: bool) {
+            let asked = format!("playing {is_playing}");
+            self.borrow_mut().asked.push(asked);
         }
 
         fn mark(&mut self) {}
@@ -1184,6 +1215,23 @@ mod tests {
         run.fake.borrow_mut().lists.connected.clear();
         run.hear("Disconnect_Result", "0 \"\" \"A\"");
         assert_eq!(run.shown().volume, None);
+    }
+
+    #[test]
+    fn what_comes_is_told_whether_it_plays() {
+        let mut run = Run::near(&[], &["A"], &[]);
+        run.asked();
+        run.obey(Order::Playing(true));
+        assert!(run.asked().is_empty());
+        for is_playing in [true, false] {
+            run.fake.borrow_mut().lists.connected = listed(&["A"]);
+            run.hear("Connect_Result", "0 \"\" \"A\"");
+            assert_eq!(run.asked(), [format!("playing {is_playing}")]);
+            run.fake.borrow_mut().lists.connected.clear();
+            run.hear("Disconnect_Result", "0 \"\" \"A\"");
+            run.obey(Order::Playing(false));
+            assert!(run.asked().is_empty());
+        }
     }
 
     #[test]

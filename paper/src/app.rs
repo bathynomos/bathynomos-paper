@@ -47,7 +47,7 @@ use crate::back::{Back, Place};
 use crate::books;
 use crate::choosing::Choosing;
 use crate::clock::{self, Told};
-use crate::device::{Device, Event, Found, Light, Link, Nearby, Network, Refresh};
+use crate::device::{Button, Device, Event, Found, Light, Link, Nearby, Network, Refresh};
 use crate::finishing::{Finishing, PUT_OFF, Work};
 use crate::last::{Last, Named};
 use crate::library::{self, Browse};
@@ -284,6 +284,8 @@ pub struct Directories {
 
 pub struct App<D> {
     device: D,
+    /// What the device was told of the sound.
+    was_playing: bool,
     words: &'static Words,
     writer: Writer,
     library: Arc<Library>,
@@ -572,6 +574,7 @@ impl<D: Device> App<D> {
             pages: 0,
             next: Some(Instant::now()),
             is_lost: true,
+            was_playing: false,
             rest: Rest::Awake,
             minute: Instant::now(),
             vigil: Vigil::new(Instant::now()),
@@ -605,7 +608,7 @@ impl<D: Device> App<D> {
             End::Left | End::Updated => Ok(()),
         });
         let Self {
-            device,
+            mut device,
             session,
             tailscale,
             audio,
@@ -615,6 +618,7 @@ impl<D: Device> App<D> {
         // The servers are told where the reader is before it ends.
         drop(session);
         audio.end();
+        device.tell_playing(false);
         if let Some(tailscale) = tailscale {
             tailscale.follow(Need::Over);
         }
@@ -637,6 +641,10 @@ impl<D: Device> App<D> {
                 self.follow_servers();
             }
             self.keep_time();
+            let is_playing = self.audio.is_playing();
+            if mem::replace(&mut self.was_playing, is_playing) != is_playing {
+                self.device.tell_playing(is_playing);
+            }
             if self.session.state.has_left() || self.end != End::Left {
                 return Ok(());
             }
@@ -723,6 +731,10 @@ impl<D: Device> App<D> {
                 }
             }
             Happening::Device(Event::Turn { is_forward }) => self.turn(is_forward),
+            Happening::Device(Event::Listen(button)) => {
+                self.press(button);
+                self.draw_in(Duration::ZERO);
+            }
             Happening::Device(Event::Status) => {
                 self.look_at_status();
                 self.draw_in(Duration::ZERO);
@@ -2433,6 +2445,23 @@ impl<D: Device> App<D> {
             self.obey(Action::Known(Radio::Bluetooth));
             self.audio.is_awaited = true;
         }
+    }
+
+    /// What a button of headphones does. Some have one that always says to play, and
+    /// others follow what they are told of the sound.
+    fn press(&mut self, button: Button) {
+        let is_playing = self.audio.is_playing();
+        let Some(listening) = &mut self.audio.listening else {
+            return;
+        };
+        match button {
+            Button::Play if self.rest == Rest::Empty => {}
+            Button::Play if !is_playing => self.play(),
+            Button::Play | Button::Pause => self.pause(),
+            Button::Next => listening.go_on(),
+            Button::Previous => listening.go_back(),
+        }
+        self.audio.look();
     }
 
     fn pause(&mut self) {

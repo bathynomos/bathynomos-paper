@@ -21,8 +21,8 @@ use bathynomos_paper::app::{self, App, Directories, End, Happening};
 use bathynomos_paper::audio::guest::{self, Audiobookshelf};
 use bathynomos_paper::clock::Told;
 use bathynomos_paper::device::{
-    self, Address, Bluetooth, Device, Event, Found, Light, Link, Nearby, Network, Refresh, Status,
-    Wifi,
+    self, Address, Bluetooth, Button, Device, Event, Found, Light, Link, Nearby, Network, Refresh,
+    Status, Wifi,
 };
 use bathynomos_paper::player::{Output, Stop};
 use bathynomos_paper::update::Package;
@@ -211,6 +211,8 @@ impl Device for Screen {
     fn set_volume(&mut self, step: u8) {
         self.bluetooth().volume = Some(step);
     }
+
+    fn tell_playing(&mut self, _: bool) {}
 
     fn play_sound(&mut self) {}
 
@@ -1150,6 +1152,12 @@ fn an_audiobook_goes_on_until_its_headphones_leave() -> anyhow::Result<()> {
     run.wait_for(play, 0)?;
     run.tap(play)?;
     run.wait_until("it is heard again", is_heard);
+    // The button of some headphones only ever says to play.
+    for goes_on in [false, true] {
+        run.happen
+            .send(Happening::Device(Event::Listen(Button::Play)))?;
+        run.wait_until("the button is obeyed", || is_heard() == goes_on);
+    }
     link(Link::Apart)?;
     run.wait_until("it stops with its headphones", || !is_heard());
     run.quit()?;

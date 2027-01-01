@@ -17,9 +17,9 @@ use std::time::{Duration, Instant};
 use tracing::{info, warn};
 
 use crate::chime::Chime;
-use crate::lipc::{self, Property, Watch};
+use crate::lipc::{self, Property, Table, Value, Watch};
 use crate::system::is_airplane;
-use bathynomos_paper::device::{Address, Bluetooth, Event, Kind, Link, Tell};
+use bathynomos_paper::device::{Address, Bluetooth, Button, Event, Kind, Link, Tell};
 use kinds::Kinds;
 use remotes::{Remotes, Said};
 use turners::Turners;
@@ -60,6 +60,10 @@ const EXPLAINED: [&str; 4] = [
 
 const EVENTS: &str = "BTstateChanged,Discover_Result,Discover_Complete,Bond_Result,Unbond_Result,\
                       Connect_Result,Disconnect_Result,btConfirmationEvent,BTavrcpCommand";
+/// Whether it plays: the button of many headphones asks for the contrary.
+const PLAYBACK: Property = Property::new(SERVICE, "BTplaybackData");
+const PAUSED: i32 = 2;
+const PLAYING: i32 = 3;
 /// What the buttons of headphones ask for.
 const BUTTONS: &str = "BTavrcpCommand";
 
@@ -99,6 +103,18 @@ impl Lipc {
             turners,
             marked: told::length(),
         }
+    }
+}
+
+/// What the service tells of a button: the others that it knows are those of the volume,
+/// which headphones have for themselves, and those that are held to move about.
+fn pressed(about: &str) -> Option<Button> {
+    match about.split_whitespace().next()? {
+        "0" => Some(Button::Play),
+        "1" | "2" => Some(Button::Pause),
+        "3" => Some(Button::Next),
+        "4" => Some(Button::Previous),
+        _ => None,
     }
 }
 
@@ -213,6 +229,15 @@ impl Btfd for Lipc {
 
     fn set_volume(&mut self, step: u8) {
         VOLUME.set(step.into());
+    }
+
+    fn tell_playing(&mut self, is_playing: bool) {
+        let state = if is_playing { PLAYING } else { PAUSED };
+        // Both are needed, and only a screen would show where it is.
+        let table = Table::default()
+            .with("playbackState", Value::Number(state))
+            .with("currentPosition", Value::Number(0));
+        PLAYBACK.send(&table);
     }
 
     fn mark(&mut self) {
@@ -386,12 +411,13 @@ impl Service {
         let known = Known::default();
         let (orders, ordered) = mpsc::channel();
         let told = orders.clone();
+        let press = Arc::clone(tell);
         let watch = lipc::watch(SERVICE, EVENTS, move |event| match event {
             Some((BUTTONS, about)) => {
-                info!(
-                    about = told::without_addresses(about),
-                    "a button of headphones"
-                );
+                info!(about, "a button of headphones");
+                if let Some(button) = pressed(about) {
+                    press(Event::Listen(button));
+                }
             }
             // A name may hold what looks like a line.
             Some((name, about)) if EVENTS.split(',').any(|it| it == name) => {
@@ -478,6 +504,10 @@ impl Service {
     pub fn set_volume(&self, step: u8) {
         lock(&self.known).want(step);
         self.tell(Told::Volume);
+    }
+
+    pub fn tell_playing(&self, is_playing: bool) {
+        self.tell(Told::Order(Order::Playing(is_playing)));
     }
 
     pub fn play_sound(&self) {
