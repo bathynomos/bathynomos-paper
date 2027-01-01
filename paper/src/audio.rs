@@ -797,7 +797,13 @@ impl Audio {
         let Some((_, album)) = self.page() else {
             return Chosen::Gone;
         };
-        if at.is_none() && self.is_paused(&album) {
+        let paused = self.listening.as_ref().filter(|_| self.is_paused(&album));
+        if at.is_none()
+            && let Some(listening) = paused
+        {
+            if self.is_away && !self.is_heard_from_here(listening.now()) {
+                return Chosen::Away;
+            }
             self.over = Some(Over::Player);
             return Chosen::Open;
         }
