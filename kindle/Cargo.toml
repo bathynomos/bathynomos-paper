@@ -7,22 +7,20 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
-[dependencies]
+[target.'cfg(all(target_os = "linux", target_arch = "arm"))'.dependencies]
 anyhow.workspace = true
 bathynomos-ink.workspace = true
 bathynomos-paper.workspace = true
 clap.workspace = true
-jiff.workspace = true
-tracing.workspace = true
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-
-[target.'cfg(all(target_os = "linux", target_arch = "arm"))'.dependencies]
 evdev = "0.13"
+jiff.workspace = true
 nix = { version = "0.26", default-features = false, features = ["fs", "inotify", "socket"] }
 rustbus = "0.19"
+tracing.workspace = true
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 x11rb = "0.13"
 
-[dev-dependencies]
+[target.'cfg(all(target_os = "linux", target_arch = "arm"))'.dev-dependencies]
 tempfile = "3"
 
 [build-dependencies]
