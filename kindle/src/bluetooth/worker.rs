@@ -236,8 +236,8 @@ pub struct Worker<B> {
     /// While one is connected.
     volume: Option<u8>,
     is_playing: bool,
-    /// What the one that is connected was told of it.
-    told: Option<bool>,
+    /// What the service was told of it, which it also tells to what connects later.
+    was_playing: bool,
     /// All those that were seen, for the log to leave them out.
     names: Vec<String>,
     /// When it is asked again, and until when.
@@ -267,7 +267,7 @@ impl<B: Btfd> Worker<B> {
             found: Vec::new(),
             volume: None,
             is_playing: false,
-            told: None,
+            was_playing: false,
             names: Vec::new(),
             starting: Some((now, now + STARTING)),
             settling: None,
@@ -412,6 +412,7 @@ impl<B: Btfd> Worker<B> {
             }
             Order::Lost => {
                 warn!("Bluetooth: the system started again");
+                self.was_playing = false;
                 let now = after(now, || self.btfd.give_up_remotes()).1;
                 (self.renewal, self.settling) = (None, None);
                 self.stop();
@@ -541,6 +542,7 @@ impl<B: Btfd> Worker<B> {
         let is_first = is_asked && self.btfd.known().is_empty();
         let is_needed = is_first || self.renewal.is_some() || self.has_known_remote();
         let now = if is_on && is_needed && self.btfd.are_remotes_asleep() {
+            self.was_playing = false;
             after(now, || self.btfd.wake_remotes()).1
         } else {
             now
@@ -724,7 +726,7 @@ impl<B: Btfd> Worker<B> {
         if !is_on {
             self.heard.clear();
             self.found.clear();
-            (self.volume, self.told) = (None, None);
+            self.volume = None;
             return;
         }
         self.has_failed = false;
@@ -759,20 +761,16 @@ impl<B: Btfd> Worker<B> {
         self.refused.take_if(|it| is_in(&lists.connected, it));
         self.found = merge(&self.found, &lists);
         self.mark_links();
-        if is_heard {
-            self.tell_playing();
-        } else {
-            self.told = None;
-        }
+        self.tell_playing();
     }
 
     /// The service takes it only while something is connected.
     fn tell_playing(&mut self) {
         let mut found = self.found.iter();
         let is_heard = found.any(|it| it.link == Link::Connected && it.kind != Kind::PageTurner);
-        if is_heard && self.told != Some(self.is_playing) {
+        if is_heard && self.was_playing != self.is_playing {
             self.btfd.tell_playing(self.is_playing);
-            self.told = Some(self.is_playing);
+            self.was_playing = self.is_playing;
         }
     }
 
