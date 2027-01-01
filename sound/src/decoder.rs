@@ -111,8 +111,12 @@ impl Codec {
             Self::Ffmpeg(decoder) => {
                 let told = decoder.decode(&packet.data);
                 let (samples, ears) = told.ok_or(Fault::DecodeError("damaged packet"))?;
+                // What the encoder added before the sound and after it.
+                let [before, after] =
+                    [packet.trim_start, packet.trim_end].map(|added| added.get() as usize * ears);
+                let end = samples.len().saturating_sub(after);
                 into.clear();
-                into.extend_from_slice(samples);
+                into.extend_from_slice(&samples[before.min(end)..end]);
                 Ok(ears)
             }
         }

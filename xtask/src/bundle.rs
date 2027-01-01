@@ -53,7 +53,8 @@ pub fn make(root: &Path, dependencies: &Path, directory: &Path) -> anyhow::Resul
     notices(&assets, &own.join("manrope"))?;
     let (fbink, ffmpeg) = (dependencies.join("fbink"), dependencies.join("ffmpeg"));
     notices(&fbink, &licences.join("fbink"))?;
-    // The parts that are built have this licence only.
+    // The parts that are built are under the first version of its licence, the few lines of
+    // musl among them apart, whose notice is there already.
     for name in ["LICENSE.md", "COPYING.LGPLv2.1"] {
         copy(&ffmpeg.join(name), &licences.join("ffmpeg").join(name))?;
     }

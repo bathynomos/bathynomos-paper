@@ -20,7 +20,8 @@ Audiobooks also come in Opus, which is small, and in the formats of films: AC-3,
 ## Consequences
 - A damaged file reaches C code. It only gets packets and the description of their sound, never the file.
 - Building takes `make`, and a minute more.
+- HE-AAC goes to FFmpeg too, when the file tells that it is. It was not tried.
 - No AC-4, which FFmpeg does not decode either.
 
 ## What was tried
-A whole chapter in Opus, heard to its end, and from its middle; a tone of each format, in the middle channel only, heard in both ears. As the processor of an e-reader runs it in an emulator, Opus takes 1.5 times what AAC does, which was 6 % of a core. Not yet on a real Kindle.
+A whole chapter in Opus, heard to its end, and from its middle; a tone of AC-3, E-AC-3 and AAC in the middle channel only, heard in both ears, and one of Opus. As the processor of an e-reader runs it in an emulator, Opus takes 1.5 times what AAC does, which was 6 % of a core. Not yet on a real Kindle.

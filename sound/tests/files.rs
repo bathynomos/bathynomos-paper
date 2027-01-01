@@ -107,6 +107,8 @@ fn what_symphonia_does_not_decode_is_heard_with_all_its_channels() -> Result {
         assert!(length.abs_diff(Duration::from_secs(3)) < Duration::from_millis(100));
         let heard = count(&mut book)?;
         assert!(heard.abs_diff(3 * second) < second / 10, "{name}: {heard}");
+        book.seek(Duration::ZERO)?;
+        assert_eq!(count(&mut book)?, heard, "{name}");
         book.seek(Duration::from_secs(2))?;
         let samples = book.next_samples()?.ok_or("it is not over")?.to_vec();
         for ear in [0, 1] {

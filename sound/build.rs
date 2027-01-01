@@ -35,9 +35,15 @@ fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     println!("cargo::rerun-if-changed=src/ffmpeg.c");
     println!("cargo::rerun-if-env-changed=FFMPEG_SOURCE");
+    // The processor of every e-reader.
     let is_device = env::var("CARGO_CFG_TARGET_ARCH").as_deref() == Ok("arm");
     match env::var_os("FFMPEG_SOURCE").map(PathBuf::from) {
         Some(source) => {
+            // Another revision is another file there.
+            println!(
+                "cargo::rerun-if-changed={}",
+                source.join(".git/HEAD").display()
+            );
             if let Err(why) = build(&source, is_device) {
                 println!("cargo::error=FFmpeg does not build: {why}");
             }

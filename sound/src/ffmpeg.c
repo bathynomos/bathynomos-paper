@@ -45,6 +45,8 @@ static int begin(struct bathynomos_sound *sound, const char *name, const uint8_t
     if (!sound->codec || !sound->packet || !sound->frame)
         return AVERROR(ENOMEM);
     sound->codec->sample_rate = sound->rate;
+    /* It would skip the start of the sound wherever it begins to decode. */
+    sound->codec->flags2 |= AV_CODEC_FLAG2_SKIP_MANUAL;
     if (size > 0) {
         sound->codec->extradata = av_mallocz(size + AV_INPUT_BUFFER_PADDING_SIZE);
         if (!sound->codec->extradata)
