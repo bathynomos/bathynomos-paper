@@ -11,12 +11,12 @@ publish = false
 
 [workspace.dependencies]
 anyhow = "1"
-bathynomos-audio-core = { git = "https://github.com/bathynomos/bathynomos-apps", rev = "6439f12a81085cd7c9e1513f0542b6f800643fdc" }
-bathynomos-design = { git = "https://github.com/bathynomos/bathynomos", rev = "3503d200094465de1072f70734956633d6209fdf", default-features = false }
+bathynomos-audio-core = { git = "https://github.com/bathynomos/bathynomos", rev = "f60710d9f92696e7f5b0b40307924eedb663374d" }
+bathynomos-design = { git = "https://github.com/bathynomos/bathynomos", rev = "f60710d9f92696e7f5b0b40307924eedb663374d", default-features = false }
 bathynomos-ink = { path = "ink" }
-bathynomos-kit = { git = "https://github.com/bathynomos/bathynomos-apps", rev = "6439f12a81085cd7c9e1513f0542b6f800643fdc" }
+bathynomos-kit = { git = "https://github.com/bathynomos/bathynomos", rev = "f60710d9f92696e7f5b0b40307924eedb663374d" }
 bathynomos-paper = { path = "paper" }
-bathynomos-reader-core = { git = "https://github.com/bathynomos/bathynomos-apps", rev = "6439f12a81085cd7c9e1513f0542b6f800643fdc" }
+bathynomos-reader-core = { git = "https://github.com/bathynomos/bathynomos", rev = "f60710d9f92696e7f5b0b40307924eedb663374d" }
 bathynomos-sound = { path = "sound" }
 clap = { version = "4", features = ["derive"] }
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }

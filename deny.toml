@@ -28,7 +28,7 @@ confidence-threshold = 0.9
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
-# The crates of BathynomOS and its applications, which are not on crates.io, are pinned by revision.
+# The crates of BathynomOS, which are not on crates.io, are pinned by revision.
 allow-wildcard-paths = true
 
 [sources]
@@ -36,5 +36,4 @@ unknown-registry = "deny"
 unknown-git = "deny"
 allow-git = [
     "https://github.com/bathynomos/bathynomos",
-    "https://github.com/bathynomos/bathynomos-apps",
 ]

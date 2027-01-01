@@ -45,11 +45,11 @@ pub fn make(root: &Path, dependencies: &Path, directory: &Path) -> anyhow::Resul
     let own = licences.join("bathynomos-paper");
     copy(&root.join("LICENSE"), &own.join("LICENSE"))?;
     notices(&root.join("paper/assets"), &own)?;
-    // The typeface of the interface comes with the applications, beside this crate.
+    // The typeface of the interface comes from the repository of this crate.
     let crates = packages(root, PROGRAM, SYSTEM)?;
     let core = crates.iter().find(|it| it.name == "bathynomos-reader-core");
     let core = core.context("the program no longer uses bathynomos-reader-core")?;
-    let assets = core.directory().join("../../kit-ui/assets/manrope");
+    let assets = core.directory().join("../../image/typeface");
     notices(&assets, &own.join("manrope"))?;
     let (fbink, ffmpeg) = (dependencies.join("fbink"), dependencies.join("ffmpeg"));
     notices(&fbink, &licences.join("fbink"))?;

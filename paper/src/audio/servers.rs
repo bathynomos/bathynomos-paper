@@ -14,6 +14,7 @@ use bathynomos_audio_core::book::Book;
 use bathynomos_audio_core::downloads::{Copies, Download, Downloads, Progress};
 use bathynomos_audio_core::library::{self, Album, Library, Song};
 use bathynomos_audio_core::server::account::Account;
+use bathynomos_audio_core::server::feeds::Feeds;
 use bathynomos_audio_core::server::keys::Keyring;
 use bathynomos_audio_core::server::scoped::scope_of;
 use bathynomos_audio_core::server::{Error, Server, Stop, Trouble, audiobookshelf};
@@ -66,7 +67,8 @@ impl Reach {
     #[cfg(test)]
     pub fn nowhere(directory: &Path) -> Self {
         let keys = Keyring::new(directory.join("keys"));
-        let downloads = Downloads::new(directory.join("copies"), COVER, keys);
+        let feeds = Arc::new(Feeds::open(directory.join("podcasts")));
+        let downloads = Downloads::new(directory.join("copies"), COVER, keys, feeds);
         Self {
             copies: downloads.copies().clone(),
             linked: Arc::default(),
@@ -259,7 +261,9 @@ impl Servers {
             shelves.agent(&owner.unwrap_or_default())
         };
         let keys = keys.through(Arc::new(agent_of));
-        let downloads = Downloads::new(kept.join("downloads-of-audio"), COVER, keys);
+        // The downloads take the podcasts too. Paper follows none.
+        let feeds = Arc::new(Feeds::open(kept.join("podcasts")));
+        let downloads = Downloads::new(kept.join("downloads-of-audio"), COVER, keys, feeds);
         let tell = happen.clone();
         downloads.watch(move || {
             // The application may have ended.

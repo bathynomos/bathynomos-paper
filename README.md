@@ -57,6 +57,6 @@ What is particular to the Kindle is kept apart, so that e-readers of other maker
 
 ## Licence
 
-Paper is free software under the [GPL-3.0-or-later](LICENSE). Third-party parts keep their own licences, recorded in [REUSE.toml](REUSE.toml). It belongs to [BathynomOS](https://github.com/bathynomos/bathynomos), and reads books with the core of its [Reader](https://github.com/bathynomos/bathynomos-apps/blob/main/reader/README.md).
+Paper is free software under the [GPL-3.0-or-later](LICENSE). Third-party parts keep their own licences, recorded in [REUSE.toml](REUSE.toml). It belongs to [BathynomOS](https://github.com/bathynomos/bathynomos), and reads books with the core of its [Reader](https://github.com/bathynomos/bathynomos/tree/main/media/bathynomos-reader-core).
 
 It is an independent project, not affiliated with any maker of e-readers. Kindle is a trademark of Amazon.com, Inc. or its affiliates.
