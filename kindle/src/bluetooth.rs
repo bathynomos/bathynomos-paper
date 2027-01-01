@@ -107,8 +107,8 @@ impl Lipc {
 
 /// What the service tells of a button: the others that it knows are those of the volume,
 /// which headphones have for themselves, and those that are held to move about.
-fn pressed(number: &str) -> Option<Button> {
-    match number {
+fn pressed(about: &str) -> Option<Button> {
+    match about.split_whitespace().next()? {
         "0" => Some(Button::Play),
         "1" | "2" => Some(Button::Pause),
         "3" => Some(Button::Next),
@@ -413,9 +413,9 @@ impl Service {
         let told = orders.clone();
         let press = Arc::clone(tell);
         let watch = lipc::watch(SERVICE, EVENTS, move |event| match event {
-            Some((BUTTONS, number)) => {
-                info!(number, "a button of headphones");
-                if let Some(button) = pressed(number) {
+            Some((BUTTONS, about)) => {
+                info!(about, "a button of headphones");
+                if let Some(button) = pressed(about) {
                     press(Event::Listen(button));
                 }
             }
