@@ -13,7 +13,6 @@ use bathynomos_ink::canvas::{Canvas, Rect};
 use jiff::Timestamp;
 use tracing::warn;
 
-use crate::bluetooth::MOST_VOLUME;
 use crate::buttons;
 use crate::cover::Cover;
 use crate::finger;
@@ -23,6 +22,7 @@ use crate::screen::Screen;
 use crate::sound;
 use crate::startup::Startup;
 use crate::system::{self, MOST_LIGHT, System};
+use crate::volume;
 use bathynomos_paper::device::{Address, Device, Light, Refresh, Status, Tell};
 use bathynomos_paper::player::Output;
 
@@ -70,8 +70,10 @@ pub struct Kindle {
 
 impl Kindle {
     /// Takes the screen and the finger until it ends, and tells what happens.
-    /// `programs` is a directory from which programs can run. Once the reader was answered, empties `starts`, has the `package` open as this version
-    /// does, and the `extension` of the drive have its menu and its scripts.
+    /// `programs` is a directory from which programs can run, and `kept` that of what goes
+    /// from one start to the next. Once the reader was answered, empties `starts`, has the
+    /// `package` open as this version does, and the `extension` of the drive have its menu
+    /// and its scripts.
     pub fn open(
         tell: &Tell,
         hold: &Hold,
@@ -79,6 +81,7 @@ impl Kindle {
         programs: Option<&Path>,
         package: Option<&Path>,
         extension: Option<&Path>,
+        kept: Option<&Path>,
     ) -> io::Result<Self> {
         let script = package.map(|package| (package.join("start.sh"), START));
         let of_drive = extension.map(|extension| {
@@ -96,7 +99,7 @@ impl Kindle {
         }
         Ok(Self {
             screen,
-            system: System::start(grip, cover, hold.clone(), programs, tell)?,
+            system: System::start(grip, cover, hold.clone(), programs, kept, tell)?,
             has_stayed_awake: None,
             starts,
             renewed: script
@@ -218,7 +221,7 @@ impl Device for Kindle {
     }
 
     fn most_volume(&self) -> u8 {
-        MOST_VOLUME
+        volume::MOST
     }
 
     fn set_volume(&mut self, step: u8) {
@@ -234,7 +237,9 @@ impl Device for Kindle {
     }
 
     fn output(&self) -> Option<Arc<dyn Output>> {
-        Some(Arc::new(sound::System::find()?))
+        Some(Arc::new(sound::System::find(
+            self.system.bluetooth.volume.clone(),
+        )?))
     }
 
     fn set_time(&mut self, time: Timestamp) {

@@ -30,6 +30,8 @@ mod startup;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod system;
 #[cfg(all(target_os = "linux", target_arch = "arm"))]
+mod volume;
+#[cfg(all(target_os = "linux", target_arch = "arm"))]
 mod run {
     use std::env;
     use std::fs;
@@ -122,8 +124,16 @@ mod run {
         let hear: Tell = Arc::new(move |event| {
             hear.send(Some(event)).ok();
         });
-        let device = Kindle::open(&hear, &hold(), Vec::new(), None, None, None)
-            .context("cannot take the screen")?;
+        let device = Kindle::open(
+            &hear,
+            &hold(),
+            Vec::new(),
+            None,
+            None,
+            None,
+            Some(&cli.kept),
+        )
+        .context("cannot take the screen")?;
         let mut waiting = Waiting::start(device, words, &cli.kept)?;
         let _watch = lipc::watch(PORT, "usbUnconfigured", move |event| {
             if event.is_some() {
@@ -192,6 +202,7 @@ mod run {
             cli.programs.as_deref(),
             cli.package.as_deref(),
             extension,
+            Some(&cli.kept),
         )
         .context("cannot take the screen")?;
         let gives_drive = follows_cable
