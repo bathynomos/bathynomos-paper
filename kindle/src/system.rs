@@ -651,6 +651,7 @@ impl System {
         cover: Cover,
         hold: Hold,
         programs: Option<&Path>,
+        kept: Option<&Path>,
         tell: &Tell,
     ) -> io::Result<Self> {
         let first = Known {
@@ -681,7 +682,7 @@ impl System {
             .spawn(move || worker.follow())?;
         let order = orders.clone();
         let tell_power = Arc::clone(tell);
-        let bluetooth = Service::start(tell, programs)?;
+        let bluetooth = Service::start(tell, programs, kept)?;
         let sleeper = bluetooth.sleeper();
         let power = lipc::watch("com.lab126.powerd", POWER_EVENTS, move |event| {
             let what = match event.map(|(name, _)| name) {

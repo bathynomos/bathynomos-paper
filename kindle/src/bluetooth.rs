@@ -19,6 +19,7 @@ use tracing::{info, warn};
 use crate::chime::Chime;
 use crate::lipc::{self, Property, Table, Value, Watch};
 use crate::system::is_airplane;
+use crate::volume::{Keeper, Volume};
 use bathynomos_paper::device::{Address, Bluetooth, Button, Event, Kind, Link, Tell};
 use kinds::Kinds;
 use remotes::{Remotes, Said};
@@ -49,7 +50,6 @@ const CONFIRM: Property = Property::new(SERVICE, "PairUserConfirmation");
 /// Set by its step, and told in tens: 10 for the first. The system keeps it. Unverified:
 /// that headphones follow it.
 const VOLUME: Property = Property::new("com.lab126.audiomgrd", "speakerVolume");
-pub const MOST_VOLUME: u8 = 8;
 /// What the log tells of a failure.
 const EXPLAINED: [&str; 4] = [
     "currentBTOperatingMode",
@@ -75,10 +75,13 @@ struct Lipc {
     turners: Turners,
     /// How much the log of the system held.
     marked: u64,
+    volume: Keeper,
+    /// Once the system follows it.
+    step: Option<u8>,
 }
 
 impl Lipc {
-    fn new(orders: &Sender<Told>, tell: &Tell, programs: Option<&Path>) -> Self {
+    fn new(orders: &Sender<Told>, tell: &Tell, programs: Option<&Path>, volume: Keeper) -> Self {
         let said = orders.clone();
         let hear = move |it| {
             let told = match it {
@@ -102,6 +105,8 @@ impl Lipc {
             remotes,
             turners,
             marked: told::length(),
+            volume,
+            step: None,
         }
     }
 }
@@ -221,14 +226,18 @@ impl Btfd for Lipc {
         }
     }
 
-    fn volume(&self) -> Option<u8> {
-        let told = VOLUME.number()?;
-        let step = u8::try_from(told / 10).ok()?;
-        Some(step.clamp(1, MOST_VOLUME))
+    fn volume(&mut self) -> Option<u8> {
+        // Only Paper changes it from then on, and the system may tell late what it was given.
+        if self.step.is_none() {
+            let system = u8::try_from(VOLUME.number()? / 10).ok()?;
+            self.set_volume(self.volume.step(system));
+        }
+        self.step
     }
 
     fn set_volume(&mut self, step: u8) {
-        VOLUME.set(step.into());
+        self.step = Some(step);
+        VOLUME.set(self.volume.set(step).into());
     }
 
     fn tell_playing(&mut self, is_playing: bool) {
@@ -312,7 +321,7 @@ fn lock(known: &Known) -> MutexGuard<'_, Shown> {
     known.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn follow(orders: &Receiver<Told>, btfd: Lipc, known: &Known, tell: &Tell) {
+fn follow(orders: &Receiver<Told>, btfd: Lipc, known: &Known, volume: &Volume, tell: &Tell) {
     let mut worker = Worker::new(btfd, Instant::now());
     let mut chime: Option<Chime> = None;
     loop {
@@ -336,7 +345,7 @@ fn follow(orders: &Receiver<Told>, btfd: Lipc, known: &Known, tell: &Tell) {
                 }
             }
             Ok(Told::PlaySound) if chime.is_some() => {}
-            Ok(Told::PlaySound) => match Chime::play() {
+            Ok(Told::PlaySound) => match Chime::play(volume.gain()) {
                 Ok(played) => chime = Some(played),
                 Err(error) => {
                     warn!(%error, "no sound");
@@ -387,6 +396,7 @@ pub struct Service {
     orders: Sender<Told>,
     worker: JoinHandle<()>,
     known: Known,
+    pub volume: Volume,
     _watch: Watch,
 }
 
@@ -407,7 +417,10 @@ impl Drop for Service {
 
 impl Service {
     /// `programs` is where what wakes the remotes can be put: without it, they sleep.
-    pub fn start(tell: &Tell, programs: Option<&Path>) -> io::Result<Self> {
+    /// `kept` is the directory of what goes from one start to the next.
+    pub fn start(tell: &Tell, programs: Option<&Path>, kept: Option<&Path>) -> io::Result<Self> {
+        let volume = Volume::default();
+        let keeper = Keeper::new(volume.clone(), kept.map(|it| it.join("volume")));
         let known = Known::default();
         let (orders, ordered) = mpsc::channel();
         let told = orders.clone();
@@ -432,16 +445,18 @@ impl Service {
         })?;
         let (shown, tell) = (Arc::clone(&known), Arc::clone(tell));
         let (heard, programs) = (orders.clone(), programs.map(Path::to_owned));
+        let heard_at = volume.clone();
         let worker = thread::Builder::new()
             .name("bluetooth".to_owned())
             .spawn(move || {
-                let btfd = Lipc::new(&heard, &tell, programs.as_deref());
-                follow(&ordered, btfd, &shown, &tell);
+                let btfd = Lipc::new(&heard, &tell, programs.as_deref(), keeper);
+                follow(&ordered, btfd, &shown, &heard_at, &tell);
             })?;
         Ok(Self {
             orders,
             worker,
             known,
+            volume,
             _watch: watch,
         })
     }

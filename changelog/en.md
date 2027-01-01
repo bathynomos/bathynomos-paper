@@ -1,5 +1,13 @@
 # What is new
 
+## 0.17.0
+
+1 January 2027
+
+### Paper
+
+- The volume has 24 steps instead of 8, evenly apart, and goes much lower. Set it once after the update.
+
 ## 0.16.2
 
 1 January 2027

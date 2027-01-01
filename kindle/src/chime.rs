@@ -43,8 +43,8 @@ impl Drop for Chime {
 }
 
 impl Chime {
-    pub fn play() -> io::Result<Self> {
-        fs::write(FILE, wave())?;
+    pub fn play(gain: f32) -> io::Result<Self> {
+        fs::write(FILE, wave(gain))?;
         let player = Command::new(PLAYER)
             .arg(FILE)
             .stdin(Stdio::null())
@@ -79,8 +79,8 @@ impl Chime {
 }
 
 /// As a file that the player of the system reads.
-fn wave() -> Vec<u8> {
-    let samples = samples();
+fn wave(gain: f32) -> Vec<u8> {
+    let samples = samples(gain);
     let frame = u32::from(CHANNELS * BYTES);
     let size = samples.len() as u32 * frame;
     let mut wave = Vec::with_capacity(44 + size as usize);
@@ -105,13 +105,13 @@ fn wave() -> Vec<u8> {
     wave
 }
 
-fn samples() -> Vec<i16> {
+fn samples(gain: f32) -> Vec<i16> {
     let count = |seconds: f32| (seconds * RATE as f32) as usize;
     let mut samples = vec![0; count(SILENCE)];
     for pitch in NOTES {
         samples.extend((0..count(NOTE)).map(|at| {
             let time = at as f32 / RATE as f32;
-            let loud = LOUD * (time / RISE).min(1.0) * (1.0 - time / NOTE);
+            let loud = gain * LOUD * (time / RISE).min(1.0) * (1.0 - time / NOTE);
             ((TAU * pitch * time).sin() * loud * f32::from(i16::MAX)) as i16
         }));
     }
@@ -125,14 +125,14 @@ mod tests {
 
     #[test]
     fn a_wave_tells_its_own_size_and_is_never_loud() {
-        let wave = wave();
+        let wave = wave(1.0);
         let size = |at: usize| {
             let bytes = wave[at..at + 4].iter().rev();
             bytes.fold(0, |size, byte| size << 8 | usize::from(*byte))
         };
         assert_eq!(size(4) + 8, wave.len());
         assert_eq!(size(40) + 44, wave.len());
-        let loudest = samples().iter().map(|it| it.unsigned_abs()).max();
+        let loudest = samples(1.0).iter().map(|it| it.unsigned_abs()).max();
         assert!(loudest.is_some_and(|it| (6000..7000).contains(&it)));
     }
 }

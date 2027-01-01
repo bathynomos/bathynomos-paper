@@ -72,7 +72,7 @@ pub trait Btfd {
     fn confirm(&mut self);
     fn lists(&self) -> Lists;
     /// Of what is connected, in steps.
-    fn volume(&self) -> Option<u8>;
+    fn volume(&mut self) -> Option<u8>;
     fn set_volume(&mut self, step: u8);
     /// Has what is connected know whether Paper plays.
     fn tell_playing(&mut self, is_playing: bool);
@@ -895,7 +895,7 @@ mod tests {
             self.borrow().lists.clone()
         }
 
-        fn volume(&self) -> Option<u8> {
+        fn volume(&mut self) -> Option<u8> {
             Some(self.borrow().volume)
         }
 

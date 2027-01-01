@@ -1,5 +1,13 @@
 # Nouveautés
 
+## 0.17.0
+
+1er janvier 2027
+
+### Paper
+
+- Le volume a 24 crans au lieu de 8, réguliers, et descend bien plus bas. Réglez-le une fois après la mise à jour.
+
 ## 0.16.2
 
 1er janvier 2027

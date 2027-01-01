@@ -11,7 +11,7 @@ Paper is to play audiobooks and podcasts, and later to hear a page turner. A Kin
 - **A sound is given to `mplay`**, the player of the system, which gives it to the mixer.
 - **A sound without an end is given to GStreamer**, which the system has too, as samples in its input: `mplay` moves about in its file, and takes no pipe. Paper decodes, the system plays.
 - **Listening goes on while the device seems to sleep**, as what is downloaded does: Paper puts off its stop (`deferSuspend`), which the maker's own player also does.
-- **The volume is that of `audiomgrd`** (`speakerVolume`), in its eight steps. The system keeps it, and Paper does not.
+- **The volume has 24 steps of 2.5 dB**, where that of `audiomgrd` (`speakerVolume`) has eight, far apart at the bottom. Two steps of Paper are one of the system, from its fourth on, where it starts by itself; the others, and all that is quieter, are made by Paper, which scales its own samples. The system is never above its fourth step unless the reader chose as much, so that the interface of the maker is not too loud once Paper ends. Paper keeps the step, and takes that of the system if it was changed without it. A change that Paper makes is heard once what was already given to the system has been played, in less than a second.
 - **What a device is** comes from the class that it tells, which the system keeps in `bt_config.conf`: the service lists only a name and an address.
 - **Bluetooth has a thread of its own**, and each step an end: the service may not answer. The commands of `lipc` give up by themselves, after twenty seconds at most. The light, the Wi-Fi and the pages never wait for it, nor does Paper wait more than two seconds for it to end.
 - **It stays as the reader left it**, off at first, and comes back with the device after a sleep, even where the service had turned it off for want of a sound. Awake, Paper leaves the service that choice.
@@ -22,6 +22,7 @@ Paper is to play audiobooks and podcasts, and later to hear a page turner. A Kin
 ## Alternatives rejected
 - **`ace_bt_cli`**, the maker's tool for tests: it reads one order at a time from a prompt, and beside the service, which goes on.
 - **The stack of [kindle-hid-passthrough](https://github.com/zampierilucas/kindle-hid-passthrough)**: it takes the radio from the system, without any sound.
+- **Paper alone making the volume, with the system at its loudest**: each step would be exact, but the interface of the maker would then play at full volume.
 - **`triggerBTscan`** to search: on later firmwares it pairs by itself with what it finds.
 
 ## Consequences
@@ -34,3 +35,5 @@ The service of the firmware 5.14.2 was read, and its orders played in [eink-emul
 On a real Kindle, headphones were paired and connected, and played the short sound. The volume was then played in the emulator, with the real `audiomgrd` and without anything to hear; that and the classes were not tried on a real Kindle yet.
 
 The sound went on in the emulator behind the picture shown asleep, long past the time when the device stops. A real Kindle then played for twenty minutes, asleep and at its pace, until the service let the headphones go, as it had not been told of the sound. The service takes that word in the emulator; a longer sound was not heard on a real Kindle yet.
+
+That two steps of Paper are as far apart as one of the system comes from the curve of its mixer (`libmixerCommon`): 5 dB between its last steps, and up to 10 between its first. Whether headphones are given the same was not measured.
