@@ -122,8 +122,9 @@ impl Screen {
             let start = y as usize * self.stride + area.x as usize * self.pixel;
             let shown = &mut self.pixels[start..start + row.len() * self.pixel];
             if self.pixel == COLOUR {
-                for (pixel, &grey) in shown.chunks_exact_mut(COLOUR).zip(row) {
-                    pixel.copy_from_slice(&[grey, grey, grey, u8::MAX]);
+                let (shown, _) = shown.as_chunks_mut::<COLOUR>();
+                for (pixel, &grey) in shown.iter_mut().zip(row) {
+                    *pixel = [grey, grey, grey, u8::MAX];
                 }
             } else {
                 shown.copy_from_slice(row);

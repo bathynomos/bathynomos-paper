@@ -111,8 +111,9 @@ impl Drop for Sound {
 /// Goes from the gain of the last sample to the one that is wanted.
 fn scale(samples: &[u8], gain: &mut f32, wanted: f32, scaled: &mut Vec<u8>) {
     scaled.clear();
-    scaled.extend(samples.chunks_exact(2).flat_map(|it| {
-        let sample = i16::from_le_bytes([it[0], it[1]]);
+    let (samples, _) = samples.as_chunks();
+    scaled.extend(samples.iter().flat_map(|&sample| {
+        let sample = i16::from_le_bytes(sample);
         *gain += (wanted - *gain) * EASE;
         ((f32::from(sample) * *gain).round() as i16).to_le_bytes()
     }));
@@ -145,9 +146,10 @@ mod tests {
         scale(&bytes, &mut gain, 1.0, &mut scaled);
         assert_eq!(scaled, bytes);
         scale(&bytes, &mut gain, 0.5, &mut scaled);
-        let scaled = scaled.chunks_exact(2);
+        let (scaled, _) = scaled.as_chunks();
         let loud: Vec<_> = scaled
-            .map(|it| i16::from_le_bytes([it[0], it[1]]).unsigned_abs())
+            .iter()
+            .map(|&sample| i16::from_le_bytes(sample).unsigned_abs())
             .collect();
         let jump = loud.windows(2).map(|it| it[0].abs_diff(it[1])).max();
         assert!(jump.is_some_and(|it| it < 50));
