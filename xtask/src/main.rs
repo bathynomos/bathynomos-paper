@@ -19,7 +19,7 @@ enum Task {
     Bundle {
         /// What `kindle/package/dependencies.sh` made.
         #[arg(long)]
-        fbink: PathBuf,
+        dependencies: PathBuf,
         /// The directory to make.
         directory: PathBuf,
     },
@@ -28,6 +28,9 @@ enum Task {
 fn main() -> anyhow::Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     match Cli::parse().command {
-        Task::Bundle { fbink, directory } => bundle::make(&root, &fbink, &directory),
+        Task::Bundle {
+            dependencies,
+            directory,
+        } => bundle::make(&root, &dependencies, &directory),
     }
 }

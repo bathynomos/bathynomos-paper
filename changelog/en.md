@@ -1,5 +1,14 @@
 # What is new
 
+## 0.16.1
+
+1 January 2027
+
+### Paper
+
+- Audiobooks and music in Opus are played, and so are AC-3, E-AC-3 (Dolby Atmos) and AAC with six channels. What you have downloaded is played without downloading it again.
+- When a format is not known, Paper says so, and no longer that the file cannot be played.
+
 ## 0.16.0
 
 31 December 2026

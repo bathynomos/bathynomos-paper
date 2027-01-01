@@ -18,8 +18,9 @@ const SYSTEM: &str = "armv7-unknown-linux-musleabihf";
 
 const PROGRAM: &str = "bathynomos-paper-kindle";
 
-/// `fbink` is its source, which the program was built with.
-pub fn make(root: &Path, fbink: &Path, directory: &Path) -> anyhow::Result<()> {
+/// `dependencies` has the sources of what the program was built with without being a
+/// crate.
+pub fn make(root: &Path, dependencies: &Path, directory: &Path) -> anyhow::Result<()> {
     if directory.try_exists()? {
         bail!("{} exists already", directory.display());
     }
@@ -50,16 +51,15 @@ pub fn make(root: &Path, fbink: &Path, directory: &Path) -> anyhow::Result<()> {
     let core = core.context("the program no longer uses bathynomos-reader-core")?;
     let assets = core.directory().join("../../kit-ui/assets/manrope");
     notices(&assets, &own.join("manrope"))?;
-    notices(fbink, &licences.join("fbink"))?;
+    let (fbink, ffmpeg) = (dependencies.join("fbink"), dependencies.join("ffmpeg"));
+    notices(&fbink, &licences.join("fbink"))?;
+    // The parts that are built are under the first version of its licence, the few lines of
+    // musl among them apart, whose notice is there already.
+    for name in ["LICENSE.md", "COPYING.LGPLv2.1"] {
+        copy(&ffmpeg.join(name), &licences.join("ffmpeg").join(name))?;
+    }
     // Of what is in the programs without being a crate.
     notices(&packaging.join("notices"), &licences)?;
-    let revision = output(
-        Command::new("git")
-            .arg("-C")
-            .arg(fbink)
-            .args(["rev-parse", "HEAD"]),
-    )?;
-    let revision = revision.trim();
     let crates = licences.join("crates");
     let mut sources = crate_licences(root, PROGRAM, SYSTEM, &crates)?;
     // Its data is in the package, and nothing else of this tool.
@@ -67,10 +67,20 @@ pub fn make(root: &Path, fbink: &Path, directory: &Path) -> anyhow::Result<()> {
     let authorities = tools.find(|it| it.name == "webpki-root-certs");
     let authorities = authorities.context("the certificates come from another crate")?;
     sources.insert(authorities.copy_notices(&crates)?);
-    sources.insert(format!(
-        "fbink https://github.com/NiLuJe/FBInk/tree/{revision}"
-    ));
+    for (name, source, home) in [
+        ("fbink", fbink, "https://github.com/NiLuJe/FBInk"),
+        ("ffmpeg", ffmpeg, "https://github.com/FFmpeg/FFmpeg"),
+    ] {
+        let revision = revision(&source)?;
+        sources.insert(format!("{name} {home}/tree/{revision}"));
+    }
     append(&licences.join("sources.txt"), &sources)
+}
+
+fn revision(source: &Path) -> anyhow::Result<String> {
+    let mut git = Command::new("git");
+    let told = output(git.arg("-C").arg(source).args(["rev-parse", "HEAD"]))?;
+    Ok(told.trim().to_owned())
 }
 
 /// The certificate authorities that Mozilla trusts. Those of the Kindle are as old as its

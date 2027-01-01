@@ -1,5 +1,14 @@
 # Nouveautés
 
+## 0.16.1
+
+1er janvier 2027
+
+### Paper
+
+- Les livres audio et la musique en Opus sont lus, ainsi que l’AC-3, l’E-AC-3 (Dolby Atmos) et l’AAC à six canaux. Ce que vous avez téléchargé est lu sans le télécharger à nouveau.
+- Quand un format est inconnu, Paper le dit, au lieu d’annoncer que le fichier ne peut pas être lu.
+
 ## 0.16.0
 
 31 décembre 2026

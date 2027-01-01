@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
+use symphonia::core::codecs::audio::{AudioCodecParameters, AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::Error as Fault;
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo, TrackType};
@@ -12,19 +12,27 @@ use symphonia::core::io::MediaSourceStream;
 use symphonia::core::meta::{
     Chapter, ChapterGroupItem, MetadataContainer, MetadataOptions, RawValue, StandardTag,
 };
+use symphonia::core::packet::Packet;
 use symphonia::core::units::{Time, TimeBase, Timestamp};
 use symphonia::default::{get_codecs, get_probe};
 
+#[cfg(ffmpeg)]
+use crate::ffmpeg;
 use crate::mp4::{self, Mark, Sound};
 use crate::{Leave, Source, mp3};
 
 /// A file whose packets are damaged one after the other is not one of sound.
 const MOST_DAMAGED: usize = 100;
 
+/// A codec needs what comes before a place to tell it well: Opus asks for the most.
+const LEAD: Duration = Duration::from_millis(80);
+
 #[derive(Debug)]
 pub enum Error {
     Io(io::Error),
-    /// Nothing here reads it, or it is damaged.
+    /// It is sound, in a format that nothing here decodes.
+    Unsupported,
+    /// It is not sound, or it is damaged.
     Unreadable(String),
 }
 
@@ -32,6 +40,7 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Io(error) => error.fmt(f),
+            Self::Unsupported => f.write_str("nothing decodes this format"),
             Self::Unreadable(why) => why.fmt(f),
         }
     }
@@ -68,12 +77,66 @@ pub struct Tags {
     pub cover: Option<Vec<u8>>,
 }
 
+/// What makes samples of packets.
+enum Codec {
+    Symphonia(Box<dyn AudioDecoder>),
+    #[cfg(ffmpeg)]
+    Ffmpeg(ffmpeg::Decoder),
+}
+
+impl Codec {
+    fn of(codec: &AudioCodecParameters) -> Result<Self, Error> {
+        let options = AudioDecoderOptions::default();
+        if let Ok(decoder) = get_codecs().make_audio_decoder(codec, &options) {
+            return Ok(Self::Symphonia(decoder));
+        }
+        #[cfg(ffmpeg)]
+        if let Some(decoder) = ffmpeg::Decoder::open(codec) {
+            return Ok(Self::Ffmpeg(decoder));
+        }
+        Err(Error::Unsupported)
+    }
+
+    /// Puts there the samples of a packet, for each ear in turn. Tells how many ears there
+    /// are.
+    fn decode(&mut self, packet: &Packet, into: &mut Vec<i16>) -> Result<usize, Fault> {
+        match self {
+            Self::Symphonia(decoder) => {
+                let samples = decoder.decode(packet)?;
+                into.resize(samples.samples_interleaved(), 0);
+                samples.copy_to_slice_interleaved(into);
+                Ok(samples.num_planes())
+            }
+            #[cfg(ffmpeg)]
+            Self::Ffmpeg(decoder) => {
+                let told = decoder.decode(&packet.data);
+                let (samples, ears) = told.ok_or(Fault::DecodeError("damaged packet"))?;
+                // What the encoder added before the sound and after it.
+                let [before, after] =
+                    [packet.trim_start, packet.trim_end].map(|added| added.get() as usize * ears);
+                let end = samples.len().saturating_sub(after);
+                into.clear();
+                into.extend_from_slice(&samples[before.min(end)..end]);
+                Ok(ears)
+            }
+        }
+    }
+
+    fn reset(&mut self) {
+        match self {
+            Self::Symphonia(decoder) => decoder.reset(),
+            #[cfg(ffmpeg)]
+            Self::Ffmpeg(decoder) => decoder.reset(),
+        }
+    }
+}
+
 /// A file of sound, from which samples come one packet after the other.
 pub struct Decoder {
     source: Arc<dyn Source>,
     leave: Leave,
     format: Box<dyn FormatReader>,
-    decoder: Box<dyn AudioDecoder>,
+    codec: Codec,
     track: u32,
     /// How long a unit of the time of its packets is.
     base: TimeBase,
@@ -116,12 +179,14 @@ impl Decoder {
         let sound = MediaSourceStream::new(Box::new(Sound::new(file, mp4)?), Default::default());
         let options = FormatOptions::default();
         let format = get_probe().probe(&hint, sound, options, MetadataOptions::default())?;
-        let nothing = || Error::Unreadable("it has no sound".to_owned());
-        let track = format.default_track(TrackType::Audio).ok_or_else(nothing)?;
+        // A format that Symphonia does not know is not told as one of sound.
+        let track = format.default_track(TrackType::Audio);
+        let track = track.ok_or(Error::Unsupported)?;
         let codec = track.codec_params.as_ref().and_then(|it| it.audio());
-        let codec = codec.ok_or_else(nothing)?;
+        let codec = codec.ok_or(Error::Unsupported)?;
+        let nothing = || Error::Unreadable("it does not tell its rate".to_owned());
         let rate = codec.sample_rate.ok_or_else(nothing)?;
-        let decoder = get_codecs().make_audio_decoder(codec, &AudioDecoderOptions::default())?;
+        let codec = Codec::of(codec)?;
         let base = track.time_base.or_else(|| TimeBase::try_from_recip(rate));
         let base = base.ok_or_else(nothing)?;
         let length = match (track.duration, track.num_frames) {
@@ -145,7 +210,7 @@ impl Decoder {
             is_over: false,
             packet: Vec::new(),
             pair: Vec::new(),
-            decoder,
+            codec,
             format,
         })
     }
@@ -189,13 +254,14 @@ impl Decoder {
             (self.at, self.is_over) = (length, true);
             return Ok(());
         }
-        let time = Time::try_from_nanos_u128(to.as_nanos()).unwrap_or_default();
+        let time =
+            Time::try_from_nanos_u128(to.saturating_sub(LEAD).as_nanos()).unwrap_or_default();
         let to_time = SeekTo::Time {
             time,
             track_id: Some(self.track),
         };
         self.format.seek(self.way, to_time)?;
-        self.decoder.reset();
+        self.codec.reset();
         (self.at, self.from) = (to, to);
         Ok(())
     }
@@ -219,8 +285,8 @@ impl Decoder {
                 continue;
             }
             let start = self.place(packet.pts);
-            let samples = match self.decoder.decode(&packet) {
-                Ok(samples) => samples,
+            let ears = match self.codec.decode(&packet, &mut self.packet) {
+                Ok(ears) => ears,
                 Err(Fault::DecodeError(why)) => {
                     damaged += 1;
                     if damaged == MOST_DAMAGED {
@@ -230,9 +296,6 @@ impl Decoder {
                 }
                 Err(fault) => return Err(fault.into()),
             };
-            let ears = samples.num_planes();
-            self.packet.resize(samples.samples_interleaved(), 0);
-            samples.copy_to_slice_interleaved(&mut self.packet);
             self.pair.clear();
             if ears > 0 {
                 let both = self.packet.chunks_exact(ears);

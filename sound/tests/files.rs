@@ -95,6 +95,45 @@ fn a_book_is_heard_to_its_end_from_any_place() -> Result {
     Ok(())
 }
 
+/// Made with FFmpeg as well. Their note is all in front, where a film has its voices, but
+/// that of Opus, which has a left and a right one.
+#[cfg(ffmpeg)]
+#[test]
+fn what_symphonia_does_not_decode_is_heard_with_all_its_channels() -> Result {
+    for name in ["book.opus", "aac.m4a", "ac3.m4a", "eac3.m4a", "opus.m4a"] {
+        let mut book = Decoder::open(&file(name))?;
+        let second = book.rate() as usize;
+        let length = book.length().ok_or("it tells its length")?;
+        assert!(length.abs_diff(Duration::from_secs(3)) < Duration::from_millis(100));
+        let heard = count(&mut book)?;
+        assert!(heard.abs_diff(3 * second) < second / 10, "{name}: {heard}");
+        book.seek(Duration::ZERO)?;
+        assert_eq!(count(&mut book)?, heard, "{name}");
+        book.seek(Duration::from_secs(2))?;
+        let samples = book.next_samples()?.ok_or("it is not over")?.to_vec();
+        for ear in [0, 1] {
+            let loudest = samples.iter().map(|pair| pair[ear].unsigned_abs()).max();
+            assert!(loudest > Some(1_000), "{name}: {loudest:?}");
+        }
+        let left = count(&mut book)? + samples.len();
+        assert!(left.abs_diff(second) < second / 10, "{name}: {left}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_format_that_nothing_decodes_is_told_from_a_damaged_file() -> Result {
+    let mut film = fs::read(file("ac3.m4a"))?;
+    let at = film.windows(4).position(|kind| kind == b"ac-3");
+    let at = at.ok_or("it tells its format")?;
+    film[at..at + 4].copy_from_slice(b"ac-4");
+    let directory = tempfile::tempdir()?;
+    let path = directory.path().join("film.m4a");
+    fs::write(&path, film)?;
+    assert!(matches!(Decoder::open(&path), Err(Error::Unsupported)));
+    Ok(())
+}
+
 /// Two seconds where each sample is its place.
 fn wav(ears: u16) -> Vec<u8> {
     let (rate, size) = (8_000_u32, u32::from(ears) * 2);

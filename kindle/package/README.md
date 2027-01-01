@@ -31,10 +31,10 @@ This was only tried on a Paperwhite 5. A computer sees the Kindle as a drive, al
 ## Build
 
 ```sh
-kindle/package/dependencies.sh target/kindle/fbink
-kindle/package/package.sh target/kindle/fbink target/kindle/bathynomos-paper-kindle.zip
+kindle/package/dependencies.sh target/kindle/dependencies
+kindle/package/package.sh target/kindle/dependencies target/kindle/bathynomos-paper-kindle.zip
 kindle/package/check.sh target/kindle/bathynomos-paper-kindle.zip
 kindle/package/check-startup.sh   # needs Docker, and no package
 ```
 
-It needs [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild), Zig and `zip`, with the target `armv7-unknown-linux-musleabihf`, and `qemu-user-static` to check. `extension/start.sh` takes the screen from the system of the Kindle, and gives it back when Paper ends. The log of the last run is in `extensions/bathynomos-paper/log.txt`.
+It needs `make`, [cargo-zigbuild](https://github.com/rust-cross/cargo-zigbuild), Zig and `zip`, with the target `armv7-unknown-linux-musleabihf`, and `qemu-user-static` to check. `extension/start.sh` takes the screen from the system of the Kindle, and gives it back when Paper ends. The log of the last run is in `extensions/bathynomos-paper/log.txt`.

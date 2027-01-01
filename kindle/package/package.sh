@@ -4,17 +4,17 @@
 set -euo pipefail
 
 root=$(realpath "$(dirname "$0")/../..")
-fbink=$(realpath "$1")
+dependencies=$(realpath "$1")
 file=$(realpath --canonicalize-missing "$2")
 work=$(mktemp --directory)
 trap 'rm --recursive --force "$work"' EXIT
 
 cd "$root"
 # What Rust brings is static, so that the libraries of the firmware do not matter.
-FBINK_SOURCE="$fbink" CARGO_PROFILE_RELEASE_STRIP=true cargo zigbuild --release --locked \
+FBINK_SOURCE="$dependencies/fbink" FFMPEG_SOURCE="$dependencies/ffmpeg" CARGO_PROFILE_RELEASE_STRIP=true cargo zigbuild --release --locked \
   --target armv7-unknown-linux-musleabihf --package bathynomos-paper-kindle --package bathynomos-reader-pdf
 
-cargo xtask bundle --fbink "$fbink" "$work/drive"
+cargo xtask bundle --dependencies "$dependencies" "$work/drive"
 
 mkdir --parents "$(dirname "$file")"
 rm --force "$file"
