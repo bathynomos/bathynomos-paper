@@ -644,6 +644,7 @@ impl<D: Device> App<D> {
             let is_playing = self.audio.is_playing();
             if mem::replace(&mut self.was_playing, is_playing) != is_playing {
                 self.device.tell_playing(is_playing);
+                self.draw_in(Duration::ZERO);
             }
             if self.session.state.has_left() || self.end != End::Left {
                 return Ok(());

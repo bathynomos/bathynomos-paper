@@ -1164,11 +1164,24 @@ fn an_audiobook_goes_on_until_its_headphones_leave() -> anyhow::Result<()> {
 
     // Home then has it first, and goes on with it.
     let run = Run::start(&kept, &books);
-    let resume = (620, 452);
+    let is_heard = || run.heard.load(Ordering::Relaxed) > 0;
+    let (resume, only_resume) = ((620, 452), (900, 452));
+    run.link_headphones(Link::Apart)?;
     run.wait_for(resume, 0)?;
     run.tap(resume)?;
     // It asks for something to be heard with.
     run.wait_for(edge, 0)?;
+    run.tap((400, 730))?;
+    run.wait_for(edge, 255)?;
+    run.wait_until("it goes on", is_heard);
+    run.wait_for(play, 0)?;
+    run.tap((120, 170))?;
+    // While it is heard, the same button is shorter, and pauses.
+    run.wait_for(resume, 0)?;
+    run.wait_for(only_resume, 255)?;
+    run.tap(resume)?;
+    run.wait_for(only_resume, 0)?;
+    run.wait_until("it pauses", || !is_heard());
     run.quit()
 }
 
@@ -1203,6 +1216,16 @@ fn the_songs_of_an_album_are_played_in_order_or_not() -> anyhow::Result<()> {
     let second = (40, 798);
     run.tap((400, 1210))?;
     run.tap((828, 1234))?;
+    run.tap(back)?;
+    run.wait_for(second, 0)?;
+    // Paused there, it goes on with the same song.
+    let between_bars = (422, 580);
+    run.tap(listen)?;
+    run.wait_for(between_bars, 255)?;
+    run.wait_until("it pauses", || !is_heard());
+    run.tap(listen)?;
+    run.wait_until("it goes on", is_heard);
+    run.wait_for(play, 0)?;
     run.tap(back)?;
     run.wait_for(second, 0)?;
     run.tap((800, 580))?;

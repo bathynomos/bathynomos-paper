@@ -37,7 +37,7 @@ use crate::audio::servers::Reach;
 pub use crate::audio::servers::{Coming, Servers, part};
 use crate::library::{self, Browse, Order};
 use crate::pictures::Seen;
-use crate::player::Output;
+use crate::player::{Output, State};
 
 const SECOND: Duration = Duration::from_secs(1);
 /// How often the place of what is played is kept.
@@ -658,6 +658,21 @@ impl Audio {
         }
     }
 
+    /// Whether this is what is heard now.
+    pub fn plays(&self, record: &Record) -> bool {
+        self.state_of(record) == Some(State::Playing)
+    }
+
+    /// Whether it goes on from where it was paused.
+    pub fn is_paused(&self, record: &Record) -> bool {
+        self.state_of(record) == Some(State::Paused)
+    }
+
+    fn state_of(&self, record: &Record) -> Option<State> {
+        let listening = self.listening.as_ref().filter(|it| it.is_of(record));
+        listening.map(|it| it.told().state)
+    }
+
     /// The song that is played of this album.
     pub fn song_of(&self, album: &Record) -> Option<usize> {
         let listening = self.listening.as_ref().filter(|it| it.is_of(album));
@@ -776,12 +791,22 @@ impl Audio {
         Chosen::Open
     }
 
-    /// Opens the player of the album whose page is open, from this song or from the first
-    /// that can be heard.
+    /// Opens the player of the album whose page is open, from this song, or from where it
+    /// was paused, or else from the first that can be heard.
     pub fn choose_song(&mut self, at: Option<usize>) -> Chosen {
         let Some((_, album)) = self.page() else {
             return Chosen::Gone;
         };
+        let paused = self.listening.as_ref().filter(|_| self.is_paused(&album));
+        if at.is_none()
+            && let Some(listening) = paused
+        {
+            if self.is_away && !self.is_heard_from_here(listening.now()) {
+                return Chosen::Away;
+            }
+            self.over = Some(Over::Player);
+            return Chosen::Open;
+        }
         let queue = self.all_heard(queue_of(&album));
         let at = match at {
             Some(at) => queue.iter().position(|(_, song)| *song == at),

@@ -357,20 +357,22 @@ fn page(paint: &mut Painter<'_, Action>, scene: &mut Scene<'_>, at: usize, book:
     paint.line(&told, Size::Caption, FADED, row, Align::Left);
 
     let is_heard = heard == Some(1.0);
-    let name = match heard {
-        Some(share) if share < 1.0 => words.go_on,
-        _ => words.listen,
-    };
-    let play = Pill {
-        icon: Some("play"),
-        ..label(name, true)
-    };
-    let top = paint.px(LIST - 36 - BUTTON);
-    let action = if is_music {
+    let whole = if is_music {
         Asked::Album
     } else {
         Asked::Book(at)
     };
+    let (icon, name, action) = match heard {
+        _ if scene.audio.plays(book) => ("pause", words.pause, Asked::Turn),
+        Some(share) if share < 1.0 => ("play", words.go_on, whole),
+        _ if is_music && scene.audio.is_paused(book) => ("play", words.go_on, whole),
+        _ => ("play", words.listen, whole),
+    };
+    let play = Pill {
+        icon: Some(icon),
+        ..label(name, true)
+    };
+    let top = paint.px(LIST - 36 - BUTTON);
     let play = paint.pill((left, top), play, Action::Audio(action));
     let (other, action) = if is_music {
         let shuffle = Pill {
